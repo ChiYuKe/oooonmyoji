@@ -12997,3 +12997,62 @@ test('神堕八岐大蛇切入蛇神姿态封存友方攻击，审判仪式支�
   assert.equal(corruptionTick[0].type, 'lose-life');
   assert.equal(corruptionTick[0].amount, 24, '堕化在目标回合开始腐蚀当前生命24%');
 });
+
+test('尘冢被封印时立即撤销自身增伤，解封后等下一次回合开始再生效', () => {
+  const registry = new ContentRegistry();
+  registerDustMound(registry);
+  const handlers = registry.getSoul(dustMoundIds.soul).handlers;
+  const wearerId = 'blue-1';
+  const teammateId = 'blue-2';
+  const owner = { kind: 'unit', id: '1', unitId: wearerId };
+  const otherSource = { kind: 'skill', id: 'test.other-damage', unitId: wearerId };
+  const otherBonus = { instanceId: 'other-damage', statusId: dustMoundIds.damage, source: otherSource,
+    stacks: 1, duration: { kind: 'permanent' }, modifiers: [{ stat: 'damage', operation: 'percent', amount: .1 }] };
+  const initial = state();
+  initial.units[wearerId] = { ...initial.units[wearerId], soulId: dustMoundIds.soul, statuses: [otherBonus] };
+  initial.units[teammateId] = { ...initial.units[wearerId], unitId: teammateId, statuses: [] };
+  initial.sides.blue.push(teammateId);
+  const resolveStatus = id => registry.getStatus(id);
+  const apply = (current, commands, prefix) => applyEffectCommands(current, commands, 'effect-resolution', prefix, resolveStatus);
+  const turnStart = (current, unitId, eventId) => handlers['turn-start'].handle(createBattleContext(current, () => .5),
+    { type: 'turn-started', eventId, phase: 'turn-start', source: { ...owner, unitId }, unitId, actionId: 1 });
+  const ownBonuses = (current, unitId) => current.units[unitId].statuses.filter(status =>
+    status.statusId === dustMoundIds.damage && status.source.kind === 'soul' && status.source.id === dustMoundIds.soul);
+  const bonuses = [...turnStart(initial, wearerId, 'wearer-start'), ...turnStart(initial, teammateId, 'teammate-start')];
+  const active = apply(initial, bonuses, 'active').state;
+  assert.equal(ownBonuses(active, wearerId).length, 1);
+  assert.equal(ownBonuses(active, teammateId).length, 1);
+
+  const sealSource = { kind: 'skill', id: 'test.soul-seal', unitId: 'red-1' };
+  for (const [type, statusId, values] of [['apply-control', soulSuppressionStatusId, {}],
+    ['add-status', 'test.combined-seal', { sealSouls: true, sealPassives: true }]]) {
+    const seal = { type, source: sealSource, targetId: wearerId,
+      instance: { instanceId: statusId, statusId, source: sealSource, stacks: 1, duration: { kind: 'permanent' }, values } };
+    const sealed = apply(active, [seal, bonuses[0]], 'sealed');
+    const removals = sealed.events.filter(event => event.type === 'status-removed' && event.statusId === dustMoundIds.damage);
+    const appliedSeal = sealed.events.find(event => event.type === 'status-added' && event.instance.statusId === statusId);
+    assert.equal(removals.length, 1, '封印和已排队的增伤命令落在同一批时，只撤销一次');
+    assert.equal(removals[0].reason, 'suppressed');
+    assert.equal(removals[0].parentEventId, appliedSeal.eventId);
+    assert.deepEqual(removals[0].removedSource, bonuses[0].instance.source);
+    assert.equal(soulsEnabled(sealed.state.units[wearerId]), false);
+    assert.equal(ownBonuses(sealed.state, wearerId).length, 0);
+    assert.equal(effectiveDamageMultiplier(sealed.state.units[wearerId]), 1.1);
+    assert.ok(sealed.state.units[wearerId].statuses.includes(otherBonus));
+    assert.strictEqual(sealed.state.units[teammateId], active.units[teammateId]);
+    assert.equal(turnStart(sealed.state, wearerId, 'sealed-start'), undefined);
+
+    const refreshedSeal = apply(sealed.state, [seal], 'resealed');
+    assert.equal(refreshedSeal.events.some(event => event.type === 'status-removed' && event.statusId === dustMoundIds.damage), false);
+    const unsealed = apply(refreshedSeal.state, [{ type: 'remove-status-instances', source: sealSource,
+      targetId: wearerId, instanceIds: [statusId] }], 'unsealed').state;
+    assert.equal(soulsEnabled(unsealed.units[wearerId]), true);
+    assert.equal(ownBonuses(unsealed, wearerId).length, 0);
+    const resumed = apply(unsealed, turnStart(unsealed, wearerId, 'resumed-start'), 'resumed').state;
+    assert.equal(ownBonuses(resumed, wearerId).length, 1);
+    assert.deepEqual(ownBonuses(resumed, wearerId)[0].modifiers, bonuses[0].instance.modifiers);
+    const turnEnd = handlers['turn-end'].handle(createBattleContext(resumed, () => .5),
+      { type: 'turn-ended', eventId: 'resumed-end', phase: 'turn-end', source: owner, unitId: wearerId, actionId: 1 });
+    assert.deepEqual(apply(resumed, turnEnd, 'ended').state.units[wearerId].statuses, [otherBonus]);
+  }
+});

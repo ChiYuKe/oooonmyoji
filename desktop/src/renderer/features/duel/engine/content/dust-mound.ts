@@ -10,7 +10,7 @@ export const dustMoundIds = {
 /** 尘冢 refreshes its attack bonus at the start of each eligible turn. */
 export function registerDustMound(registry: ContentRegistry): void {
   registry.registerStatus({ id: dustMoundIds.damage, mechanicsCoverage: 'verified', category: 'buff', dispellable: false,
-    sealable: false, durationOwner: 'permanent', refreshPolicy: 'replace' });
+    sealable: false, durationOwner: 'permanent', refreshPolicy: 'replace', removedOnSoulSuppression: dustMoundIds.soul });
   registry.registerSoul({ id: dustMoundIds.soul, mechanicsCoverage: 'verified', handlers: {
     'turn-start': { priority: 125, handle(context, event) {
       if (event.type !== 'turn-started') return;
@@ -28,10 +28,13 @@ export function registerDustMound(registry: ContentRegistry): void {
     'turn-end': { priority: 125, handle(context, event) {
       if (event.type !== 'turn-ended') return;
       const wearer = context.getUnit(event.unitId);
-      if (!wearer?.statuses.some(status => status.statusId === dustMoundIds.damage)) return;
+      if (!wearer) return;
+      const owned = wearer.statuses.filter(status => status.statusId === dustMoundIds.damage
+        && status.source.kind === 'soul' && status.source.id === dustMoundIds.soul && status.source.unitId === wearer.unitId);
+      if (owned.length === 0) return;
       const source: SourceRef = { kind: 'soul', id: dustMoundIds.soul, unitId: wearer.unitId };
-      const command: EffectCommand = { type: 'remove-statuses', source, targetId: wearer.unitId,
-        statusIds: [dustMoundIds.damage], reason: 'consumed', parentEventId: event.eventId };
+      const command: EffectCommand = { type: 'remove-status-instances', source, targetId: wearer.unitId,
+        instanceIds: owned.map(status => status.instanceId), reason: 'consumed', parentEventId: event.eventId };
       return [command];
     } },
   } });

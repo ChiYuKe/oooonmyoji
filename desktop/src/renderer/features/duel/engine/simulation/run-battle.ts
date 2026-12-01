@@ -493,9 +493,7 @@ function modifyContentDamage(
 
 function modifyContentHealing(registry: ContentRegistry, healer: UnitState | undefined, target: UnitState, amount: number): number {
   const heroModified = healer ? registry.getHero(healer.heroId)?.modifyOutgoingHealing?.(healer, target, amount) ?? amount : amount;
-  const sourceModified = healer?.soulId
-    ? registry.getSoul(healer.soulId)?.modifyOutgoingHealing?.(healer, target, heroModified) ?? heroModified : heroModified;
-  const modified = sourceModified * effectiveHealingTakenMultiplier(target);
+  const modified = heroModified * effectiveHealingTakenMultiplier(target);
   return Number.isFinite(modified) ? Math.max(0, modified) : 0;
 }
 

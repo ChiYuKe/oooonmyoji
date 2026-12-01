@@ -7,11 +7,11 @@ export const treeSpiritIds = { soul: 'soul:300024' } as const;
 export function registerTreeSpirit(registry: ContentRegistry): void {
   registry.registerSoul({
     id: treeSpiritIds.soul,
-    mechanicsCoverage: 'partial',
-    modifyOutgoingHealing(healer, target, amount) {
-      if (!soulsEnabled(healer)) return amount;
+    mechanicsCoverage: 'verified',
+    equipmentHealingStrength(healer, target) {
+      if (!soulsEnabled(healer)) return 0;
       const ratio = target.hp / Math.max(1, target.stats.hp);
-      return amount * (1 + (ratio < .2 ? .5 : .2));
+      return ratio < .2 ? .5 : .2;
     },
   });
 }

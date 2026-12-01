@@ -106,7 +106,6 @@ export interface SoulDefinition {
   /** Team-wide critical damage mitigation granted by an active soul carrier. */
   modifyCriticalDamageTaken?(wearer: Readonly<UnitState>, target: Readonly<UnitState>, amount: number,
     criticalBaseAmount: number, state: Readonly<BattleState>): number;
-  modifyOutgoingHealing?(healer: Readonly<UnitState>, target: Readonly<UnitState>, amount: number): number;
   equipmentHealingStrength?(healer: Readonly<UnitState>, target: Readonly<UnitState>): number;
   /** Pure per-action adjustment; the runner validates and pays the returned additional cost. */
   resolveActionAdjustment?(state: Readonly<BattleState>, actor: Readonly<UnitState>, skill: SkillDefinition): ActionAdjustment | undefined;

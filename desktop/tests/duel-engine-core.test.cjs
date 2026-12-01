@@ -3151,7 +3151,7 @@ test('被服只将普通攻击伤害降低30%，真实伤害不经过该乘区',
   assert.ok(result.diagnostics.some(item => item.contentId === clothOfProtectionIds.soul && item.status === 'verified'));
 });
 
-test('树妖按治疗前目标血线提高治疗量，再由通用治疗上限结算', () => {
+test('树妖按受治疗者血线把基础治疗加到御魂治疗乘区', () => {
   const registry = new ContentRegistry();
   registerTreeSpirit(registry);
   const skill = { id: 'test.tree-heal', target: 'single', targetRelation: 'ally', levels: [{}],
@@ -3159,10 +3159,11 @@ test('树妖按治疗前目标血线提高治疗量，再由通用治疗上限�
       targetId: intent.targetIds[0], amount: 20 }]; } };
   registry.registerHero({ id: 1, aiCoverage: 'verified', mechanicsCoverage: 'verified', skills: [skill],
     policy(_context, actorId) { return { actorId, skillId: skill.id, targetIds: ['blue-2'], shape: 'single', targetRelation: 'ally' }; } });
-  const simulateHeal = hp => {
+  const simulateHeal = (hp, cureStrengthRate = 0) => {
     const initial = state();
     initial.counters = { ...initial.counters, action: 0 };
     initial.units['blue-1'] = { ...initial.units['blue-1'], soulId: treeSpiritIds.soul,
+      cureAttributes: { cureStrengthRate },
       stats: { ...initial.units['blue-1'].stats, hp: 100, speed: 200 }, hp: 100 };
     initial.units['blue-2'] = { ...initial.units['blue-1'], unitId: 'blue-2', soulId: undefined,
       hp: hp, stats: { ...initial.units['blue-1'].stats, hp: 100, speed: 50 } };
@@ -3177,6 +3178,8 @@ test('树妖按治疗前目标血线提高治疗量，再由通用治疗上限�
   assert.equal(lowHealEvent.hpGained, 30);
   assert.equal(standardHealEvent.amount, 24);
   assert.equal(standardHealEvent.hpGained, 24);
+  assert.equal(simulateHeal(20, .5).events.find(event => event.type === 'healing').amount, 34,
+    '恰好20%走常规加成：基础20×1.5加上御魂4');
 });
 
 test('珍珠依据治疗请求量施加两回合护盾，并遵守御魂封印与治疗转化边界', () => {

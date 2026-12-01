@@ -948,6 +948,18 @@ test('薙魂先减伤20%再均分余下伤害，守护只覆盖该次单体攻�
   const trueHit = definition.interceptIncomingDamage(guarded, guarded.units.r, guarded.units.b, 1000, 'true');
   assert.equal(trueHit.amount, 400);
   assert.equal(trueHit.effects[0].amount, 400);
+
+  const nestedStart = { ...attackStart, eventId: 'guard-nested-start', attackId: 43 };
+  const nestedMarker = definition.handlers['attack-start'].handle(createBattleContext(guarded, () => 0), nestedStart);
+  const nested = applyEffectCommands({ ...guarded, activeAttackId: 43, counters: { ...guarded.counters, attack: 43 } },
+    nestedMarker ?? [], 'effect-resolution', 'guard-nested-marker', id => registry.getStatus(id)).state;
+  assert.equal(nested.units.r.statuses.filter(status => status.statusId === guardAttackStatusId).length, 2);
+  const cleanup = definition.handlers['attack-end'].handle(createBattleContext(nested),
+    { ...nestedStart, eventId: 'guard-nested-end', type: 'attack-ended', phase: 'attack-end', hitCount: 1 });
+  const resumed = applyEffectCommands({ ...nested, activeAttackId: 42 }, cleanup ?? [],
+    'effect-resolution', 'guard-nested-cleanup', id => registry.getStatus(id)).state;
+  assert.deepEqual(resumed.units.r.statuses.map(status => status.values?.attackId), [42]);
+  assert.equal(definition.interceptIncomingDamage(resumed, resumed.units.r, resumed.units.b, 1000, 'normal').amount, 400);
 });
 
 test('P0: engine entry uses K=300 and zero fluctuation across varying random samples', () => {

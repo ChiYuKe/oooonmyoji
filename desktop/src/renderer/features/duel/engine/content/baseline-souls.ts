@@ -18,7 +18,7 @@ export function registerBaselineSouls(registry: ContentRegistry): void {
   registry.registerStatus({ id: shieldStatusId, mechanicsCoverage: 'verified', dispellable: false, sealable: false,
     durationOwner: 'target-turn', refreshPolicy: 'add-stack', maxStacks: 99 });
   registry.registerStatus({ id: guardAttackStatusId, mechanicsCoverage: 'partial', category: 'other', dispellable: false,
-    sealable: false, durationOwner: 'event', refreshPolicy: 'replace' });
+    sealable: false, durationOwner: 'event', refreshPolicy: 'replace', refreshScope: 'instance' });
 
   registry.registerSoul({ id: baselineSoulIds.fire, mechanicsCoverage: 'verified', initialize(context, unitId) {
     const wearer = context.getUnit(unitId);
@@ -80,7 +80,7 @@ export function registerBaselineSouls(registry: ContentRegistry): void {
         || event.attackId === undefined || !event.source.unitId) return;
       const attacker = context.getUnit(event.source.unitId);
       const protectedTarget = context.getUnit(event.targetIds[0]!);
-      if (!attacker || !protectedTarget) return;
+      if (!attacker || !protectedTarget || protectedTarget.side === attacker.side) return;
       const protectors = context.getLivingUnits(protectedTarget.side)
         .filter(unit => unit.unitId !== protectedTarget.unitId && unit.soulId === baselineSoulIds.guard && soulsEnabled(unit));
       if (protectors.length === 0) return;
@@ -95,15 +95,16 @@ export function registerBaselineSouls(registry: ContentRegistry): void {
     'attack-end': { priority: 50, handle(context, event) {
       if (event.type !== 'attack-ended' || !event.source.unitId) return;
       const attacker = context.getUnit(event.source.unitId);
-      if (!attacker?.statuses.some(status => status.statusId === guardAttackStatusId
-        && Number(status.values?.attackId) === event.attackId)) return;
-      return [{ type: 'remove-statuses', source: soulSource(baselineSoulIds.guard, event.source.unitId),
-        targetId: event.source.unitId, statusIds: [guardAttackStatusId], reason: 'consumed', parentEventId: event.eventId }];
+      const marker = attacker?.statuses.find(status => status.statusId === guardAttackStatusId
+        && Number(status.values?.attackId) === event.attackId);
+      if (!marker) return;
+      return [{ type: 'remove-status-instances', source: marker.source,
+        targetId: event.source.unitId, instanceIds: [marker.instanceId], reason: 'consumed', parentEventId: event.eventId }];
     } },
   }, interceptIncomingDamage(state, attacker, target, amount) {
     if (!attacker) return undefined;
     const marker = attacker.statuses.find(status => status.statusId === guardAttackStatusId
-      && Number(status.values?.attackId) === state.counters.attack
+      && Number(status.values?.attackId) === (state.activeAttackId ?? state.counters.attack)
       && status.values?.protectedTargetId === target.unitId);
     if (!marker) return undefined;
     const protectorId = marker.values?.protectorId;

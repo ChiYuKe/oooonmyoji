@@ -2973,7 +2973,7 @@ test('针女追加真实伤害 and 地藏像 add one-turn shield statuses from c
   assert.equal(unrelatedTargetContext.drainCommands().length, 0);
 });
 
-test('木魅按攻击者行动限次扣火，并按嘲讽降低触发概率', () => {
+test('木魅每次攻击最多扣火一次，多佩戴者共享限制', () => {
   const registry = new ContentRegistry();
   registerWoodCharm(registry);
   registry.registerStatus({ id: 'test.wood-taunt', mechanicsCoverage: 'verified', category: 'control', dispellable: true,
@@ -3000,6 +3000,17 @@ test('木魅按攻击者行动限次扣火，并按嘲讽降低触发概率', ()
   const nextActionContext = createBattleContext(alreadyTriggered, () => .1, id => registry.getStatus(id)?.category);
   const nextActionCommands = definition.handlers.hit.handle(nextActionContext, { ...hit, actionId: 10, eventId: 'wood-hit-next-action' });
   assert.equal(nextActionCommands?.length ?? 0, 2);
+
+  const first = applyEffectCommands(initial, commands, 'effect-resolution', 'wood-first', id => registry.getStatus(id)).state;
+  first.units['red-2'] = { ...first.units['red-1'], unitId: 'red-2' };
+  first.sides.red.push('red-2');
+  const rolls = [.7, .1];
+  const newAttack = definition.handlers.hit.handle(createBattleContext(first, () => rolls.shift()),
+    { ...hit, attackId: 4, eventId: 'wood-counter' });
+  assert.equal(newAttack[0].source.unitId, 'red-2');
+  const second = applyEffectCommands(first, newAttack, 'effect-resolution', 'wood-counter', id => registry.getStatus(id)).state;
+  assert.equal(second.units['blue-1'].statuses.filter(status => status.statusId === woodCharmIds.triggerStatus).length, 1);
+  assert.equal(definition.handlers.hit.handle(createBattleContext(second, () => .1), hit), undefined);
 
   initial.units['red-1'] = { ...initial.units['red-1'], statuses: [{ instanceId: 'taunt', statusId: 'test.wood-taunt',
     source: { kind: 'skill', id: 'taunt' }, stacks: 1, duration: { kind: 'count', remaining: 1, owner: 'target-turn' },

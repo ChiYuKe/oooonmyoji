@@ -3858,6 +3858,7 @@ test('片叶之苇、心眼和鸣屋通过通用伤害钩子按条件增伤', ()
   const heartEyeAttacker = { ...attacker, soulId: damageScalingSoulIds.heartEye };
   assert.ok(Math.abs(eye.modifyOutgoingDamage(heartEyeAttacker, { ...target, hp: 850, stats: { ...target.stats, hp: 1000 } }, 100, 'normal') - 110) < 1e-10);
   assert.ok(Math.abs(eye.modifyOutgoingDamage(heartEyeAttacker, { ...target, hp: 700, stats: { ...target.stats, hp: 1000 } }, 100, 'normal') - 120) < 1e-10);
+  assert.equal(eye.modifyOutgoingDamage(heartEyeAttacker, { ...target, hp: 550, stats: { ...target.stats, hp: 1000 } }, 100, 'normal'), 130);
   assert.equal(eye.modifyOutgoingDamage(heartEyeAttacker, { ...target, hp: 700 }, 100, 'true'), 100);
 
   const tileAttacker = { ...attacker, soulId: damageScalingSoulIds.roofTile };

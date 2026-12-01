@@ -25,8 +25,8 @@ export function registerDamageScalingSouls(registry: ContentRegistry): void {
   registry.registerSoul({ id: damageScalingSoulIds.heartEye, mechanicsCoverage: 'verified',
     modifyOutgoingDamage(attacker, target, amount, kind) {
       if (!soulsEnabled(attacker) || kind !== 'normal') return amount;
-      const lostRatio = Math.max(0, 1 - target.hp / Math.max(1, target.stats.hp));
-      return amount * (1 + Math.floor(lostRatio / .15) * .1);
+      const steps = Math.max(0, Math.floor((target.stats.hp - target.hp) / (Math.max(1, target.stats.hp) * .15)));
+      return amount * (1 + steps * .1);
     } });
 
   registry.registerSoul({ id: damageScalingSoulIds.roofTile, mechanicsCoverage: 'partial',

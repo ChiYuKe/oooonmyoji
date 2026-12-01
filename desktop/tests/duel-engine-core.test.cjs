@@ -3869,10 +3869,13 @@ test('片叶之苇、心眼和鸣屋通过通用伤害钩子按条件增伤', ()
   assert.equal(tile.modifyOutgoingDamage(tileAttacker, target, 100, 'normal'), 100);
 
   const netCutAttacker = { ...attacker, soulId: damageScalingSoulIds.netCut };
-  const armoredTarget = { ...target, stats: { ...target.stats, defense: 300 } };
-  assert.ok(Math.abs(netCut.modifyOutgoingDamage(netCutAttacker, armoredTarget, 100, 'normal', undefined, () => .49) - (100 * 600 / 465)) < 1e-10);
-  assert.equal(netCut.modifyOutgoingDamage(netCutAttacker, armoredTarget, 100, 'normal', undefined, () => .5), 100);
-  assert.equal(netCut.modifyOutgoingDamage(netCutAttacker, armoredTarget, 100, 'true', undefined, () => .1), 100);
+  const input = { attack: 1000, ratio: 1, defense: 300, defenseIgnore: 100, critChance: 0, critDamage: 1.5 };
+  const pierced = netCut.beforeCalculateDamage(input, netCutAttacker, target, () => .49);
+  assert.ok(Math.abs(calculateDamage(pierced, () => .5).amount - 1000 * 300 / 410) < 1e-10,
+    '先扣固定穿透，再对剩余防御穿透45%');
+  assert.strictEqual(netCut.beforeCalculateDamage(input, netCutAttacker, target, () => .5), input);
+  const indirect = { ...input, isIndirectDamage: true };
+  assert.strictEqual(netCut.beforeCalculateDamage(indirect, netCutAttacker, target, () => 0), indirect);
 });
 
 test('隐念对同一目标的伤害加成为20%、40%、60%循环，换目标后重新开始', () => {

@@ -19,7 +19,8 @@ export function createBattleState(input: DuelBattleInput): BattleState {
       const hero = soulCatalog.heroes.find(candidate => candidate.id === heroId);
       const catalogBase = heroBaseOf(heroId)?.base ?? hero?.base;
       const panel = applyLuandouPoints(fighter.panel ?? catalogBase ?? emptyPanel, fighter.points);
-      const soul = soulCatalog.suits.find(candidate => String(candidate.id) === fighter.fourSuit);
+      const suit = String(fighter.fourSuit ?? '').trim();
+      const soul = soulCatalog.suits.find(candidate => String(candidate.id) === suit || candidate.name === suit);
       // 选卡面板与对局生命的换算集中在 battle-hp；基础生命单独传入供核对。
       const baseHp = catalogBase?.hp ?? (fighter.panel ? 0 : panel.hp);
       const maxHp = battleMaxHp(panel.hp, baseHp).maxHp;

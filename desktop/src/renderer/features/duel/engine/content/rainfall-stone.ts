@@ -1,7 +1,6 @@
 import type { ContentRegistry } from './registry';
 import type { BattleEvent, EffectCommand, SourceRef, StatusInstance } from '../core/types';
-import type { DamageInterceptionContext } from '../core/definitions';
-import { soulsEnabled } from '../core/soul-eligibility';
+import { defensiveSoulTriggersAllowed, soulsEnabled } from '../core/soul-eligibility';
 
 export const rainfallStoneIds = {
   soul: 'soul:300060',
@@ -29,18 +28,20 @@ export function registerRainfallStone(registry: ContentRegistry): void {
     },
     interceptIncomingDamage(state, _attacker, target, amount, _kind, interception) {
       if (amount <= 0 || target.hp <= 0 || target.soulId !== rainfallStoneIds.soul || !soulsEnabled(target)) return undefined;
-      const rain = target.statuses.find(status => status.statusId === rainfallStoneIds.rainDew);
-      if (!rain || rain.stacks <= 0) return undefined;
       const actionId = state.counters.action || interception?.attackId || state.counters.attack;
+      const scope = state.activeAttackShape === undefined ? 'action' : String(state.activeAttackId);
       const source = soulSource(target.unitId);
       const previous = target.statuses.find(status => status.statusId === rainfallStoneIds.absorbedAction);
-      if (Number(previous?.values?.actionId) === actionId) return { amount: 0, effects: [] };
+      const absorbedScopes = previous?.values?.actionId === actionId ? String(previous.values.scopes ?? 'action').split(',') : [];
+      if (absorbedScopes.includes(scope)) return { amount: 0, effects: [] };
+      const rain = target.statuses.find(status => status.statusId === rainfallStoneIds.rainDew);
+      if (!rain || rain.stacks <= 0) return undefined;
       const effects: EffectCommand[] = [{ type: 'remove-status-instances', source, targetId: target.unitId,
         instanceIds: [rain.instanceId], reason: 'consumed' }];
       if (rain.stacks > 1) effects.push({ type: 'add-status', source, targetId: target.unitId,
         instance: { ...rain, stacks: rain.stacks - 1 } });
       effects.push({ type: 'add-status', source, targetId: target.unitId,
-        instance: absorbedActionStatus(target.unitId, actionId) });
+        instance: absorbedActionStatus(target.unitId, actionId, [...absorbedScopes, scope]) });
       return { amount: 0, effects };
     },
   });
@@ -48,6 +49,7 @@ export function registerRainfallStone(registry: ContentRegistry): void {
 
 function triggerRainfall(context: import('../core/types').BattleContext, event: BattleEvent): EffectCommand[] | undefined {
   if (event.type !== 'damage' && event.type !== 'life-lost') return;
+  if (event.type === 'damage' && !defensiveSoulTriggersAllowed(event)) return;
   const target = context.getUnit(event.targetId);
   if (!target || target.hp <= 0 || target.soulId !== rainfallStoneIds.soul || !soulsEnabled(target)
     || target.stats.hp <= 1 || target.hp >= target.stats.hp * .3
@@ -60,10 +62,10 @@ function triggerRainfall(context: import('../core/types').BattleContext, event: 
       source, stacks: 3, duration: { kind: 'permanent' } } }];
 }
 
-function absorbedActionStatus(unitId: string, actionId: number): StatusInstance {
+function absorbedActionStatus(unitId: string, actionId: number, scopes: readonly string[]): StatusInstance {
   const source = soulSource(unitId);
   return { instanceId: `${rainfallStoneIds.absorbedAction}:${unitId}`, statusId: rainfallStoneIds.absorbedAction,
-    source, stacks: 1, duration: { kind: 'permanent' }, values: { actionId } };
+    source, stacks: 1, duration: { kind: 'permanent' }, values: { actionId, scopes: scopes.join(',') } };
 }
 
 function soulSource(unitId: string): SourceRef {

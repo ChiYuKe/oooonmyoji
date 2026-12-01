@@ -2362,7 +2362,8 @@ test('雨降首次低于30%生命后将上限降为1，每层雨露吸收一次�
   const intercept = (current, attacker, target, amount, kind, attackId, hitIndex) => definition.interceptIncomingDamage(
     current, attacker, target, amount, kind, { attackId, hitIndex, targetIds: [target.unitId], battle: createBattleContext(current),
       isUnitUnableToAct: () => false });
-  const hit = (current, actionId, label) => applyEffectCommands({ ...current,
+  const hit = (current, actionId, label, attackId) => applyEffectCommands({ ...current, activeAttackId: attackId,
+    activeAttackShape: attackId === undefined ? undefined : 'single',
     counters: { ...current.counters, action: actionId } }, [{ type: 'deal-damage', source: { kind: 'skill', id: label, unitId: 'r' },
       targetId: 'b', amount: 100 }], 'effect-resolution', label, resolveStatus, undefined, intercept);
   let soaked = hit(triggered.state, 10, 'rainfall-action-10-hit-1');
@@ -2375,8 +2376,17 @@ test('雨降首次低于30%生命后将上限降为1，每层雨露吸收一次�
   soaked = hit(soaked.state, 11, 'rainfall-action-11');
   soaked = hit(soaked.state, 12, 'rainfall-action-12');
   assert.equal(soaked.state.units.b.statuses.some(status => status.statusId === rainfallStoneIds.rainDew), false);
+  soaked = hit(soaked.state, 12, 'rainfall-action-12-hit-2');
+  assert.equal(soaked.state.units.b.hp, 1, '最后一层也吸收该行动余下的所有伤害');
   const unprotected = hit(soaked.state, 13, 'rainfall-action-13');
   assert.equal(unprotected.state.units.b.hp, 0);
+
+  let nested = hit(triggered.state, 10, 'parent-hit', 20);
+  nested = hit(nested.state, 10, 'counter-hit', 21);
+  nested = hit(nested.state, 10, 'parent-resumed', 20);
+  assert.equal(nested.state.units.b.hp, 1);
+  assert.equal(nested.state.units.b.statuses.find(status => status.statusId === rainfallStoneIds.rainDew).stacks, 1,
+    '嵌套反击另消耗一层，返回原攻击时复用原有吸收');
 });
 
 test('遗念火回合开始叠抵抗，施放技能时按层数替代鬼火且不足时不白耗念火', () => {

@@ -725,6 +725,45 @@ test('aggregate modular content registry registers every migrated module with st
   assert.ok(registry.getStatus(soulSuppressionStatusId));
 });
 
+test('客户端所有已发布的普通四件套都能进入斗技阵容并加载规则', () => {
+  const registry = createMigratedContentRegistry();
+  const { souls } = require('../src/shared/game-battle-data.generated.json');
+  const ordinary = souls.filter(soul => soul.release === 1 && soul.type === 1 && soul.suit_num === 4);
+  assert.ok(ordinary.length >= 57);
+  const roster = ordinary.map(soul => ({ heroId: 251, fourSuit: String(soul.id), skillLevel: 5, panel: null }));
+  const battle = createBattleState({ blue: roster, red: [] });
+  for (const [index, soul] of ordinary.entries()) {
+    const id = `soul:${soul.id}`;
+    assert.equal(battle.units[battle.sides.blue[index]].soulId, id, soul.suit_n);
+    const rule = registry.getSoul(id);
+    assert.ok(rule, `${soul.suit_n}缺少规则`);
+    assert.ok(rule.mechanicsCoverage === 'verified' || rule.mechanicsCoverage === 'partial', soul.suit_n);
+    if (rule.mechanicsCoverage === 'partial') assert.ok(rule.mechanicsCoverageNotes?.length, `${soul.suit_n}缺少待核对项`);
+    const legacyFighter = { ...roster[index], fourSuit: soul.suit_n };
+    const paired = createBattleState({ blue: [roster[index]], red: [legacyFighter] });
+    assert.equal(paired.units[paired.sides.red[0]].soulId, id, `${soul.suit_n}的旧阵容通过套装名称读取`);
+    const match = runBattle(paired,
+      registry, { seed: 42, actionLimit: 2 });
+    assert.notEqual(match.reason, 'trigger-budget', soul.suit_n);
+  }
+});
+
+test('助势六件套使用录入的总属性，开战时不会把同一加成再算一次', () => {
+  const registry = createMigratedContentRegistry();
+  const panel = { hp: 5000, attack: 1000, defense: 300, speed: 150, crit: .75, critDamage: 2.1, hit: .9, resist: .9 };
+  const fighter = { heroId: 251, skillLevel: 5, panel };
+  const base = createBattleState({ blue: [{ ...fighter, fourSuit: '' }], red: [] });
+  const expected = base.units[base.sides.blue[0]].stats;
+  for (const id of [300100, 300101, 300102, 300103, 300104, 300105, 300106, 300107]) {
+    const initial = createBattleState({ blue: [{ ...fighter, fourSuit: String(id) }], red: [] });
+    const result = runBattle(initial, registry, { actionLimit: 1 });
+    const unit = result.state.units[result.state.sides.blue[0]];
+    assert.equal(unit.soulId, `soul:${id}`);
+    assert.deepEqual(unit.stats, expected);
+    assert.ok(result.diagnostics.some(item => item.contentId === unit.soulId && item.status === 'verified'));
+  }
+});
+
 test('Soul Bird heals every living equipped wearer on unit defeat and caps permanent damage at 120 percent', () => {
   const registry = createMigratedContentRegistry();
   const soul = registry.getSoul(soulBirdIds.soul);
@@ -3113,6 +3152,30 @@ test('雪幽魂受减速目标影响提高冰冻概率，受击时降低攻击�
   assert.deepEqual(suppressed.map(command => command.instance.statusId), [snowSpiritIds.freeze]);
 });
 
+test('完整行动的受击御魂抑制会屏蔽队友木魅，并保留攻击方同名雪幽魂', () => {
+  const registry = new ContentRegistry();
+  registerSnowSpirit(registry);
+  registerWoodCharm(registry);
+  const skill = { id: 'test.suppress-defensive-souls', target: 'single', targetRelation: 'enemy', levels: [{}],
+    execute(_context, intent) {
+      return [{ type: 'deal-damage', source: { kind: 'skill', id: 'test.suppress-defensive-souls', unitId: intent.actorId },
+        targetId: intent.targetIds[0], amount: 25, suppressTargetSoulTriggers: true }];
+    } };
+  registry.registerHero({ id: 1, skills: [skill],
+    policy: (_context, actorId) => ({ actorId, skillId: skill.id, targetIds: ['red-1'], shape: 'single', targetRelation: 'enemy' }) });
+  const initial = state();
+  initial.counters.action = 0;
+  initial.units['blue-1'] = { ...initial.units['blue-1'], soulId: snowSpiritIds.soul,
+    stats: { ...initial.units['blue-1'].stats, speed: 300, hit: 10 } };
+  initial.units['red-1'] = { ...initial.units['red-1'], soulId: snowSpiritIds.soul };
+  initial.units['red-2'] = { ...initial.units['red-1'], unitId: 'red-2', soulId: woodCharmIds.soul };
+  initial.sides.red.push('red-2');
+  const result = runBattle(initial, registry, { actionLimit: 1 });
+  assert.ok(result.state.units['red-1'].statuses.some(status => status.statusId === snowSpiritIds.freeze));
+  assert.ok(result.state.units['blue-1'].statuses.every(status => status.statusId !== snowSpiritIds.slow));
+  assert.ok(result.events.every(event => event.source.id !== woodCharmIds.soul));
+});
+
 test('反枕以23%基础概率施加一回合睡眠控制', () => {
   const registry = new ContentRegistry();
   registerDreamPillow(registry);
@@ -3946,6 +4009,65 @@ test('尘冢按非召唤物存活人数计算行动增伤并在行动后移除',
   const command = handler(createBattleContext(crowded, () => .5), { type: 'turn-started', eventId: 'dust-cap-start',
     phase: 'turn-start', source: { kind: 'system', id: 'test' }, unitId: 'blue-1', actionId: 1 })[0];
   assert.equal(command.instance.modifiers[0].amount, .45, '人数差增加时增伤最高为45%');
+});
+
+test('尘冢被封印时立即撤销自身增伤，解封后等下一次回合开始再生效', () => {
+  const registry = new ContentRegistry();
+  registerDustMound(registry);
+  const handlers = registry.getSoul(dustMoundIds.soul).handlers;
+  const wearerId = 'blue-1';
+  const teammateId = 'blue-2';
+  const owner = { kind: 'unit', id: '1', unitId: wearerId };
+  const otherSource = { kind: 'skill', id: 'test.other-damage', unitId: wearerId };
+  const otherBonus = { instanceId: 'other-damage', statusId: dustMoundIds.damage, source: otherSource,
+    stacks: 1, duration: { kind: 'permanent' }, modifiers: [{ stat: 'damage', operation: 'percent', amount: .1 }] };
+  const initial = state();
+  initial.units[wearerId] = { ...initial.units[wearerId], soulId: dustMoundIds.soul, statuses: [otherBonus] };
+  initial.units[teammateId] = { ...initial.units[wearerId], unitId: teammateId, statuses: [] };
+  initial.sides.blue.push(teammateId);
+  const resolveStatus = id => registry.getStatus(id);
+  const apply = (current, commands, prefix) => applyEffectCommands(current, commands, 'effect-resolution', prefix, resolveStatus);
+  const turnStart = (current, unitId, eventId) => handlers['turn-start'].handle(createBattleContext(current, () => .5),
+    { type: 'turn-started', eventId, phase: 'turn-start', source: { ...owner, unitId }, unitId, actionId: 1 });
+  const ownBonuses = (current, unitId) => current.units[unitId].statuses.filter(status =>
+    status.statusId === dustMoundIds.damage && status.source.kind === 'soul' && status.source.id === dustMoundIds.soul);
+  const bonuses = [...turnStart(initial, wearerId, 'wearer-start'), ...turnStart(initial, teammateId, 'teammate-start')];
+  const active = apply(initial, bonuses, 'active').state;
+  assert.equal(ownBonuses(active, wearerId).length, 1);
+  assert.equal(ownBonuses(active, teammateId).length, 1);
+
+  const sealSource = { kind: 'skill', id: 'test.soul-seal', unitId: 'red-1' };
+  for (const [type, statusId, values] of [['apply-control', soulSuppressionStatusId, {}],
+    ['add-status', 'test.combined-seal', { sealSouls: true, sealPassives: true }]]) {
+    const seal = { type, source: sealSource, targetId: wearerId,
+      instance: { instanceId: statusId, statusId, source: sealSource, stacks: 1, duration: { kind: 'permanent' }, values } };
+    const sealed = apply(active, [seal, bonuses[0]], 'sealed');
+    const removals = sealed.events.filter(event => event.type === 'status-removed' && event.statusId === dustMoundIds.damage);
+    const appliedSeal = sealed.events.find(event => event.type === 'status-added' && event.instance.statusId === statusId);
+    assert.equal(removals.length, 1, '封印和已排队的增伤命令落在同一批时，只撤销一次');
+    assert.equal(removals[0].reason, 'suppressed');
+    assert.equal(removals[0].parentEventId, appliedSeal.eventId);
+    assert.deepEqual(removals[0].removedSource, bonuses[0].instance.source);
+    assert.equal(soulsEnabled(sealed.state.units[wearerId]), false);
+    assert.equal(ownBonuses(sealed.state, wearerId).length, 0);
+    assert.equal(effectiveDamageMultiplier(sealed.state.units[wearerId]), 1.1);
+    assert.ok(sealed.state.units[wearerId].statuses.includes(otherBonus));
+    assert.strictEqual(sealed.state.units[teammateId], active.units[teammateId]);
+    assert.equal(turnStart(sealed.state, wearerId, 'sealed-start'), undefined);
+
+    const refreshedSeal = apply(sealed.state, [seal], 'resealed');
+    assert.equal(refreshedSeal.events.some(event => event.type === 'status-removed' && event.statusId === dustMoundIds.damage), false);
+    const unsealed = apply(refreshedSeal.state, [{ type: 'remove-status-instances', source: sealSource,
+      targetId: wearerId, instanceIds: [statusId] }], 'unsealed').state;
+    assert.equal(soulsEnabled(unsealed.units[wearerId]), true);
+    assert.equal(ownBonuses(unsealed, wearerId).length, 0);
+    const resumed = apply(unsealed, turnStart(unsealed, wearerId, 'resumed-start'), 'resumed').state;
+    assert.equal(ownBonuses(resumed, wearerId).length, 1);
+    assert.deepEqual(ownBonuses(resumed, wearerId)[0].modifiers, bonuses[0].instance.modifiers);
+    const turnEnd = handlers['turn-end'].handle(createBattleContext(resumed, () => .5),
+      { type: 'turn-ended', eventId: 'resumed-end', phase: 'turn-end', source: owner, unitId: wearerId, actionId: 1 });
+    assert.deepEqual(apply(resumed, turnEnd, 'ended').state.units[wearerId].statuses, [otherBonus]);
+  }
 });
 
 test('无刀取在佩戴者回合结束永久成长15%伤害，最高45%', () => {
@@ -13074,63 +13196,4 @@ test('神堕八岐大蛇切入蛇神姿态封存友方攻击，审判仪式支�
   });
   assert.equal(corruptionTick[0].type, 'lose-life');
   assert.equal(corruptionTick[0].amount, 24, '堕化在目标回合开始腐蚀当前生命24%');
-});
-
-test('尘冢被封印时立即撤销自身增伤，解封后等下一次回合开始再生效', () => {
-  const registry = new ContentRegistry();
-  registerDustMound(registry);
-  const handlers = registry.getSoul(dustMoundIds.soul).handlers;
-  const wearerId = 'blue-1';
-  const teammateId = 'blue-2';
-  const owner = { kind: 'unit', id: '1', unitId: wearerId };
-  const otherSource = { kind: 'skill', id: 'test.other-damage', unitId: wearerId };
-  const otherBonus = { instanceId: 'other-damage', statusId: dustMoundIds.damage, source: otherSource,
-    stacks: 1, duration: { kind: 'permanent' }, modifiers: [{ stat: 'damage', operation: 'percent', amount: .1 }] };
-  const initial = state();
-  initial.units[wearerId] = { ...initial.units[wearerId], soulId: dustMoundIds.soul, statuses: [otherBonus] };
-  initial.units[teammateId] = { ...initial.units[wearerId], unitId: teammateId, statuses: [] };
-  initial.sides.blue.push(teammateId);
-  const resolveStatus = id => registry.getStatus(id);
-  const apply = (current, commands, prefix) => applyEffectCommands(current, commands, 'effect-resolution', prefix, resolveStatus);
-  const turnStart = (current, unitId, eventId) => handlers['turn-start'].handle(createBattleContext(current, () => .5),
-    { type: 'turn-started', eventId, phase: 'turn-start', source: { ...owner, unitId }, unitId, actionId: 1 });
-  const ownBonuses = (current, unitId) => current.units[unitId].statuses.filter(status =>
-    status.statusId === dustMoundIds.damage && status.source.kind === 'soul' && status.source.id === dustMoundIds.soul);
-  const bonuses = [...turnStart(initial, wearerId, 'wearer-start'), ...turnStart(initial, teammateId, 'teammate-start')];
-  const active = apply(initial, bonuses, 'active').state;
-  assert.equal(ownBonuses(active, wearerId).length, 1);
-  assert.equal(ownBonuses(active, teammateId).length, 1);
-
-  const sealSource = { kind: 'skill', id: 'test.soul-seal', unitId: 'red-1' };
-  for (const [type, statusId, values] of [['apply-control', soulSuppressionStatusId, {}],
-    ['add-status', 'test.combined-seal', { sealSouls: true, sealPassives: true }]]) {
-    const seal = { type, source: sealSource, targetId: wearerId,
-      instance: { instanceId: statusId, statusId, source: sealSource, stacks: 1, duration: { kind: 'permanent' }, values } };
-    const sealed = apply(active, [seal, bonuses[0]], 'sealed');
-    const removals = sealed.events.filter(event => event.type === 'status-removed' && event.statusId === dustMoundIds.damage);
-    const appliedSeal = sealed.events.find(event => event.type === 'status-added' && event.instance.statusId === statusId);
-    assert.equal(removals.length, 1, '封印和已排队的增伤命令落在同一批时，只撤销一次');
-    assert.equal(removals[0].reason, 'suppressed');
-    assert.equal(removals[0].parentEventId, appliedSeal.eventId);
-    assert.deepEqual(removals[0].removedSource, bonuses[0].instance.source);
-    assert.equal(soulsEnabled(sealed.state.units[wearerId]), false);
-    assert.equal(ownBonuses(sealed.state, wearerId).length, 0);
-    assert.equal(effectiveDamageMultiplier(sealed.state.units[wearerId]), 1.1);
-    assert.ok(sealed.state.units[wearerId].statuses.includes(otherBonus));
-    assert.strictEqual(sealed.state.units[teammateId], active.units[teammateId]);
-    assert.equal(turnStart(sealed.state, wearerId, 'sealed-start'), undefined);
-
-    const refreshedSeal = apply(sealed.state, [seal], 'resealed');
-    assert.equal(refreshedSeal.events.some(event => event.type === 'status-removed' && event.statusId === dustMoundIds.damage), false);
-    const unsealed = apply(refreshedSeal.state, [{ type: 'remove-status-instances', source: sealSource,
-      targetId: wearerId, instanceIds: [statusId] }], 'unsealed').state;
-    assert.equal(soulsEnabled(unsealed.units[wearerId]), true);
-    assert.equal(ownBonuses(unsealed, wearerId).length, 0);
-    const resumed = apply(unsealed, turnStart(unsealed, wearerId, 'resumed-start'), 'resumed').state;
-    assert.equal(ownBonuses(resumed, wearerId).length, 1);
-    assert.deepEqual(ownBonuses(resumed, wearerId)[0].modifiers, bonuses[0].instance.modifiers);
-    const turnEnd = handlers['turn-end'].handle(createBattleContext(resumed, () => .5),
-      { type: 'turn-ended', eventId: 'resumed-end', phase: 'turn-end', source: owner, unitId: wearerId, actionId: 1 });
-    assert.deepEqual(apply(resumed, turnEnd, 'ended').state.units[wearerId].statuses, [otherBonus]);
-  }
 });

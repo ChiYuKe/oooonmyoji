@@ -52,7 +52,7 @@ export function registerDamageScalingSouls(registry: ContentRegistry): void {
       return amount * (1 + ((completedHits % 3) + 1) * .2);
     },
     handlers: {
-      hit: { priority: 145, handle(context, event) {
+      hit: { priority: 145, soulHitRole: 'source', handle(context, event) {
         if (event.type !== 'damage' || event.damageKind !== 'normal' || !event.source.unitId) return;
         const wearer = context.getUnit(event.source.unitId);
         if (!wearer || wearer.hp <= 0 || wearer.soulId !== damageScalingSoulIds.hiddenIntent || !soulsEnabled(wearer)) return;

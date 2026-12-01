@@ -3103,6 +3103,8 @@ test('雪幽魂受减速目标影响提高冰冻概率，受击时降低攻击�
   assert.equal(defensiveCommands?.[0].type, 'add-status');
   assert.equal(defensiveCommands?.[0].instance.statusId, snowSpiritIds.slow);
   assert.equal(defensiveCommands?.[0].instance.modifiers[0].amount, -30);
+  const suppressed = handler(createBattleContext(initial, () => 0), { ...hit, suppressTargetSoulTriggers: true });
+  assert.deepEqual(suppressed.map(command => command.instance.statusId), [snowSpiritIds.freeze]);
 });
 
 test('反枕以23%基础概率施加一回合睡眠控制', () => {

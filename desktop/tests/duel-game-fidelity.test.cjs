@@ -2260,12 +2260,15 @@ test('夜送犬每回合首次受到敌方控制时叠加80%抵抗，能行动�
     if (turn === 1) {
       assert.equal(definition.handlers['control-application'].handle(createBattleContext(battle, () => .5),
         { ...enemyControl(turn), eventId: 'night-send-dog-second-control' }), undefined,
-      '同一携带者回合内只触发首次控制');
+      '同一战斗回合内只触发首次控制');
     }
     const reset = definition.handlers['turn-start'].handle(createBattleContext(battle, () => .5, undefined, undefined, () => true),
-      { eventId: `night-send-dog-turn-start-${turn}`, phase: 'turn-start', source, type: 'turn-started', unitId: 'b' });
+      { eventId: `night-send-dog-turn-start-${turn}`, phase: 'turn-start', source, type: 'turn-started', unitId: 'r' });
     battle = applyEffectCommands(battle, reset ?? [], 'effect-resolution', `night-send-dog-reset-${turn}`, resolveStatus).state;
   }
+  const unable = definition.handlers['turn-start'].handle(createBattleContext(battle, () => .5, undefined, undefined, () => true),
+    { eventId: 'night-send-dog-unable-turn-start', phase: 'turn-start', source, type: 'turn-started', unitId: 'b' });
+  battle = applyEffectCommands(battle, unable ?? [], 'effect-resolution', 'night-send-dog-unable', resolveStatus).state;
   assert.equal(battle.units.b.statuses.some(status => status.statusId === nightSendDogIds.nightWalk), true,
     '被控制而不能行动时保留夜行');
   const able = definition.handlers['turn-start'].handle(createBattleContext(battle, () => .5),

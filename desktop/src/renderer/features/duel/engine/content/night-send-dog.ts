@@ -19,14 +19,14 @@ export function registerNightSendDog(registry: ContentRegistry): void {
   registry.registerSoul({
     id: nightSendDogIds.soul,
     mechanicsCoverage: 'partial',
-    mechanicsCoverageNotes: ['每个携带者回合内首次受到敌方式神施加的控制时增加1层夜行，抵抗+80个百分点，最多3层；自身回合开始能行动时清空夜行。当前以回合开始事件重置本回合控制标记；可行动判定沿用状态是否阻止行动。控制覆盖范围、效果驱散与客户端回合起点仍需逐帧校对'],
+    mechanicsCoverageNotes: ['每个战斗回合首次受到敌方控制时增加1层夜行，抵抗+80个百分点，最多3层；只在携带者自身回合开始且能够行动时清空夜行。驱散及特殊控制边界仍需逐帧核对。'],
     handlers: {
       'control-application': { priority: 170, handle(context, event) {
         if (event.type !== 'control-applied' || !event.source.unitId) return;
         const wearer = context.getUnit(event.targetId);
         const attacker = context.getUnit(event.source.unitId);
         if (!wearer || wearer.hp <= 0 || wearer.soulId !== nightSendDogIds.soul || !soulsEnabled(wearer)
-          || !attacker || attacker.hp <= 0 || attacker.side === wearer.side
+          || !attacker || attacker.side === wearer.side
           || wearer.statuses.some(status => status.statusId === nightSendDogIds.controlledThisTurn)) return;
         const current = wearer.statuses.find(status => status.statusId === nightSendDogIds.nightWalk);
         if ((current?.stacks ?? 0) >= 3) return [turnMarker(wearer.unitId, event.eventId)];
@@ -39,13 +39,15 @@ export function registerNightSendDog(registry: ContentRegistry): void {
       } },
       'turn-start': { priority: 170, handle(context, event) {
         if (event.type !== 'turn-started') return;
-        const wearer = context.getUnit(event.unitId);
-        if (!wearer || wearer.hp <= 0 || wearer.soulId !== nightSendDogIds.soul || !soulsEnabled(wearer)) return;
-        const source = soulSource(wearer.unitId);
         const commands: EffectCommand[] = [];
-        const marker = wearer.statuses.find(status => status.statusId === nightSendDogIds.controlledThisTurn);
-        if (marker) commands.push({ type: 'remove-status-instances', source, targetId: wearer.unitId,
-          instanceIds: [marker.instanceId], reason: 'consumed', parentEventId: event.eventId });
+        for (const unit of Object.values(context.state.units)) {
+          const marker = unit.statuses.find(status => status.statusId === nightSendDogIds.controlledThisTurn);
+          if (marker) commands.push({ type: 'remove-status-instances', source: soulSource(unit.unitId), targetId: unit.unitId,
+            instanceIds: [marker.instanceId], reason: 'consumed', parentEventId: event.eventId });
+        }
+        const wearer = context.getUnit(event.unitId);
+        if (!wearer || wearer.hp <= 0 || wearer.soulId !== nightSendDogIds.soul || !soulsEnabled(wearer)) return commands;
+        const source = soulSource(wearer.unitId);
         if (context.isUnitUnableToAct(wearer.unitId)) return commands;
         const nightWalk = wearer.statuses.find(status => status.statusId === nightSendDogIds.nightWalk);
         if (nightWalk) commands.push({ type: 'remove-status-instances', source, targetId: wearer.unitId,

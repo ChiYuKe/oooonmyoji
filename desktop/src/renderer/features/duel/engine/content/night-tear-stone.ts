@@ -1,5 +1,5 @@
 import type { ContentRegistry } from './registry';
-import type { EffectCommand, SourceRef, StatusInstance, UnitState } from '../core/types';
+import type { BattleContext, BattleEvent, EffectCommand, SourceRef, StatusInstance, UnitState } from '../core/types';
 import { soulsEnabled } from '../core/soul-eligibility';
 
 export const nightTearStoneIds = {
@@ -12,7 +12,7 @@ export const nightTearStoneIds = {
 /** 夜啼石 gains capped temporary stats when a non-summon ally is defeated. */
 export function registerNightTearStone(registry: ContentRegistry): void {
   registry.registerStatus({ id: nightTearStoneIds.initialStats, mechanicsCoverage: 'partial', category: 'other',
-    dispellable: false, sealable: false, durationOwner: 'permanent', refreshPolicy: 'replace' });
+    dispellable: false, sealable: false, keepOnDie: true, durationOwner: 'permanent', refreshPolicy: 'replace' });
   registry.registerStatus({ id: nightTearStoneIds.growth, mechanicsCoverage: 'partial', category: 'buff',
     dispellable: true, sealable: false, durationOwner: 'target-turn', refreshPolicy: 'replace', maxStacks: 5,
     mechanicsCoverageNotes: ['夜啼石成长最多5层，攻击/防御按阵亡友方式神初始属性叠加；生命上限随同状态到期或驱散时回退'] });
@@ -26,7 +26,7 @@ export function registerNightTearStone(registry: ContentRegistry): void {
       const wearer = context.getUnit(unitId);
       if (!wearer || wearer.hp <= 0 || wearer.soulId !== nightTearStoneIds.soul) return [];
       const carrier = context.getLivingUnits(wearer.side).find(unit => unit.soulId === nightTearStoneIds.soul);
-      if (carrier?.unitId !== wearer.unitId || !soulsEnabled(wearer)) return [];
+      if (carrier?.unitId !== wearer.unitId) return [];
       return context.getLivingUnits(wearer.side).filter(ally => ally.unitKind !== 'summon')
         .map(ally => initialStatsStatus(wearer.unitId, ally));
     },
@@ -43,8 +43,8 @@ export function registerNightTearStone(registry: ContentRegistry): void {
         if (!deadBase || !wearerBase) return;
         return addGrowth(wearer, deadBase, wearerBase, event.eventId);
       } },
-      'status-expiration': { priority: 35, handle: removeGrowthHp },
-      'effect-resolution': { priority: 35, handle: removeGrowthHp },
+      'status-expiration': { priority: 35, handle: adjustGrowthHp },
+      'effect-resolution': { priority: 35, handle: adjustGrowthHp },
     },
   });
 }
@@ -82,21 +82,23 @@ function addGrowth(wearer: Readonly<UnitState>, dead: { attack: number; defense:
     duration: { kind: 'count', remaining: 2, owner: 'target-turn' },
     modifiers: [{ stat: 'attack', operation: 'flat', amount: attackBonus },
       { stat: 'defense', operation: 'flat', amount: defenseBonus }],
-    values: { hpBonus } };
-  const commands: EffectCommand[] = [];
-  const addedHp = hpBonus - previousHp;
-  if (addedHp > 0) commands.push({ type: 'increase-max-health', source, targetId: wearer.unitId,
-    amount: addedHp, parentEventId });
-  commands.push({ type: 'add-status', source, targetId: wearer.unitId, instance, parentEventId });
-  return commands;
+    values: { hpBonus, hpGain: hpBonus - previousHp } };
+  return [{ type: 'add-status', source, targetId: wearer.unitId, instance, parentEventId }];
 }
 
 function soulSource(unitId: string): SourceRef {
   return { kind: 'soul', id: nightTearStoneIds.soul, unitId };
 }
 
-function removeGrowthHp(_context: import('../core/types').BattleContext, event: import('../core/types').BattleEvent): EffectCommand[] | undefined {
-  if (event.type !== 'status-removed' || event.statusId !== nightTearStoneIds.growth || event.reason === 'replaced') return;
+function adjustGrowthHp(_context: BattleContext, event: BattleEvent): EffectCommand[] | undefined {
+  if (event.type === 'status-added' && event.instance.statusId === nightTearStoneIds.growth
+    && event.instance.source.id === nightTearStoneIds.soul) {
+    const hpGain = Number(event.instance.values?.hpGain ?? 0);
+    if (hpGain > 0) return [{ type: 'increase-max-health', source: event.source, targetId: event.targetId,
+      amount: hpGain, parentEventId: event.eventId }];
+  }
+  if (event.type !== 'status-removed' || event.statusId !== nightTearStoneIds.growth || event.reason === 'replaced'
+    || event.removedSource?.id !== nightTearStoneIds.soul) return;
   const hpBonus = Number(event.removedValues?.hpBonus ?? 0);
   if (hpBonus <= 0) return;
   return [{ type: 'reduce-max-health', source: event.source, targetId: event.targetId,

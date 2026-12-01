@@ -2291,6 +2291,8 @@ test('夜啼石只从非召唤友方阵亡获得属性，封顶5层与初始属�
   }
   const registry = new ContentRegistry(); registerNightTearStone(registry);
   const definition = registry.getSoul(nightTearStoneIds.soul), resolveStatus = id => registry.getStatus(id);
+  const dispatcher = new EventDispatcher();
+  for (const [phase, rule] of Object.entries(definition.handlers)) dispatcher.register({ id: `soul:${nightTearStoneIds.soul}:${phase}`, phase, ...rule });
   let battle = applyEffectCommands(initial, definition.initialize(createBattleContext(initial), 'b'),
     'effect-resolution', 'night-tear-initial-stats', resolveStatus).state;
   for (let index = 1; index <= 5; index += 1) {
@@ -2298,7 +2300,8 @@ test('夜啼石只从非召唤友方阵亡获得属性，封顶5层与初始属�
     battle = { ...battle, units: { ...battle.units, [deadId]: { ...battle.units[deadId], hp: 0 } } };
     const commands = definition.handlers['unit-defeated'].handle(createBattleContext(battle),
       { eventId: `night-tear-death-${index}`, phase: 'unit-defeated', source, type: 'unit-defeated', unitId: deadId });
-    battle = applyEffectCommands(battle, commands ?? [], 'effect-resolution', `night-tear-growth-${index}`, resolveStatus).state;
+    const applied = applyEffectCommands(battle, commands ?? [], 'effect-resolution', `night-tear-growth-${index}`, resolveStatus);
+    battle = settleEvents(applied.state, applied.events, dispatcher, () => .5, undefined, resolveStatus).state;
   }
   const growth = battle.units.b.statuses.find(status => status.statusId === nightTearStoneIds.growth);
   assert.equal(growth.stacks, 5);
@@ -2324,6 +2327,18 @@ test('夜啼石只从非召唤友方阵亡获得属性，封顶5层与初始属�
   }
   assert.equal(battle.units.b.statuses.some(status => status.statusId === nightTearStoneIds.growth), false);
   assert.equal(battle.units.b.stats.hp, 10000);
+  const pending = { ...battle, units: { ...battle.units, d1: { ...battle.units.d1, deathCleanupPending: true } } };
+  const cleaned = removeStatusesOnDeath(pending, 'd1', resolveStatus, 'night-tear-death-cleanup').state;
+  assert.ok(cleaned.units.d1.statuses.some(status => status.statusId === nightTearStoneIds.initialStats));
+
+  registry.registerStatus({ id: 'test.block-night-tear', category: 'debuff', dispellable: false, sealable: false,
+    durationOwner: 'permanent', refreshPolicy: 'replace', preventsBuffApplications: true });
+  const blocked = { ...battle, units: { ...battle.units, b: { ...battle.units.b, statuses: [...battle.units.b.statuses,
+    { instanceId: 'test.block', statusId: 'test.block-night-tear', source, stacks: 1, duration: { kind: 'permanent' } }] } } };
+  const denied = settleEvents(blocked, [{ type: 'unit-defeated', phase: 'unit-defeated', eventId: 'night-tear-blocked',
+    unitId: 'd1', source }], dispatcher, () => .5, undefined, resolveStatus);
+  assert.ok(denied.events.some(event => event.type === 'status-application-blocked'));
+  assert.equal(denied.state.units.b.stats.hp, 10000, '增益被阻挡时生命上限不会单独增加');
 });
 
 test('雨降首次低于30%生命后将上限降为1，每层雨露吸收一次完整行动的多段伤害', () => {

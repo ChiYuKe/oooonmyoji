@@ -2217,9 +2217,12 @@ test('出世螺开战与行动前获得螺壳，大伤害封顶并按每次伤�
 test('恶楼开战获得封禁计数，携带者完成8回合后激活80%增减伤', () => {
   const initial = state();
   initial.units.b = { ...initial.units.b, soulId: evilFloorIds.soul };
+  initial.units.c = { ...initial.units.b, unitId: 'c' };
+  initial.sides.blue.push('c');
   const registry = new ContentRegistry(); registerEvilFloor(registry);
   const definition = registry.getSoul(evilFloorIds.soul), resolveStatus = id => registry.getStatus(id);
-  let battle = applyEffectCommands(initial, definition.initialize(createBattleContext(initial), 'b'),
+  const opening = ['b', 'c'].flatMap(unitId => definition.initialize(createBattleContext(initial), unitId));
+  let battle = applyEffectCommands(initial, opening,
     'effect-resolution', 'evil-floor-opening', resolveStatus).state;
   assert.equal(battle.units.b.statuses.find(status => status.statusId === evilFloorIds.sealed).stacks, 8);
   assert.equal(definition.modifyOutgoingDamage(battle.units.b, battle.units.r, 100, 'normal', battle), 100);
@@ -2237,6 +2240,7 @@ test('恶楼开战获得封禁计数，携带者完成8回合后激活80%增减�
   assert.equal(battle.units.b.statuses.some(status => status.statusId === evilFloorIds.sealed), false);
   assert.equal(definition.modifyOutgoingDamage(battle.units.b, battle.units.r, 100, 'normal', battle), 180);
   assert.equal(definition.modifyIncomingDamage(battle.units.r, battle.units.b, 100, 'normal'), 20);
+  assert.equal(battle.units.c.statuses.find(status => status.statusId === evilFloorIds.sealed).stacks, 8);
 });
 
 test('夜送犬每回合首次受到敌方控制时叠加80%抵抗，能行动时清除夜行', () => {

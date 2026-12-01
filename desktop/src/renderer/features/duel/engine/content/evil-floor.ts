@@ -8,22 +8,20 @@ export const evilFloorIds = {
   power: 'status.soul.300081.power',
 } as const;
 
-/** 恶楼's unique power activates after the wearer's first eight turns. */
+/** 恶楼之力在各携带者完成自己的前八回合后生效。 */
 export function registerEvilFloor(registry: ContentRegistry): void {
   registry.registerStatus({ id: evilFloorIds.sealed, mechanicsCoverage: 'partial', category: 'other',
-    dispellable: false, sealable: false, durationOwner: 'permanent', refreshPolicy: 'replace' });
+    dispellable: false, sealable: false, keepOnDie: true, durationOwner: 'permanent', refreshPolicy: 'replace' });
   registry.registerStatus({ id: evilFloorIds.power, mechanicsCoverage: 'partial', category: 'buff',
-    dispellable: false, sealable: false, durationOwner: 'permanent', refreshPolicy: 'replace',
+    dispellable: false, sealable: false, keepOnDie: true, durationOwner: 'permanent', refreshPolicy: 'replace',
     mechanicsCoverageNotes: ['恶楼之力增伤与减伤各80%；具体状态的驱散属性尚未从帧图核实'] });
   registry.registerSoul({
     id: evilFloorIds.soul,
     mechanicsCoverage: 'partial',
-    mechanicsCoverageNotes: ['客户端御魂表记载开战获得恶楼之力（增伤、减伤各80%），携带者前8回合封禁；当前按携带者完成8个回合后生效。封禁回合的客户端计数窗口、恶楼携带者阵亡后的唯一效果转移、多携带者与御魂封印交互仍需战斗帧核验'],
+    mechanicsCoverageNotes: ['按客户端御魂表为每位携带者独立计算前8回合，之后获得80%增减伤，御魂封印期间暂停增减伤。阵亡复活的计数继承和特殊回合窗口仍需实战核对。'],
     initialize(context, unitId) {
       const wearer = context.getUnit(unitId);
       if (!wearer || wearer.hp <= 0 || wearer.soulId !== evilFloorIds.soul) return [];
-      const firstCarrier = context.getLivingUnits(wearer.side).find(unit => unit.soulId === evilFloorIds.soul);
-      if (firstCarrier?.unitId !== wearer.unitId) return [];
       return [sealedStatus(wearer.unitId)];
     },
     handlers: {

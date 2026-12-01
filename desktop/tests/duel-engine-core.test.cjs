@@ -4126,9 +4126,11 @@ test('镜姬受攻击时按30%反弹伤害生命流失，反弹不超过攻击�
   assert.equal(registry.getSoul(reflectiveSoulIds.mirrorLady).mechanicsCoverage, 'partial');
 });
 
-test('狰受击时按35%概率造成基于攻击与目标防御的反击生命流失', () => {
+test('狰受击后以自身普攻技能反击，嘲讽时按14%触发', () => {
   const registry = new ContentRegistry();
   registerReflectiveSouls(registry);
+  registry.registerHero({ id: 1, aiCoverage: 'verified', mechanicsCoverage: 'verified',
+    skills: [createBasicAttackSkill('test.scar-basic', [1.4])] });
   const initial = state();
   initial.units['blue-1'] = { ...initial.units['blue-1'], soulId: reflectiveSoulIds.scar,
     stats: { ...initial.units['blue-1'].stats, attack: 100 } };
@@ -4138,12 +4140,18 @@ test('狰受击时按35%概率造成基于攻击与目标防御的反击生命�
     hpLost: 50, mitigated: 0, isCritical: false };
   const handler = registry.getSoul(reflectiveSoulIds.scar).handlers.hit.handle;
   const counter = handler(createBattleContext(initial, () => .34), hit);
-  assert.equal(counter[0].amount, 12.5);
+  assert.equal(counter[0].type, 'schedule-action');
+  assert.equal(counter[0].scheduling, 'counter');
+  assert.deepEqual(counter[0].intent, { actorId: 'blue-1', skillId: 'test.scar-basic', targetIds: ['red-1'],
+    shape: 'single', targetRelation: 'enemy' });
   const result = applyEffectCommands(initial, counter, 'effect-resolution', 'scar-counter', id => registry.getStatus(id));
-  assert.equal(result.state.units['red-1'].hp, 47.5);
-  assert.equal(result.events[0].type, 'life-lost');
   assert.equal(result.events[0].parentEventId, hit.eventId);
   assert.equal(handler(createBattleContext(initial, () => .36), hit), undefined);
+  assert.equal(handler(createBattleContext(initial, () => 0), { ...hit, suppressTargetSoulTriggers: true }), undefined);
+  initial.units['blue-1'].statuses = [{ instanceId: 'taunted', statusId: 'test.taunt', source: hit.source,
+    stacks: 1, duration: { kind: 'permanent' }, values: { controlType: '嘲讽' } }];
+  assert.equal(handler(createBattleContext(initial, () => .139), hit)[0].type, 'schedule-action');
+  assert.equal(handler(createBattleContext(initial, () => .14), hit), undefined);
 });
 
 test('魍魉之匣命中后随机施加控制或减疗，减疗进入通用治疗结算', () => {

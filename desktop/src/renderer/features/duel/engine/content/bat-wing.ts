@@ -1,21 +1,13 @@
 import type { ContentRegistry } from './registry';
-import { soulsEnabled } from '../core/soul-eligibility';
 
 export const batWingIds = { soul: 'soul:300004' } as const;
 
-/** 蝠翼 healing uses actual health lost; unusual no-recovery damage windows remain partial. */
+/** 蝠翼把20%吸血加入伤害结算的通用吸血计算。 */
 export function registerBatWing(registry: ContentRegistry): void {
   registry.registerSoul({
     id: batWingIds.soul,
     mechanicsCoverage: 'partial',
-    handlers: {
-      hit: { priority: 60, handle(context, event) {
-        if (event.type !== 'damage' || !event.source.unitId || event.hpLost <= 0) return;
-        const wearer = context.getUnit(event.source.unitId);
-        if (!wearer || wearer.soulId !== batWingIds.soul || !soulsEnabled(wearer)) return;
-        return [{ type: 'heal', source: { kind: 'soul', id: batWingIds.soul, unitId: wearer.unitId },
-          targetId: wearer.unitId, amount: event.hpLost * .2, parentEventId: event.eventId }];
-      } },
-    },
+    mechanicsCoverageNotes: ['20%吸血接入通用伤害结算，护盾吸收后、额外生命抵扣前按伤害计算。特殊伤害来源的吸血资格仍需客户端核对。'],
+    leechRate: .2,
   });
 }

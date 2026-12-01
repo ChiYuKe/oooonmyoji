@@ -3100,21 +3100,30 @@ test('反枕以23%基础概率施加一回合睡眠控制', () => {
   assert.equal(handler(createBattleContext(initial, () => .23), hit)?.length ?? 0, 0);
 });
 
-test('蝠翼按实际生命损失的20%治疗伤害来源并遵守生命上限', () => {
+test('蝠翼走通用吸血，使用护盾后的伤害并遵守御魂封印', () => {
   const registry = new ContentRegistry();
   registerBatWing(registry);
+  const skill = { id: 'test.bat-attack', target: 'single', targetRelation: 'enemy', levels: [{}],
+    execute(_context, intent) {
+      return [{ type: 'deal-damage', source: { kind: 'skill', id: 'test.bat-attack', unitId: intent.actorId },
+        targetId: intent.targetIds[0], amount: 60 }];
+    } };
+  registry.registerHero({ id: 1, skills: [skill],
+    policy: (_context, actorId) => ({ actorId, skillId: skill.id, targetIds: ['red-1'], shape: 'single', targetRelation: 'enemy' }) });
   const initial = state();
-  initial.units['blue-1'] = { ...initial.units['blue-1'], soulId: batWingIds.soul, hp: 90 };
-  const hit = { type: 'damage', eventId: 'bat-wing-hit', phase: 'hit', source: { kind: 'skill', id: 'basic', unitId: 'blue-1' },
-    actionId: 5, attackId: 2, hitIndex: 1, targetId: 'red-1', damageKind: 'normal', amount: 60, hpLost: 40, mitigated: 20, isCritical: false };
-  const handler = registry.getSoul(batWingIds.soul).handlers.hit.handle;
-  const commands = handler(createBattleContext(initial, () => 0), hit);
-  assert.equal(commands[0].type, 'heal');
-  assert.equal(commands[0].amount, 8);
-  assert.equal(commands[0].targetId, 'blue-1');
-  const resolution = applyEffectCommands(initial, commands, 'hit', 'bat-wing-test');
+  initial.counters.action = 0;
+  initial.units['blue-1'] = { ...initial.units['blue-1'], soulId: batWingIds.soul, hp: 90,
+    stats: { ...initial.units['blue-1'].stats, speed: 200 } };
+  initial.units['red-1'] = { ...initial.units['red-1'], shield: 20, resources: { extHp: 20 } };
+  const resolution = runBattle(initial, registry, { actionLimit: 1 });
+  const hit = resolution.events.find(event => event.type === 'damage');
+  assert.equal(hit.hpLost, 20);
+  assert.equal(hit.leechDamage, 8);
   assert.equal(resolution.state.units['blue-1'].hp, 98);
-  assert.equal(handler(createBattleContext(initial, () => 0), { ...hit, hpLost: 0 })?.length ?? 0, 0);
+  assert.ok(resolution.events.some(event => event.type === 'healing' && event.source.id === batWingIds.soul));
+  initial.units['blue-1'].statuses = [{ instanceId: 'bat-seal', statusId: soulSuppressionStatusId,
+    source: { kind: 'system', id: 'test' }, stacks: 1, duration: { kind: 'permanent' } }];
+  assert.equal(runBattle(initial, registry, { actionLimit: 1 }).state.units['blue-1'].hp, 90);
 });
 
 test('被服只将普通攻击伤害降低30%，真实伤害不经过该乘区', () => {

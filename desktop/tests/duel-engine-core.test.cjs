@@ -4177,7 +4177,8 @@ test('魍魉之匣命中后随机施加控制或减疗，减疗进入通用治�
     actionId: 1, attackId: 1, hitIndex: 1, targetId: 'blue-2', damageKind: 'normal', amount: 50,
     hpLost: 50, mitigated: 0, isCritical: false };
   const handler = registry.getSoul(debuffSoulIds.boxOfWonders).handlers.hit.handle;
-  const healingCommands = handler(createBattleContext(initial, (() => { const rolls = [0, .875]; return () => rolls.shift(); })()), hit);
+  const healingRolls = [.875, 0];
+  const healingCommands = handler(createBattleContext(initial, () => healingRolls.shift()), hit);
   assert.equal(healingCommands[0].type, 'add-status');
   assert.equal(healingCommands[0].instance.statusId, debuffSoulIds.healingReduction);
   let weakened = applyEffectCommands(initial, healingCommands, 'effect-resolution', 'wonyo-heal-reduction', id => registry.getStatus(id)).state;
@@ -4194,14 +4195,17 @@ test('魍魉之匣命中后随机施加控制或减疗，减疗进入通用治�
   assert.equal(healing.amount, 60);
   assert.equal(healing.hpGained, 60);
 
-  const controlRolls = [0, .1, .2];
+  const controlRolls = [.1, .2];
   const control = handler(createBattleContext(initial, () => controlRolls.shift()), hit);
   assert.equal(control[0].type, 'apply-control');
   assert.equal(control[0].instance.statusId, debuffSoulIds.stun);
   const controlled = applyEffectCommands(initial, control, 'effect-resolution', 'wonyo-control', id => registry.getStatus(id));
   assert.ok(controlled.state.units['blue-2'].statuses.some(status => status.statusId === debuffSoulIds.stun));
-  assert.equal(handler(createBattleContext(initial, () => .26), hit), undefined,
+  assert.equal(handler(createBattleContext(initial, () => .26), hit).length, 0,
     '25%触发失败时不会附加控制或减疗');
+  initial.units['blue-2'].stats.resist = 1;
+  const resistedRolls = [.875, .2];
+  assert.equal(handler(createBattleContext(initial, () => resistedRolls.shift()), hit)[0].type, 'report-status-resisted');
   assert.equal(registry.getSoul(debuffSoulIds.boxOfWonders).mechanicsCoverage, 'partial',
     '魍魉之匣仍因其他触发差异标记为部分覆盖');
   assert.equal(registry.getStatus(debuffSoulIds.confusion).mechanicsCoverage, 'verified');

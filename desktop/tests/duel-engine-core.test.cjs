@@ -3040,6 +3040,11 @@ test('返魂香按基础概率与抵抗判定眩晕，眩晕状态会消耗行�
     values: { controlType: '嘲讽' } }] };
   const tauntedRoll = soul.handlers.hit.handle(createBattleContext(initial, () => .15, id => registry.getStatus(id)?.category), hit);
   assert.equal(tauntedRoll?.length ?? 0, 0);
+  initial.units['blue-1'].stats.resist = 1;
+  let rolls = 0;
+  const resisted = soul.handlers.hit.handle(createBattleContext(initial, () => { rolls++; return .075; }), hit);
+  assert.equal(resisted[0].type, 'report-control-resisted');
+  assert.equal(rolls, 1, '嘲讽降低的基础概率只进入一次命中与抵抗检定');
 });
 
 test('钟灵在己方无人眩晕时使用20%基础概率，有队友眩晕时降为10%', () => {

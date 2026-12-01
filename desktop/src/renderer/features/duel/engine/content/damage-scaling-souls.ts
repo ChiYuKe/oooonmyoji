@@ -30,6 +30,7 @@ export function registerDamageScalingSouls(registry: ContentRegistry): void {
     } });
 
   registry.registerSoul({ id: damageScalingSoulIds.roofTile, mechanicsCoverage: 'partial',
+    mechanicsCoverageNotes: ['目标带有明确的控制类型时普通伤害增加45%。特殊控制标签和非普通伤害的客户端适用范围仍需核对。'],
     modifyOutgoingDamage(attacker, target, amount, kind) {
       const controlled = target.statuses.some(status => status.values?.controlType !== undefined);
       return soulsEnabled(attacker) && kind === 'normal' && controlled ? amount * 1.45 : amount;

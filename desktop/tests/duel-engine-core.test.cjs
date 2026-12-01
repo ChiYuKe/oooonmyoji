@@ -4027,9 +4027,10 @@ test('三味可从已应用的放逐控制事件触发加速，并保留控制�
   assert.equal(accelerated.units['blue-2'].statuses.find(status => status.statusId === controlSoulIds.sanmiSpeed).stacks, 1);
 });
 
-test('骰子鬼仅在首次受控时推条，抵抗时以150%攻击倍率反击来源目标', () => {
+test('骰子鬼首次受控时推条，抵抗时使用自身普攻并增伤50%', () => {
   const registry = new ContentRegistry();
   registerControlSouls(registry);
+  registry.registerHero({ id: 1, skills: [createBasicAttackSkill('test.dice-ghost-basic', [1.25])] });
   registry.registerStatus({ id: 'test.dice-ghost-control', mechanicsCoverage: 'verified', category: 'control', dispellable: true,
     sealable: true, durationOwner: 'target-turn', refreshPolicy: 'replace' });
   const soul = registry.getSoul(controlSoulIds.diceGhost);
@@ -4062,13 +4063,19 @@ test('骰子鬼仅在首次受控时推条，抵抗时以150%攻击倍率反击�
   const resistedEvent = resisted.events.find(event => event.type === 'control-resisted');
   const counter = soul.handlers['control-application'].handle(createBattleContext(resisted.state, () => .5), resistedEvent);
   const countered = applyEffectCommands(resisted.state, counter, 'effect-resolution', 'dice-counter', id => registry.getStatus(id));
-  assert.equal(counter[0].type, 'schedule-attack');
+  assert.equal(counter[0].type, 'schedule-action');
   assert.equal(counter[0].scheduling, 'counter');
-  assert.equal(counter[0].suppressSourcePassiveTriggers, true);
-  assert.equal(counter[0].hits[0].amount, 150,
-    '反击按攻击力150%计算普通伤害，可在正式攻击结算中正常处理防御和护盾');
+  assert.equal(counter[0].intent.skillId, 'test.dice-ghost-basic');
+  assert.equal(counter[0].damageMultiplier, 1.5);
   assert.equal(countered.events[0].type, 'action-scheduled');
   assert.equal(countered.events[0].parentEventId, resistedEvent.eventId);
+  const scheduled = countered.events[0];
+  const performed = executeAction(countered.state, scheduled.intent, registry, () => .5,
+    { scheduling: scheduled.scheduling, damageMultiplier: scheduled.damageMultiplier });
+  assert.equal(performed.events.find(event => event.type === 'damage').amount, 187.5);
+  const debuffResisted = { ...resistedEvent, type: 'status-resisted', phase: 'effect-resolution', statusId: 'test.debuff' };
+  assert.equal(soul.handlers['effect-resolution'].handle(createBattleContext(resisted.state, () => .5), debuffResisted)[0].type,
+    'schedule-action');
 });
 
 test('幽谷响以50%概率反弹已抵抗的控制，并由通用控制保护检查免疫', () => {

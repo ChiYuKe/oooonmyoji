@@ -1,7 +1,7 @@
 import type { ContentRegistry } from './registry';
-import type { SourceRef, StatusInstance } from '../core/types';
+import type { BattleContext, BattleEvent, EffectCommand, SourceRef, StatusInstance } from '../core/types';
 import { soulsEnabled } from '../core/soul-eligibility';
-import { effectiveDefenseIgnore } from '../mechanics/stats';
+import { reactionBasicIntent } from './common-skills';
 
 export const controlSoulIds = {
   sanmi: 'soul:300007',
@@ -33,6 +33,7 @@ export function registerControlSouls(registry: ContentRegistry): void {
   } });
 
   registry.registerSoul({ id: controlSoulIds.diceGhost, mechanicsCoverage: 'verified', handlers: {
+    'effect-resolution': { priority: 160, handle(context, event) { return diceGhostCounter(registry, context, event); } },
     'control-application': { priority: 160, handle(context, event) {
       if (event.type === 'control-applied') {
         if (!event.newlyControlled) return;
@@ -41,22 +42,7 @@ export function registerControlSouls(registry: ContentRegistry): void {
         return [{ type: 'change-action-gauge', source: diceGhostSource(wearer.unitId), targetId: wearer.unitId,
           amount: 25, parentEventId: event.eventId }];
       }
-      if (event.type !== 'control-resisted' || !event.source.unitId) return;
-      const wearer = context.getUnit(event.targetId);
-      const source = context.getUnit(event.source.unitId);
-      const wearerStats = wearer && context.getEffectiveStats(wearer.unitId);
-      const sourceStats = source && context.getEffectiveStats(source.unitId);
-      if (!wearer || wearer.hp <= 0 || wearer.soulId !== controlSoulIds.diceGhost || !soulsEnabled(wearer)
-        || !source || source.hp <= 0 || !wearerStats || !sourceStats) return;
-      const damage = context.calculateDamage({ attack: wearerStats.attack, defense: sourceStats.defense,
-        defenseIgnore: effectiveDefenseIgnore(wearer), ratio: 1.5, critChance: wearerStats.crit,
-        critDamage: wearerStats.critDamage }, wearer, source);
-      const soulSource: SourceRef = { kind: 'soul', id: controlSoulIds.diceGhost, unitId: wearer.unitId };
-      return [{ type: 'schedule-attack', source: soulSource, scheduling: 'counter', parentEventId: event.eventId,
-        intent: { actorId: wearer.unitId, skillId: controlSoulIds.diceGhost, targetIds: [source.unitId],
-          shape: 'single', targetRelation: 'enemy', kind: 'passive' }, suppressSourcePassiveTriggers: true,
-        hits: [{ targetId: source.unitId, amount: damage.amount,
-          ...(damage.damageOptions ? { damageOptions: damage.damageOptions } : {}), isCritical: damage.isCritical }] }];
+      return diceGhostCounter(registry, context, event);
     } },
   } });
 
@@ -74,6 +60,18 @@ export function registerControlSouls(registry: ContentRegistry): void {
           values: { controlType: event.controlType, reflectedFromUnitId: wearer.unitId } }, parentEventId: event.eventId }];
     } },
   } });
+}
+
+function diceGhostCounter(registry: ContentRegistry, context: BattleContext, event: BattleEvent): EffectCommand[] | undefined {
+  if ((event.type !== 'control-resisted' && event.type !== 'status-resisted') || !event.source.unitId) return;
+  const wearer = context.getUnit(event.targetId);
+  const attacker = context.getUnit(event.source.unitId);
+  if (!wearer || wearer.hp <= 0 || wearer.soulId !== controlSoulIds.diceGhost || !soulsEnabled(wearer)
+    || !attacker || attacker.hp <= 0 || attacker.side === wearer.side) return;
+  const intent = reactionBasicIntent(registry, context, wearer, attacker);
+  if (!intent) return;
+  return [{ type: 'schedule-action', source: diceGhostSource(wearer.unitId), intent, scheduling: 'counter',
+    freeCast: true, damageMultiplier: 1.5, parentEventId: event.eventId }];
 }
 
 function diceGhostSource(unitId: string): SourceRef {

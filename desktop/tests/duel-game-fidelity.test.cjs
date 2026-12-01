@@ -2471,6 +2471,29 @@ test('油女开战获得灵元并提供全队防御；友方缺火施放妖术�
   assert.equal(failed.accepted, false);
   assert.equal(failed.state.units.b.statuses.find(status => status.statusId === oilChildIds.spiritOrigin).stacks, 1,
     '灵元和鬼火仍不足以支付时，不扣除灵元');
+
+  const twoCarriers = { ...insufficientCredit, units: { ...insufficientCredit.units,
+    c: { ...insufficientCredit.units.c, soulId: oilChildIds.soul } } };
+  const duplicate = executeAction(twoCarriers, { actorId: 'c', skillId: 'test.oil-child-skill', targetIds: ['r'],
+    shape: 'single', targetRelation: 'enemy' }, registry, () => .5, { resolveStatus });
+  assert.equal(duplicate.failure, 'insufficient-resource', '同一份灵元只能抵扣一次');
+
+  const dispatcher = new EventDispatcher();
+  for (const [phase, rule] of Object.entries(definition.handlers)) dispatcher.register({ id: `soul:${oilChildIds.soul}:${phase}`, phase, ...rule });
+  const settle = (current, commands, prefix) => {
+    const applied = applyEffectCommands(current, commands, 'effect-resolution', prefix, resolveStatus);
+    return settleEvents(applied.state, applied.events, dispatcher, () => .5, undefined, resolveStatus).state;
+  };
+  const seal = { instanceId: 'oil-seal', statusId: 'core.soul-suppression', source, stacks: 1,
+    duration: { kind: 'permanent' } };
+  const sealed = settle(initial, [{ type: 'add-status', source, targetId: 'b', instance: seal }], 'oil-sealed');
+  assert.equal(effectiveStats(sealed.units.c).defense, 1000);
+  assert.equal(sealed.units.b.statuses.find(status => status.statusId === oilChildIds.spiritOrigin).stacks, 2);
+  const unsealed = settle(sealed, [{ type: 'remove-status-instances', source, targetId: 'b',
+    instanceIds: [seal.instanceId] }], 'oil-unsealed');
+  assert.equal(effectiveStats(unsealed.units.c).defense, 1160);
+  const defeated = settle(unsealed, [{ type: 'lose-life', source, targetId: 'b', amount: unsealed.units.b.hp }], 'oil-defeated');
+  assert.equal(effectiveStats(defeated.units.c).defense, 1000);
 });
 
 test('奉海图为受攻击友方延后30%伤害并封顶，守护消失时结算记录生命损失', () => {

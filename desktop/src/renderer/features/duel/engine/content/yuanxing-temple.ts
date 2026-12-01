@@ -28,6 +28,7 @@ function addTeamDamage(context: BattleContext, event: BattleEvent): EffectComman
   const wearer = context.getUnit(event.source.unitId);
   const target = context.getUnit(event.targetId);
   if (!wearer || !target || wearer.hp <= 0 || target.hp <= 0 || target.side === wearer.side
+    || (context.state.activeTurnUnitId !== undefined && context.state.activeTurnUnitId !== wearer.unitId)
     || wearer.soulId !== yuanxingTempleIds.soul || !soulsEnabled(wearer)
     || firstEligibleCarrier(context, wearer.side)?.unitId !== wearer.unitId) return;
 

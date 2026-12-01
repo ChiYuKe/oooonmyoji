@@ -3790,6 +3790,11 @@ test('元兴寺按单次行动不同控制目标叠加全队增伤，排除召�
   const sealed = simulate(2, true);
   assert.equal(sealed.state.units['blue-1'].statuses.some(status => status.statusId === yuanxingTempleIds.teamDamage), false,
     'soul seal disables Yuanxing Temple');
+  const offTurn = { ...twoTargets.state, activeTurnUnitId: 'red-1' };
+  const control = { type: 'control-applied', phase: 'control-application', eventId: 'yuanxing-off-turn',
+    source: { kind: 'skill', id: skill.id, unitId: 'blue-1' }, targetId: 'red-1', statusId: 'test.yuanxing-stun' };
+  assert.equal(registry.getSoul(yuanxingTempleIds.soul).handlers['control-application'].handle(createBattleContext(offTurn), control),
+    undefined, '佩戴者在敌方回合的反击控制不增加层数');
 });
 
 test('片叶之苇、心眼和鸣屋通过通用伤害钩子按条件增伤', () => {

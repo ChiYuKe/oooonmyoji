@@ -43,8 +43,8 @@ export function registerBaselineSouls(registry: ContentRegistry): void {
     } });
 
   registry.registerSoul({ id: baselineSoulIds.needle, mechanicsCoverage: 'verified', handlers: {
-    hit: { priority: 100, handle(context, event) {
-      if (event.type !== 'damage' || !event.isCritical || event.damageKind !== 'normal' || !event.source.unitId) return;
+    hit: { priority: 100, soulHitRole: 'source', handle(context, event) {
+      if (event.type !== 'damage' || event.amount <= 0 || !event.isCritical || event.damageKind !== 'normal' || !event.source.unitId) return;
       const attacker = context.getUnit(event.source.unitId);
       const target = context.getUnit(event.targetId);
       if (!attacker || attacker.soulId !== baselineSoulIds.needle || !soulsEnabled(attacker)

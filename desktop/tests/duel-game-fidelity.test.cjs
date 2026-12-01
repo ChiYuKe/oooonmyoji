@@ -2506,6 +2506,7 @@ test('贝吹坊回合开始获得贝甲，贝甲挡一次伤害并提供25%增�
   const bestowed = applyEffectCommands(initial, start, 'effect-resolution', 'beichuifang-start', resolveStatus);
   const wearer = bestowed.state.units.b;
   assert.ok(wearer.statuses.some(status => status.statusId === beichuifangIds.shell));
+  assert.equal(definition.interceptIncomingDamage(bestowed.state, bestowed.state.units.r, wearer, 0, 'normal'), undefined);
   assert.equal(definition.modifyOutgoingDamage(wearer, bestowed.state.units.r, 100, 'normal', bestowed.state), 125);
 
   const block = definition.interceptIncomingDamage(bestowed.state, bestowed.state.units.r, wearer, 800, 'normal');

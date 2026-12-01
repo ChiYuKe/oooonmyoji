@@ -31,8 +31,8 @@ export function registerBeichuifang(registry: ContentRegistry): void {
       return attacker.soulId === beichuifangIds.soul && soulsEnabled(attacker)
         && attacker.statuses.some(status => status.statusId === beichuifangIds.shell) ? amount * 1.25 : amount;
     },
-    interceptIncomingDamage(_state, _attacker, target) {
-      if (target.soulId !== beichuifangIds.soul || !soulsEnabled(target)
+    interceptIncomingDamage(_state, _attacker, target, amount) {
+      if (amount <= 0 || target.soulId !== beichuifangIds.soul || !soulsEnabled(target)
         || !target.statuses.some(status => status.statusId === beichuifangIds.shell)) return undefined;
       const source = { kind: 'soul' as const, id: beichuifangIds.soul, unitId: target.unitId };
       return { amount: 0, effects: [{ type: 'remove-statuses', source, targetId: target.unitId,

@@ -11957,11 +11957,13 @@ test('应声虫仅在友方普通攻击后按20%概率协战，协战动作和�
   assert.equal(commands[0].intent.skillId, '2011');
   const assist = executeAction(initial, commands[0].intent, registry, () => .5, { scheduling: 'assist', reaction: true });
   assert.equal(assist.accepted, true, '协战可在注册的基础攻击技能上执行');
-  assert.equal(assist.events.find(event => event.type === 'action-ended').actionKind, 'passive');
+  assert.equal(assist.events.find(event => event.type === 'action-ended').actionKind, 'basic');
   assert.deepEqual(soul.handlers['action-end'].handle(createBattleContext(initial, () => .2), action), [],
     '20%概率边界不触发');
   assert.equal(soul.handlers['action-end'].handle(createBattleContext(initial, () => .01), { ...action, scheduling: 'assist' }), undefined,
     '协战动作不再递归触发');
+  assert.equal(soul.handlers['action-end'].handle(createBattleContext(initial, () => .01),
+    { ...action, scheduling: 'extra-turn' })[0].scheduling, 'assist');
   assert.equal(soul.handlers['action-end'].handle(createBattleContext(initial, () => .01), { ...action, soulTriggersAllowed: false }), undefined,
     '技能禁止御魂触发时不协战');
   initial.units['blue-2'] = { ...initial.units['blue-2'], statuses: [{ instanceId: 'echo-sealed', statusId: 'core.soul-suppression',

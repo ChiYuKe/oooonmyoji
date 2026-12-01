@@ -2958,9 +2958,12 @@ test('针女追加真实伤害 and 地藏像 add one-turn shield statuses from c
   assert.equal(jizoCommands[0].type, 'add-status');
   assert.equal(jizoCommands[0].instance.statusId, shieldStatusId);
   assert.equal(jizoCommands[0].instance.values.shieldRemaining, 100);
+  initial.units['red-2'].soulId = undefined;
   const tauntedContext = createBattleContext(initial, () => .1, id => registry.getStatus(id)?.category);
   registry.getSoul(baselineSoulIds.jizo).handlers.hit.handle(tauntedContext, hit);
-  assert.equal(tauntedContext.drainCommands().length, 2);
+  assert.deepEqual(tauntedContext.drainCommands().map(command => [command.targetId, command.source.unitId]),
+    [['red-1', 'red-1'], ['red-2', 'red-1']], '未装备地藏的友方也能获得佩戴者的护盾');
+  initial.units['red-2'].soulId = baselineSoulIds.jizo;
   const tauntedSelfRolls = [.99, .39];
   const tauntedSelfContext = createBattleContext(initial, () => tauntedSelfRolls.shift() ?? .99,
     id => registry.getStatus(id)?.category);
@@ -2968,6 +2971,9 @@ test('针女追加真实伤害 and 地藏像 add one-turn shield statuses from c
   const tauntedSelfCommands = tauntedSelfContext.drainCommands();
   assert.deepEqual(tauntedSelfCommands.map(command => command.targetId), ['red-2'],
     '嘲讽目标自身的地藏触发概率应从100%降低60%，并独立于其他友方的30%判定');
+  const failedTauntedSelf = createBattleContext(initial, () => .41);
+  registry.getSoul(baselineSoulIds.jizo).handlers.hit.handle(failedTauntedSelf, { ...hit, targetId: 'red-2' });
+  assert.equal(failedTauntedSelf.drainCommands().length, 0);
   const unrelatedTargetContext = createBattleContext(initial, () => .1, id => registry.getStatus(id)?.category);
   registry.getSoul(baselineSoulIds.jizo).handlers.hit.handle(unrelatedTargetContext, { ...hit, targetId: 'blue-1' });
   assert.equal(unrelatedTargetContext.drainCommands().length, 0);

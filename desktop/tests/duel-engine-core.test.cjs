@@ -3047,7 +3047,7 @@ test('返魂香按基础概率与抵抗判定眩晕，眩晕状态会消耗行�
   assert.equal(rolls, 1, '嘲讽降低的基础概率只进入一次命中与抵抗检定');
 });
 
-test('钟灵在己方无人眩晕时使用20%基础概率，有队友眩晕时降为10%', () => {
+test('钟灵只检查存活的敌方是否已有眩晕', () => {
   const registry = new ContentRegistry();
   registerBellSpirit(registry);
   const hit = { type: 'damage', eventId: 'bell-spirit-hit', phase: 'hit', source: { kind: 'skill', id: 'basic', unitId: 'blue-1' },
@@ -3063,7 +3063,12 @@ test('钟灵在己方无人眩晕时使用20%基础概率，有队友眩晕时�
     source: { kind: 'skill', id: 'existing-stun' }, stacks: 1,
     duration: { kind: 'count', remaining: 1, owner: 'target-turn' }, values: { controlType: '眩晕' } }] };
   const stunnedAllyContext = createBattleContext(initial, () => .15);
-  assert.equal(handler(stunnedAllyContext, hit)?.length ?? 0, 0);
+  assert.equal(handler(stunnedAllyContext, hit)?.[0].type, 'apply-control');
+  initial.units['red-2'] = { ...initial.units['red-1'], unitId: 'red-2', statuses: initial.units['blue-1'].statuses };
+  initial.sides.red.push('red-2');
+  assert.equal(handler(createBattleContext(initial, () => .15), hit), undefined);
+  initial.units['red-2'].hp = 0;
+  assert.equal(handler(createBattleContext(initial, () => .15), hit)?.[0].type, 'apply-control');
 });
 
 test('雪幽魂受减速目标影响提高冰冻概率，受击时降低攻击者30点速度', () => {

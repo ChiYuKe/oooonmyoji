@@ -8,9 +8,10 @@ export function registerDawnlessDusk(registry: ContentRegistry): void {
   registry.registerSoul({
     id: dawnlessDuskIds.soul,
     mechanicsCoverage: 'partial',
+    mechanicsCoverageNotes: ['普通目标20%，带增益、护盾或印记的目标30%，成功后击退30%行动条。只有显示效果的旧印记仍缺分类。'],
     handlers: {
-      hit: { priority: 55, handle(context, event) {
-        if (event.type !== 'damage' || !event.source.unitId) return;
+      hit: { priority: 55, soulHitRole: 'source', handle(context, event) {
+        if (event.type !== 'damage' || event.amount <= 0 || !event.source.unitId) return;
         const attacker = context.getUnit(event.source.unitId);
         const target = context.getUnit(event.targetId);
         if (!attacker || attacker.soulId !== dawnlessDuskIds.soul || !soulsEnabled(attacker) || !target || target.hp <= 0) return;

@@ -1,10 +1,13 @@
 import type { ActionIntent, ActionKind, ActionScheduling, BattleContext, BattleEvent, BattlePhase, BattleState, DamageKind, EffectCommand, SkillId, SoulId, StatusCategory, StatusId, UnitState } from './types';
 import type { CoverageStatus } from './result';
+import type { DamageFormulaInput } from '../mechanics/damage';
 
 export type RuleHandler = (context: BattleContext, event: BattleEvent) => readonly EffectCommand[] | void;
 export interface PhaseRuleDefinition {
   priority: number;
   handle: RuleHandler;
+  /** Incoming suppression must leave the attacker's part of a shared soul handler active. */
+  soulHitRole?: 'source' | 'both';
 }
 export type PhaseRuleSet = Partial<Record<BattlePhase, PhaseRuleDefinition>>;
 
@@ -62,7 +65,7 @@ export interface HeroDefinition {
 }
 
 export interface DamageCalculationHooks {
-  before?(input: import('../mechanics/damage').DamageFormulaInput, attacker: UnitState, target: UnitState, state: BattleState): import('../mechanics/damage').DamageFormulaInput;
+  before?(input: DamageFormulaInput, attacker: UnitState, target: UnitState, state: BattleState): DamageFormulaInput;
   after?(damage: number, critical: boolean, attacker: UnitState, target: UnitState, state: BattleState): number;
 }
 
@@ -91,7 +94,10 @@ export interface SoulDefinition {
   mechanicsCoverage?: CoverageStatus;
   mechanicsCoverageNotes?: readonly string[];
   parameters?: Readonly<Record<string, number | boolean | string>>;
+  leechRate?: number;
   initialize?(context: BattleContext, unitId: string): readonly EffectCommand[];
+  beforeCalculateDamage?(input: DamageFormulaInput, attacker: Readonly<UnitState>, target: Readonly<UnitState>,
+    random: () => number): DamageFormulaInput;
   modifyOutgoingDamage?(attacker: Readonly<UnitState>, target: Readonly<UnitState>, amount: number, kind: DamageKind,
     state?: Readonly<BattleState>, random?: () => number): number;
   modifyIncomingDamage?(attacker: Readonly<UnitState>, target: Readonly<UnitState>, amount: number, kind: DamageKind): number;
@@ -101,6 +107,7 @@ export interface SoulDefinition {
   modifyCriticalDamageTaken?(wearer: Readonly<UnitState>, target: Readonly<UnitState>, amount: number,
     criticalBaseAmount: number, state: Readonly<BattleState>): number;
   modifyOutgoingHealing?(healer: Readonly<UnitState>, target: Readonly<UnitState>, amount: number): number;
+  equipmentHealingStrength?(healer: Readonly<UnitState>, target: Readonly<UnitState>): number;
   /** Pure per-action adjustment; the runner validates and pays the returned additional cost. */
   resolveActionAdjustment?(state: Readonly<BattleState>, actor: Readonly<UnitState>, skill: SkillDefinition): ActionAdjustment | undefined;
   interceptIncomingDamage?(state: import('./types').BattleState, attacker: Readonly<UnitState> | undefined,
@@ -124,6 +131,8 @@ export interface StatusDefinition {
   sealable: boolean;
   durationOwner: 'source-turn' | 'target-turn' | 'round' | 'event' | 'permanent';
   refreshPolicy: 'replace' | 'refresh-duration' | 'add-stack' | 'keep';
+  /** Separates concurrent instances from the same source, such as nested attacks. */
+  refreshScope?: 'instance';
   /** Client buff.keepOnDie: only explicitly retained statuses survive the holder's death. */
   keepOnDie?: boolean;
   maxStacks?: number;
@@ -175,6 +184,8 @@ export interface StatusDefinition {
   requiresPassiveEnabled?: boolean;
   /** Lethal protection is inactive while the holder's equipped souls are sealed. */
   requiresSoulEnabled?: boolean;
+  /** A status from this soul is removed when its holder is sealed and cannot be applied during the seal. */
+  removedOnSoulSuppression?: SoulId;
   blocksNextDispellableBuff?: boolean;
   healingConversionToShield?: { ratio: number; shieldStatusId: StatusId; duration: number; durationOwner: 'source-turn' | 'target-turn' | 'round' };
   /** Restricts healing and direct health restoration to effects from the listed source IDs. */

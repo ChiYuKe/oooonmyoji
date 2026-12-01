@@ -161,6 +161,8 @@ export interface BattleState {
   activeAttackShape?: ActionIntent['shape'];
   /** Scheduling scope for damage modifiers that distinguish in-turn from out-of-turn actions. */
   activeActionScheduling?: ActionScheduling;
+  /** Unit whose turn contains the current action and any nested reactions. */
+  activeTurnUnitId?: UnitId | null;
 }
 
 export interface ResourceMeter {
@@ -220,10 +222,11 @@ export type BattleEvent =
   | (EventEnvelope & { type: 'status-resisted'; targetId: UnitId; statusId: StatusId })
   | (EventEnvelope & { type: 'status-added'; targetId: UnitId; instance: StatusInstance })
   | (EventEnvelope & { type: 'status-stacks-changed'; targetId: UnitId; instanceId: string; statusId: StatusId; before: number; after: number })
-  | (EventEnvelope & { type: 'status-removed'; targetId: UnitId; instanceId: string; statusId?: StatusId; statusCategory?: StatusCategory; removedValues?: StatusInstance['values']; removedSource?: SourceRef; reason: 'expired' | 'dispelled' | 'consumed' | 'replaced' | 'died' })
+  | (EventEnvelope & { type: 'status-removed'; targetId: UnitId; instanceId: string; statusId?: StatusId; statusCategory?: StatusCategory; removedValues?: StatusInstance['values']; removedSource?: SourceRef; reason: 'expired' | 'dispelled' | 'consumed' | 'replaced' | 'died' | 'suppressed' })
   | (EventEnvelope & { type: 'status-application-blocked'; targetId: UnitId; attemptedStatusId: StatusId; protectionStatusId?: StatusId; blockReason?: 'protection' | 'immunity' })
   | (EventEnvelope & { type: 'healing-converted'; targetId: UnitId; requestedAmount: number; shieldAmount: number; shieldStatusId: StatusId })
-  | (EventEnvelope & { type: 'action-scheduled'; intent: ActionIntent; scheduling: ActionScheduling; freeCast?: boolean; preResolved?: boolean })
+  | (EventEnvelope & { type: 'action-scheduled'; intent: ActionIntent; scheduling: ActionScheduling; freeCast?: boolean;
+    damageMultiplier?: number; preResolved?: boolean })
   | (EventEnvelope & { type: 'battle-ended'; winner: SideId | 'draw'; reason: 'elimination' | 'action-limit' | 'trigger-budget' });
 
 export interface EventEnvelope {
@@ -277,7 +280,8 @@ export type EffectCommand =
   | { type: 'add-status'; source: SourceRef; targetId: UnitId; instance: StatusInstance; parentEventId?: string }
   | { type: 'change-status-stacks'; source: SourceRef; targetId: UnitId; instanceId: string; amount: number; parentEventId?: string }
   | { type: 'change-resource'; source: SourceRef; side: SideId; resourceId: string; amount: number; parentEventId?: string }
-  | { type: 'schedule-action'; source: SourceRef; intent: ActionIntent; scheduling: ActionScheduling; freeCast?: boolean; parentEventId?: string }
+  | { type: 'schedule-action'; source: SourceRef; intent: ActionIntent; scheduling: ActionScheduling; freeCast?: boolean;
+    damageMultiplier?: number; parentEventId?: string }
   | { type: 'schedule-turn'; source: SourceRef; unitId: UnitId; scheduling: 'extra-turn'; selection: 'action-gauge'; parentEventId?: string }
   | { type: 'schedule-attack'; source: SourceRef; intent: ActionIntent; scheduling: ActionScheduling;
     hits: readonly ScheduledHit[]; suppressSoulTriggers?: boolean; suppressTargetSoulTriggers?: boolean; suppressTargetPassiveTriggers?: boolean; suppressSourcePassiveTriggers?: boolean; parentEventId?: string };

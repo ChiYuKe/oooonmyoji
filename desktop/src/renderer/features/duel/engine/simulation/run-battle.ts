@@ -12,6 +12,7 @@ import { TriggerBudget, type TriggerBudgetDiagnostic } from '../core/trigger-bud
 import { isUnitFightingSpirit, type BattleEvent, type BattlePhase, type BattleState, type DamageKind, type SourceRef, type UnitState } from '../core/types';
 import type { BattleRunOptions, BattleRunResult } from '../core/result';
 import { EventDispatcher } from '../core/event-dispatcher';
+import { soulsEnabled } from '../core/soul-eligibility';
 import { applyCriticalDamageTakenModifiers, effectiveDamageMultiplier, effectiveDamageTakenMultiplier, effectiveDefenseIgnore, effectiveHealingTakenMultiplier, effectiveStats } from '../mechanics/stats';
 import { registerPvpRules } from '../mechanics/pvp-rules';
 import { selectWeightedAction } from '../policies/weighted-policy';
@@ -34,7 +35,8 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
   const coverageDiagnostics = diagnoseContentCoverage(rosterRefsFromState(Object.values(initialState.units)), registry);
   const actionLimit = options.actionLimit ?? 600;
   const captureEvents = options.captureEvents !== false;
-  let state: BattleState = { ...initialState, counters: { ...initialState.counters, round: Math.max(1, initialState.counters.round) } };
+  let state: BattleState = { ...initialState, activeTurnUnitId: null,
+    counters: { ...initialState.counters, round: Math.max(1, initialState.counters.round) } };
   const events: BattleEvent[] = [];
   let lastEventId: string | undefined;
   let triggerBudget: TriggerBudgetDiagnostic | undefined;
@@ -49,7 +51,8 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
     let configured = registry.getHero(attacker.heroId)?.beforeCalculateDamage?.(input, attacker, target, currentState) ?? input;
     if (attacker.unitId !== target.unitId)
       configured = registry.getHero(target.heroId)?.beforeCalculateDamage?.(configured, attacker, target, currentState) ?? configured;
-    return configured;
+    const soul = attacker.soulId ? registry.getSoul(attacker.soulId) : undefined;
+    return soul?.beforeCalculateDamage?.(configured, attacker, target, () => random.next()) ?? configured;
   };
   modifyDamage.after = (amount, critical, attacker, target, currentState) => {
     let modified = registry.getHero(attacker.heroId)?.afterCalculateDamage?.(amount, critical, attacker, target, currentState) ?? amount;
@@ -57,11 +60,17 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
       modified = registry.getHero(target.heroId)?.afterCalculateDamage?.(modified, critical, attacker, target, currentState) ?? modified;
     return modified;
   };
+  modifyDamage.soulLeech = attacker => {
+    const soul = attacker.soulId && soulsEnabled(attacker) ? registry.getSoul(attacker.soulId) : undefined;
+    return soul?.leechRate ? { rate: soul.leechRate, source: { kind: 'soul', id: soul.id, unitId: attacker.unitId } } : undefined;
+  };
   const modifyCriticalDamage: CriticalDamageModifier = (attacker, target, amount, criticalBaseAmount, currentState) =>
     modifyContentCriticalDamage(registry, attacker, target, amount, criticalBaseAmount, currentState);
   const modifyHealing: HealingModifier = (healer, target, amount) => modifyContentHealing(registry, healer, target, amount);
+  modifyHealing.equipmentStrength = (healer, target) => (healer.soulId
+    ? registry.getSoul(healer.soulId)?.equipmentHealingStrength?.(healer, target) : undefined) ?? 0;
   const interceptDamage: DamageInterceptor = (currentState, attacker, target, amount, kind, attackId, hitIndex, damageSource,
-    cannotBeShared, isCritical, actionKind) => {
+    cannotBeShared, isCritical, actionKind, suppressTargetSoulTriggers) => {
     if (target.statuses.some(status => {
       const definition = registry.getStatus(status.statusId);
       return definition?.preventsDamageSharing === true
@@ -94,12 +103,14 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
       currentAmount = result.amount;
       effects.push(...result.effects);
     }
-    for (const soul of registry.soulDefinitions().filter(definition => definition.interceptIncomingDamage)
-      .slice().sort((left, right) => left.id.localeCompare(right.id))) {
-      const result = soul.interceptIncomingDamage?.(currentState, attacker, target, currentAmount, kind, interceptionContext);
-      if (!result) continue;
-      currentAmount = result.amount;
-      effects.push(...result.effects);
+    if (!suppressTargetSoulTriggers) {
+      for (const soul of registry.soulDefinitions().filter(definition => definition.interceptIncomingDamage)
+        .sort((left, right) => left.id.localeCompare(right.id))) {
+        const result = soul.interceptIncomingDamage?.(currentState, attacker, target, currentAmount, kind, interceptionContext);
+        if (!result) continue;
+        currentAmount = result.amount;
+        effects.push(...result.effects);
+      }
     }
     return effects.length > 0 || currentAmount !== amount ? { amount: currentAmount, effects } : undefined;
   };
@@ -162,12 +173,15 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
       if (!actor || (actor.hp <= 0 && !isUnitFightingSpirit(actor))) continue;
       const expirySnapshot = scheduledAction.scheduling === 'extra-turn'
         ? captureTurnStatusExpirySnapshot(state, actor.unitId) : undefined;
+      const previousTurnUnitId = state.activeTurnUnitId;
+      if (expirySnapshot) state = { ...state, activeTurnUnitId: actor.unitId };
       if (expirySnapshot) settle({ eventId: `scheduled-turn-${state.counters.action + 1}-start-${scheduledAction.eventId}`,
         phase: 'turn-start', source: scheduledAction.source, parentEventId: scheduledAction.eventId,
         actionId: state.counters.action + 1, type: 'turn-started', unitId: actor.unitId, scheduling: 'extra-turn' });
       const action = executeAction(state, scheduledAction.intent, registry, () => random.next(), { dispatcher, triggerBudget: budget,
         resolveStatus: statusId => registry.getStatus(statusId), modifyDamage, interceptDamage, modifyHealing, modifyCriticalDamage,
         ignoreResourceCost: scheduledAction.freeCast === true,
+        damageMultiplier: scheduledAction.damageMultiplier,
         scheduling: scheduledAction.scheduling,
         parentEventId: scheduledAction.eventId });
       state = action.state;
@@ -186,6 +200,7 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
       if (current) settle({ eventId: `scheduled-turn-${state.counters.action}-end-${scheduledAction.eventId}`,
         phase: 'turn-end', source: scheduledAction.source, parentEventId: lastEventId,
         actionId: state.counters.action, type: 'turn-ended', unitId: actor.unitId, scheduling: 'extra-turn' });
+      state = { ...state, activeTurnUnitId: previousTurnUnitId };
       if (triggerBudget) break;
       const expired = advanceStatusDurations(state, expirySnapshot, `scheduled-status-expiry-${state.counters.action}-${scheduledAction.eventId}`,
         id => registry.getStatus(id));
@@ -239,6 +254,7 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
     if (extraTurnQueue?.length === 0) pendingExtraTurns.delete(actor.unitId);
     const nextActionId = state.counters.action + 1;
     const expirySnapshot = captureTurnStatusExpirySnapshot(state, actor.unitId);
+    state = { ...state, activeTurnUnitId: actor.unitId };
     settle({ eventId: `turn-${nextActionId}-start`, phase: 'turn-start', source: { kind: 'unit', id: String(actor.heroId), unitId: actor.unitId },
       ...(extraTurn ? { parentEventId: extraTurn.eventId } : {}), actionId: nextActionId, type: 'turn-started', unitId: actor.unitId,
       ...(extraTurn ? { scheduling: 'extra-turn' as const } : {}) });
@@ -376,6 +392,7 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
     if (triggerBudget) break;
     resolveScheduledActions();
     if (triggerBudget) break;
+    state = { ...state, activeTurnUnitId: null };
     const expired = advanceStatusDurations(state, expirySnapshot, `status-expiry-${state.counters.round}-${actionId}`,
       id => registry.getStatus(id));
     state = expired.state;
@@ -439,7 +456,7 @@ function registerContentHandlers(registry: ContentRegistry, dispatcher: EventDis
     for (const phase of Object.keys(handlers ?? {}) as BattlePhase[]) {
       const rule = handlers?.[phase];
       if (!rule) continue;
-      dispatcher.register({ id: `${kind}:${id}:${phase}`, phase, priority: rule.priority, handle: rule.handle });
+      dispatcher.register({ id: `${kind}:${id}:${phase}`, phase, ...rule });
     }
   };
   for (const hero of registry.heroDefinitions()) register('hero', String(hero.id), hero.handlers);

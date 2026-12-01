@@ -7,7 +7,7 @@ import { effectiveIndirectDamageTakenMultiplier, effectiveStats } from '../mecha
 import { applyHurtReduction, calcExtHpAbsorb } from '../mechanics/game-damage';
 import type { DamageCalculationHooks } from './definitions';
 import { passivesEnabled } from './passive-eligibility';
-import { soulsEnabled } from './soul-eligibility';
+import { soulsEnabled, suppressesSouls } from './soul-eligibility';
 import { removeStatusesOnDeath } from './status-lifecycle';
 
 export interface EffectResolution {
@@ -16,13 +16,18 @@ export interface EffectResolution {
 }
 
 export type DamageModifier = ((attacker: UnitState | undefined, target: UnitState, amount: number, kind: DamageKind,
-  state: BattleState, source?: EffectCommand['source'], actionKind?: ActionKind) => number) & DamageCalculationHooks;
+  state: BattleState, source?: EffectCommand['source'], actionKind?: ActionKind) => number) & DamageCalculationHooks & {
+  soulLeech?: (attacker: UnitState) => { rate: number; source: EffectCommand['source'] } | undefined;
+};
 export type DamageInterceptor = (state: BattleState, attacker: UnitState | undefined, target: UnitState, amount: number,
   kind: DamageKind, attackId?: number, hitIndex?: number, source?: EffectCommand['source'],
-  cannotBeShared?: boolean, isCritical?: boolean, actionKind?: ActionKind) => DamageInterception | undefined;
+  cannotBeShared?: boolean, isCritical?: boolean, actionKind?: ActionKind,
+  suppressTargetSoulTriggers?: boolean) => DamageInterception | undefined;
 export type CriticalDamageModifier = (attacker: UnitState | undefined, target: UnitState, amount: number,
   criticalBaseAmount: number, state: BattleState) => number;
-export type HealingModifier = (healer: UnitState | undefined, target: UnitState, amount: number) => number;
+export type HealingModifier = ((healer: UnitState | undefined, target: UnitState, amount: number) => number) & {
+  equipmentStrength?: (healer: UnitState, target: UnitState) => number;
+};
 
 export function applyEffectCommands(
   initialState: BattleState,
@@ -55,6 +60,26 @@ export function applyEffectCommands(
     ...(state.activeAttackId ?? state.counters.attack ? { attackId: state.activeAttackId ?? state.counters.attack } : {}),
     ...(state.counters.hit ? { hitIndex: state.counters.hit } : {}),
   });
+  const removeStatuses = (targetId: string, removed: readonly StatusInstance[], source: EffectCommand['source'],
+    reason: Extract<BattleEvent, { type: 'status-removed' }>['reason'], parentEventId?: string): void => {
+    if (removed.length === 0) return;
+    const removedIds = new Set(removed.map(status => status.instanceId));
+    updateUnit(targetId, current => ({ ...current, statuses: current.statuses.filter(status => !removedIds.has(status.instanceId)) }));
+    for (const status of removed) events.push({ ...envelope(source, parentEventId), phase: 'effect-resolution',
+      type: 'status-removed', targetId, instanceId: status.instanceId, statusId: status.statusId,
+      statusCategory: resolveStatus?.(status.statusId)?.category, removedValues: status.values, removedSource: status.source, reason });
+  };
+  const isRemovedOnSoulSuppression = (status: StatusInstance, definition: StatusDefinition | undefined): boolean =>
+    status.source.kind === 'soul' && definition?.removedOnSoulSuppression === status.source.id;
+  const recordStatusAdded = (command: Extract<EffectCommand, { type: 'add-status' }>, instance: StatusInstance): void => {
+    const event = { ...envelope(command.source, command.parentEventId), phase: 'effect-resolution',
+      type: 'status-added', targetId: command.targetId, instance } as const;
+    events.push(event);
+    if (!suppressesSouls(instance)) return;
+    const removed = state.units[command.targetId]!.statuses.filter(status =>
+      isRemovedOnSoulSuppression(status, resolveStatus?.(status.statusId)));
+    removeStatuses(command.targetId, removed, command.source, 'suppressed', event.eventId);
+  };
   const consumeOneStatusStack = (target: UnitState, status: StatusInstance, source: EffectCommand['source'], parentEventId?: string): void => {
     if (status.stacks <= 1) {
       updateUnit(target.unitId, current => ({ ...current, statuses: current.statuses.filter(item => item.instanceId !== status.instanceId) }));
@@ -74,7 +99,8 @@ export function applyEffectCommands(
   for (const command of commands) {
     if (command.type === 'schedule-action') {
       events.push({ ...envelope(command.source, command.parentEventId), phase: 'effect-resolution', type: 'action-scheduled',
-        intent: command.intent, scheduling: command.scheduling, ...(command.freeCast ? { freeCast: true } : {}) });
+        intent: command.intent, scheduling: command.scheduling, ...(command.freeCast ? { freeCast: true } : {}),
+        ...(command.damageMultiplier === undefined ? {} : { damageMultiplier: command.damageMultiplier }) });
       continue;
     }
     if (command.type === 'schedule-turn') {
@@ -147,14 +173,18 @@ export function applyEffectCommands(
       if (command.countsAsHit !== false) state = { ...state, counters: { ...state.counters, hit: state.counters.hit + 1 } };
       const attacker = command.source.unitId ? state.units[command.source.unitId] : undefined;
       const damageKind = command.damageKind ?? 'normal';
+      const actionKind = command.actionKind;
       const criticalAdjustedAmount = !command.precalculated && command.isCritical && Number.isFinite(command.criticalBaseAmount)
         ? modifyCriticalDamage?.(attacker, target, command.amount, command.criticalBaseAmount!, state) ?? command.amount
         : command.amount;
       const adjustedAmount = command.precalculated ? command.amount
         : modifyDamage?.(attacker, target, criticalAdjustedAmount, damageKind, state, command.source, command.actionKind) ?? criticalAdjustedAmount;
+      const suppressTargetSoulTriggers = command.suppressSoulTriggers || command.suppressTargetSoulTriggers
+        || (actionKind !== undefined && target.statuses.some(status =>
+          resolveStatus?.(status.statusId)?.suppressesTargetTriggersOnHitActionKinds?.includes(actionKind)));
       const interception = command.precalculated ? undefined
         : interceptDamage?.(state, attacker, target, adjustedAmount, damageKind, state.activeAttackId ?? state.counters.attack,
-          state.counters.hit, command.source, command.cannotBeShared, command.isCritical, command.actionKind);
+          state.counters.hit, command.source, command.cannotBeShared, command.isCritical, command.actionKind, suppressTargetSoulTriggers);
       let amount = interception?.amount ?? adjustedAmount;
       if (interception?.effects.length) {
         const intercepted = applyEffectCommands(state, interception.effects.map(effect => ({ ...effect,
@@ -200,13 +230,12 @@ export function applyEffectCommands(
       }
       const currentTarget = state.units[target.unitId] ?? activeTarget;
       const attrs = currentTarget.damageAttributes;
-      const hitActionKind = command.actionKind;
-      const hitStatuses = hitActionKind ? currentTarget.statuses.filter(status =>
-        resolveStatus?.(status.statusId)?.consumesOneStackOnHitActionKinds?.includes(hitActionKind)) : [];
-      const ignoresShieldByStatus = Boolean(hitActionKind && currentTarget.statuses.some(status =>
-        resolveStatus?.(status.statusId)?.ignoresShieldOnHitActionKinds?.includes(hitActionKind)));
-      const suppressTargetTriggersByStatus = Boolean(hitActionKind && currentTarget.statuses.some(status =>
-        resolveStatus?.(status.statusId)?.suppressesTargetTriggersOnHitActionKinds?.includes(hitActionKind)));
+      const hitStatuses = actionKind ? currentTarget.statuses.filter(status =>
+        resolveStatus?.(status.statusId)?.consumesOneStackOnHitActionKinds?.includes(actionKind)) : [];
+      const ignoresShieldByStatus = Boolean(actionKind && currentTarget.statuses.some(status =>
+        resolveStatus?.(status.statusId)?.ignoresShieldOnHitActionKinds?.includes(actionKind)));
+      const suppressTargetTriggersByStatus = Boolean(actionKind && currentTarget.statuses.some(status =>
+        resolveStatus?.(status.statusId)?.suppressesTargetTriggersOnHitActionKinds?.includes(actionKind)));
       if (!command.precalculated) {
         const rate = command.damageOptions?.hurtReductionRate ?? attrs?.parameterHurtReductionRate ?? 0;
         amount = applyHurtReduction(amount, (command.damageOptions?.seriousInjury ?? attrs?.seriousInjury) && rate >= 0 ? 0 : rate);
@@ -226,7 +255,10 @@ export function applyEffectCommands(
       const reboundDamage = !command.suppressRebound && !activeAttacker?.damageAttributes?.damageImmune
         && (attrs?.hurtReboundRate ?? 0) > 0 && hurtBeforeAbsorb > 0
         ? Math.max(1, (attrs?.hurtReboundRate ?? 0) * hurtBeforeAbsorb) : 0;
-      const leechDamage = Math.max(0, (command.leechRate ?? command.damageOptions?.leechRate ?? 0) + (activeAttacker?.damageAttributes?.leechRate ?? 0))
+      const soulLeech = activeAttacker && activeAttacker.hp > 0 && !command.suppressSoulTriggers
+        ? modifyDamage?.soulLeech?.(activeAttacker) : undefined;
+      const normalLeechRate = (command.leechRate ?? command.damageOptions?.leechRate ?? 0) + (activeAttacker?.damageAttributes?.leechRate ?? 0);
+      const leechDamage = Math.max(0, normalLeechRate + (soulLeech?.rate ?? 0))
         * (state.resources[activeAttacker?.side ?? currentTarget.side]?.campLeechRate ?? 1) * unboundedDamage;
       const ext = calcExtHpAbsorb(unboundedDamage, currentTarget.resources.extHp ?? 0, attrs?.extHpAbsorptionRate);
       let hpDamage = Math.min(currentTarget.hp, ext.damage);
@@ -235,7 +267,7 @@ export function applyEffectCommands(
           const definition = resolveStatus?.(status.statusId);
           return status.stacks > 0 && definition?.preventsLethalDamage === true
             && (!definition.requiresPassiveEnabled || (passivesEnabled(currentTarget) && !command.suppressTargetPassiveTriggers))
-            && (!definition.requiresSoulEnabled || soulsEnabled(currentTarget));
+            && (!definition.requiresSoulEnabled || (!suppressTargetSoulTriggers && soulsEnabled(currentTarget)));
         })
         : undefined;
       const overkillDamage = !fatalProtection && hpDamage >= currentTarget.hp ? Math.max(0, ext.damage - currentTarget.hp) : 0;
@@ -255,7 +287,7 @@ export function applyEffectCommands(
         resources: ext.consumed > 0 ? { ...current.resources, extHp: Math.max(0, (current.resources.extHp ?? 0) - ext.consumed) } : current.resources,
       }));
       const damageEvent: BattleEvent = { ...envelope(command.source, command.parentEventId), phase: 'hit', type: 'damage', targetId: target.unitId,
-        damageKind, ...(command.actionKind ? { actionKind: command.actionKind } : {}), amount: result.amount,
+        damageKind, ...(actionKind ? { actionKind } : {}), amount: result.amount,
         hpBefore: currentTarget.hp, hpAfter: currentTarget.hp - hpDamage, hpLost: hpDamage,
         ...(overkillDamage > 0 ? { overkillDamage } : {}),
         ...(fatalProtection ? { fatalProtectionStatusId: fatalProtection.statusId } : {}),
@@ -266,7 +298,7 @@ export function applyEffectCommands(
           recordIndirectHurtReductionRate: Math.max(0, command.damageOptions?.hurtReductionRate ?? attrs?.parameterHurtReductionRate ?? 0) } : {}),
         mitigated: result.shieldAbsorbed, ...(criticalAbsorbed > 0 ? { criticalAbsorbed } : {}), isCritical: command.isCritical ?? false,
         ...(command.suppressSoulTriggers ? { suppressSoulTriggers: true } : {}),
-        ...(command.suppressTargetSoulTriggers || suppressTargetTriggersByStatus ? { suppressTargetSoulTriggers: true } : {}),
+        ...(suppressTargetSoulTriggers || suppressTargetTriggersByStatus ? { suppressTargetSoulTriggers: true } : {}),
           ...(command.suppressTargetPassiveTriggers || suppressTargetTriggersByStatus ? { suppressTargetPassiveTriggers: true } : {}),
           ...(command.suppressSourcePassiveTriggers ? { suppressSourcePassiveTriggers: true } : {}) };
       events.push(damageEvent);
@@ -299,7 +331,8 @@ export function applyEffectCommands(
         if (reboundDamage > 0) reactions.push({ type: 'deal-damage', source: { kind: 'system', id: 'damage.rebound', unitId: target.unitId },
           targetId: activeAttacker.unitId, amount: reboundDamage, precalculated: true, suppressRebound: true,
           countsAsHit: false, suppressSoulTriggers: true, parentEventId: damageEvent.eventId });
-        if (leechDamage > 0) reactions.push({ type: 'heal', source: command.source, targetId: activeAttacker.unitId,
+        if (leechDamage > 0) reactions.push({ type: 'heal', source: normalLeechRate === 0 ? soulLeech?.source ?? command.source : command.source,
+          targetId: activeAttacker.unitId,
           amount: leechDamage, parentEventId: damageEvent.eventId });
         const reaction = applyEffectCommands(state, reactions, phase, `${damageEvent.eventId}-reaction`, resolveStatus,
           modifyDamage, interceptDamage, modifyHealing, modifyCriticalDamage);
@@ -501,13 +534,7 @@ export function applyEffectCommands(
       if (!target) continue;
       const ids = new Set(command.statusIds);
       const removed = target.statuses.filter(status => ids.has(status.statusId));
-      if (removed.length === 0) continue;
-      const removedIds = new Set(removed.map(status => status.instanceId));
-      updateUnit(target.unitId, current => ({ ...current, statuses: current.statuses.filter(status => !removedIds.has(status.instanceId)) }));
-      for (const status of removed) events.push({ ...envelope(command.source, command.parentEventId), phase: 'effect-resolution',
-        type: 'status-removed', targetId: target.unitId, instanceId: status.instanceId, statusId: status.statusId,
-        statusCategory: resolveStatus?.(status.statusId)?.category, removedValues: status.values, removedSource: status.source,
-        reason: command.reason ?? 'consumed' });
+      removeStatuses(target.unitId, removed, command.source, command.reason ?? 'consumed', command.parentEventId);
       continue;
     }
     if (command.type === 'remove-status-instances') {
@@ -515,13 +542,7 @@ export function applyEffectCommands(
       if (!target) continue;
       const ids = new Set(command.instanceIds);
       const removed = target.statuses.filter(status => ids.has(status.instanceId));
-      if (removed.length === 0) continue;
-      const removedIds = new Set(removed.map(status => status.instanceId));
-      updateUnit(target.unitId, current => ({ ...current, statuses: current.statuses.filter(status => !removedIds.has(status.instanceId)) }));
-      for (const status of removed) events.push({ ...envelope(command.source, command.parentEventId), phase: 'effect-resolution',
-        type: 'status-removed', targetId: target.unitId, instanceId: status.instanceId, statusId: status.statusId,
-        statusCategory: resolveStatus?.(status.statusId)?.category, removedValues: status.values, removedSource: status.source,
-        reason: command.reason ?? 'consumed' });
+      removeStatuses(target.unitId, removed, command.source, command.reason ?? 'consumed', command.parentEventId);
       continue;
     }
     if (command.type === 'heal') {
@@ -546,7 +567,8 @@ export function applyEffectCommands(
       // PVP 受治疗强度乘算、阵营 cureRate 取**目标**阵营、下限 1、治疗可暴击（不吃抗暴）。
       const cured = calcCure({ cureValue: command.amount,
         cureStrengthRate: healer?.cureAttributes?.cureStrengthRate,
-        equipCureStrengthRate: healer?.cureAttributes?.equipCureStrengthRate,
+        equipCureStrengthRate: healer ? (healer.cureAttributes?.equipCureStrengthRate ?? 0)
+          + (modifyHealing?.equipmentStrength?.(healer, target) ?? 0) : undefined,
         curedStrengthRate: target.cureAttributes?.curedStrengthRate,
         pvpCuredStrengthRate: target.cureAttributes?.pvpCuredStrengthRate,
         campCureRate: state.resources[target.side]?.campCureRate,
@@ -692,9 +714,10 @@ export function applyEffectCommands(
     if (command.type === 'add-status') {
       const target = state.units[command.targetId];
       if (!target || isUnitBanished(target)) continue;
-      const category = resolveStatus?.(command.instance.statusId)?.category;
-      const incomingDefinition = resolveStatus?.(command.instance.statusId);
-      const blocker = incomingDefinition?.category === 'buff' && incomingDefinition.dispellable
+      const statusDefinition = resolveStatus?.(command.instance.statusId);
+      if (isRemovedOnSoulSuppression(command.instance, statusDefinition) && !soulsEnabled(target)) continue;
+      const category = statusDefinition?.category;
+      const blocker = category === 'buff' && statusDefinition?.dispellable
         ? target.statuses.find(status => resolveStatus?.(status.statusId)?.blocksNextDispellableBuff) : undefined;
       if (blocker) {
         updateUnit(target.unitId, current => ({ ...current, statuses: current.statuses.filter(status => status.instanceId !== blocker.instanceId) }));
@@ -730,7 +753,6 @@ export function applyEffectCommands(
       }
       const baseInstance = { ...command.instance, appliedByEventId: command.instance.appliedByEventId ?? command.parentEventId,
         applicationId: `${eventPrefix}-status-application-${++sequence}` };
-      const statusDefinition = resolveStatus?.(baseInstance.statusId);
       // 间接伤害层数：定义里声明 `indirectDamageLevel` 时抄进实例 values，
       // 供 mechanics/indirect-damage.ts 的 indirectBuffLv 求和（= 客户端 getIndirectBuffLv()，
       // 判据是 buff 的 indirectDmgType；内容未显式给值时才用定义里的默认值）。
@@ -740,11 +762,13 @@ export function applyEffectCommands(
         ? { ...baseInstance, values: { ...baseInstance.values, indirectDamageLevel: declaredIndirectLevel } }
         : baseInstance;
       const policy = statusDefinition?.refreshPolicy ?? 'replace';
-      const matching = target.statuses.filter(current => current.statusId === instance.statusId
-        && (policy === 'add-stack' && statusDefinition?.stackScope === 'source-unit'
-          ? current.source.unitId === instance.source.unitId
-          : current.source.kind === instance.source.kind && current.source.id === instance.source.id
-            && current.source.unitId === instance.source.unitId));
+      const matching = target.statuses.filter(current => {
+        if (current.statusId !== instance.statusId) return false;
+        if (statusDefinition?.refreshScope === 'instance') return current.instanceId === instance.instanceId;
+        if (current.source.unitId !== instance.source.unitId) return false;
+        return (policy === 'add-stack' && statusDefinition?.stackScope === 'source-unit')
+          || (current.source.kind === instance.source.kind && current.source.id === instance.source.id);
+      });
       if (policy === 'keep' && matching.length > 0) continue;
       if (policy === 'refresh-duration' && matching.length > 0) {
         const previous = matching[0]!;
@@ -752,8 +776,7 @@ export function applyEffectCommands(
           applicationId: instance.applicationId, duration: instance.duration };
         const matchingIds = new Set(matching.map(status => status.instanceId));
         updateUnit(target.unitId, current => ({ ...current, statuses: [...current.statuses.filter(status => !matchingIds.has(status.instanceId)), refreshed] }));
-        events.push({ ...envelope(command.source, command.parentEventId), phase: 'effect-resolution', type: 'status-added', targetId: target.unitId,
-          instance: refreshed });
+        recordStatusAdded(command, refreshed);
         continue;
       }
       if (policy === 'add-stack' && matching.length > 0) {
@@ -778,8 +801,7 @@ export function applyEffectCommands(
           stacks: Math.min(maximumStacks ?? Number.POSITIVE_INFINITY, previous.stacks + instance.stacks), duration: instance.duration, values };
         const matchingIds = new Set(matching.map(status => status.instanceId));
         updateUnit(target.unitId, current => ({ ...current, statuses: [...current.statuses.filter(status => !matchingIds.has(status.instanceId)), refreshed] }));
-        events.push({ ...envelope(command.source, command.parentEventId), phase: 'effect-resolution', type: 'status-added', targetId: target.unitId,
-          instance: refreshed });
+        recordStatusAdded(command, refreshed);
         continue;
       }
       if (policy === 'replace' && matching.length > 0) {
@@ -793,7 +815,7 @@ export function applyEffectCommands(
       } else {
         updateUnit(target.unitId, current => ({ ...current, statuses: [...current.statuses, instance] }));
       }
-      events.push({ ...envelope(command.source, command.parentEventId), phase: 'effect-resolution', type: 'status-added', targetId: target.unitId, instance });
+      recordStatusAdded(command, instance);
       continue;
     }
     if (command.type === 'change-action-gauge') {

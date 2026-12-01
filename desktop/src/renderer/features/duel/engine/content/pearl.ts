@@ -10,7 +10,7 @@ export const pearlIds = {
 /** 珍珠 adds a two-turn shield worth 30% of the healing request to its recipient. */
 export function registerPearl(registry: ContentRegistry): void {
   registry.registerStatus({ id: pearlIds.shield, mechanicsCoverage: 'verified', category: 'shield',
-    dispellable: true, sealable: false, durationOwner: 'target-turn', refreshPolicy: 'add-stack', maxStacks: 99 });
+    dispellable: false, sealable: false, durationOwner: 'target-turn', refreshPolicy: 'add-stack', maxStacks: 99 });
   registry.registerSoul({ id: pearlIds.soul, mechanicsCoverage: 'verified', handlers: {
     'effect-resolution': { priority: 100, handle(context, event) {
       if (event.type !== 'healing' || event.requestedAmount <= 0 || !event.source.unitId) return;

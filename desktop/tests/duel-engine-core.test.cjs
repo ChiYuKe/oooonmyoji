@@ -3173,6 +3173,7 @@ test('树妖按治疗前目标血线提高治疗量，再由通用治疗上限�
 test('珍珠依据治疗请求量施加两回合护盾，并遵守御魂封印与治疗转化边界', () => {
   const registry = new ContentRegistry();
   registerPearl(registry);
+  assert.equal(registry.getStatus(pearlIds.shield).dispellable, false);
   registry.registerStatus({ id: soulSuppressionStatusId, mechanicsCoverage: 'verified', category: 'control', dispellable: true,
     sealable: false, durationOwner: 'target-turn', refreshPolicy: 'replace' });
   const mirrorFormId = 'test.mirror-form';

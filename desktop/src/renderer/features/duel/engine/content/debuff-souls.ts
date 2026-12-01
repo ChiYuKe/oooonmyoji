@@ -48,18 +48,20 @@ export function registerDebuffSouls(registry: ContentRegistry): void {
       } },
   } });
 
-  registry.registerSoul({ id: debuffSoulIds.charm, mechanicsCoverage: 'partial', handlers: {
-    hit: { priority: 166, handle(context, event) {
-      if (event.type !== 'damage' || !event.source.unitId) return;
-      const wearer = context.getUnit(event.source.unitId);
-      const target = context.getUnit(event.targetId);
-      if (!wearer || wearer.hp <= 0 || wearer.soulId !== debuffSoulIds.charm || !soulsEnabled(wearer)
-        || !target || target.hp <= 0 || context.random() >= .25) return;
-      const source: SourceRef = { kind: 'soul', id: debuffSoulIds.charm, unitId: wearer.unitId };
-      const control = attemptControl(context, { attemptId: `${debuffSoulIds.confusion}:charm:${event.eventId}`, source,
-        targetId: target.unitId, statusId: debuffSoulIds.confusion, controlType: '混乱', baseChance: 1,
-        duration: { kind: 'count', remaining: 1, owner: 'target-turn' }, parentEventId: event.eventId });
-      return control ? [control] : [];
-    } },
+  registry.registerSoul({ id: debuffSoulIds.charm, mechanicsCoverage: 'partial',
+    mechanicsCoverageNotes: ['25%基础概率直接走效果命中和抵抗判定。特殊伤害触发范围仍需核对。'],
+    handlers: {
+      hit: { priority: 166, soulHitRole: 'source', handle(context, event) {
+        if (event.type !== 'damage' || !event.source.unitId) return;
+        const wearer = context.getUnit(event.source.unitId);
+        const target = context.getUnit(event.targetId);
+        if (!wearer || wearer.hp <= 0 || wearer.soulId !== debuffSoulIds.charm || !soulsEnabled(wearer)
+          || !target || target.hp <= 0 || event.amount <= 0) return;
+        const source: SourceRef = { kind: 'soul', id: debuffSoulIds.charm, unitId: wearer.unitId };
+        const control = attemptControl(context, { attemptId: `${debuffSoulIds.confusion}:charm:${event.eventId}`, source,
+          targetId: target.unitId, statusId: debuffSoulIds.confusion, controlType: '混乱', baseChance: .25,
+          duration: { kind: 'count', remaining: 1, owner: 'target-turn' }, parentEventId: event.eventId });
+        return control ? [control] : [];
+      } },
   } });
 }

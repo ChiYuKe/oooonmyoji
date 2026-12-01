@@ -4220,14 +4220,17 @@ test('魅妖按25%基础概率在伤害后尝试混乱，仍经过抵抗并受�
     actionId: 1, attackId: 1, hitIndex: 1, targetId: 'red-1', damageKind: 'normal', amount: 50,
     hpLost: 50, mitigated: 0, isCritical: false };
   const handler = registry.getSoul(debuffSoulIds.charm).handlers.hit.handle;
-  const applied = handler(createBattleContext(initial, (() => { const rolls = [.24, .5]; return () => rolls.shift(); })()), hit);
+  const applied = handler(createBattleContext(initial, () => .24), hit);
   assert.equal(applied[0].type, 'apply-control');
   assert.equal(applied[0].instance.statusId, debuffSoulIds.confusion);
   assert.equal(applied[0].instance.values.controlType, '混乱');
   assert.equal(applied[0].parentEventId, hit.eventId);
   const settled = applyEffectCommands(initial, applied, 'effect-resolution', 'charm-control', id => registry.getStatus(id));
   assert.ok(settled.events.some(event => event.type === 'control-applied' && event.targetId === 'red-1'));
-  assert.equal(handler(createBattleContext(initial, () => .25), hit), undefined, '触发概率边界失败时不提交控制');
+  assert.equal(handler(createBattleContext(initial, () => .25), hit)?.length ?? 0, 0, '触发概率边界失败时不提交控制');
+  initial.units['blue-1'].stats.hit = 1;
+  initial.units['red-1'].stats.resist = .25;
+  assert.equal(handler(createBattleContext(initial, () => .39), hit)[0].type, 'apply-control');
   const sealed = { ...initial, units: { ...initial.units, 'blue-1': { ...initial.units['blue-1'], statuses: [
     { instanceId: 'sealed-charm', statusId: soulSuppressionStatusId, source: { kind: 'system', id: 'test' }, stacks: 1,
       duration: { kind: 'count', remaining: 1, owner: 'target-turn' } },

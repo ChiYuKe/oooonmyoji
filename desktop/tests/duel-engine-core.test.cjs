@@ -4119,6 +4119,10 @@ test('镜姬受攻击时按30%反弹伤害生命流失，反弹不超过攻击�
   assert.equal(result.events[0].hpLost, 60);
   assert.equal(result.events[0].parentEventId, hit.eventId);
   assert.equal(handler(createBattleContext(initial, () => .31), hit), undefined);
+  initial.units['blue-1'].statuses = [{ instanceId: 'mirror-taunted', statusId: 'test.taunt', source: hit.source,
+    stacks: 1, duration: { kind: 'permanent' }, values: { controlType: '嘲讽' } }];
+  assert.equal(handler(createBattleContext(initial, () => .119), hit)[0].type, 'lose-life');
+  assert.equal(handler(createBattleContext(initial, () => .12), hit), undefined);
   assert.equal(registry.getSoul(reflectiveSoulIds.mirrorLady).mechanicsCoverage, 'partial');
 });
 

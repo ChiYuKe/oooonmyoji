@@ -7,7 +7,7 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const read = file => { const filename = path.join(root, file); if (file.startsWith('src/renderer/') && file.endsWith('.html')) return readExpandedHtml(filename); if (file === 'src/renderer/styles/workbench.css') return readExpandedCss(filename); return fs.readFileSync(filename, 'utf8'); };
 
-test('workflow documents are real Dockview panels with per-document canvases', () => {
+test('workflow tabs stay isolated from the native script window', () => {
   const docking = read('src/renderer/shell/docking/index.ts');
   const dockingDocuments = read('src/renderer/shell/docking/documents.ts');
   const shell = read('src/renderer/app/bootstrap.ts');
@@ -44,11 +44,8 @@ const workspace = read('src/renderer/features/workflow/workspace.ts');
   assert.match(lifecycleSrc, /async function handleDocumentRemoved\(uri: string\): Promise<void>/);
   assert.match(lifecycleSrc, /function reconcileDocumentPanels\(\): void/);
   assert.match(lifecycleSrc, /async function closeWorkflowTab\(uri: string\): Promise<void>/);
-  assert.match(shell, /docking\.onDidRemoveDocument\(\(uri\) => void lifecycle\.handleDocumentRemoved\(uri\)\)/);
-  assert.match(shell, /docking\.dockviewApi\.onDidActivePanelChange/);
-  assert.match(shell, /documentUriForPanelId\(event\.panel\.api\.id\)/);
-  assert.match(shell, /onFrameCreated: \(panelId, uri, frame\) => workspace\.registerDocumentFrame\(panelId, uri, frame\)/);
-  assert.match(shell, /onCloseRequested: \(uri\) => void lifecycle\.closeWorkflowTab\(uri\)/);
+  assert.match(shell, /createScriptPanel\(api,/);
+  assert.doesNotMatch(shell, /createDockingWorkspace|registerDocumentFrame|closeWorkflowTab/);
 
   // 旧的自定义标签宿主与静态画布已移除。
   assert.doesNotMatch(shell, /workflowTabHost/);

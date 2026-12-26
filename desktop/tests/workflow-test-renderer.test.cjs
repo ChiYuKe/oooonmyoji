@@ -41,10 +41,11 @@ class Input extends Element { constructor() { super('input'); } }
 class Textarea extends Element { constructor() { super('textarea'); } }
 class Select extends Element { constructor() { super('select'); } }
 
-test('Tools entry opens the current canvas testing snapshot', () => {
+test('Python shell excludes graph tests but preserves vision testing', () => {
   const html = readExpandedHtml(path.join(root, 'src/renderer/index.html'));
   const tools = html.split('>工具</button>')[1].split('<div class="menu-root">')[0];
-  assert.match(tools, /data-editor-command="openWorkflowTest"/);
+  assert.doesNotMatch(tools, /data-editor-command="openWorkflowTest"/);
+  assert.match(tools, /data-app-command="visionTest"/);
   const {createEditorCommandDispatch} = require('../dist-test-renderer/canvas/state/editor-command-dispatch.js');
   let requested = 0;
   createEditorCommandDispatch({requestWorkflowTest:()=>requested++}).executeEditorCommand('openWorkflowTest');

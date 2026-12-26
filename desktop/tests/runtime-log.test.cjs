@@ -82,7 +82,7 @@ const step=(id,status='succeeded',source='a',extra={})=>({type:'step',log_source
   step:{name:`节点 ${id}`,action:'vision.wait_template',node_kind:'task',status,started_at:start+1,ts:start+1,duration_ms:432,
     workflow_depth:1,workflow_path:['主流程','子流程'],params:{template:'assets/templates/test.png',threshold:.88,timeout_seconds:6,roi:[1,2,30,40]},output:[{confidence:.97}],...extra}});
 function init(h,events=[],sources=[{id:'a',label:'mumu-1',status:'succeeded',startedAt:start*1000}]) {
-  h.send({type:'init',descriptor:{workflow:'demo.json',sources},events,engineOutput:'\x1b[31mengine\x1b[0m'});
+  h.send({type:'init',descriptor:{script:'demo.json',sources},events,engineOutput:'\x1b[31mengine\x1b[0m'});
 }
 
 test('compact rows keep full detail data and show failures without expansion',()=>{
@@ -106,7 +106,7 @@ test('adding a concurrent source preserves existing rows, selection and reading 
   h.$('auto-scroll').checked=false;
   h.$('step-list').children[0].open=true;
   h.$('step-list').scrollTop=42;
-  h.send({type:'descriptorUpdated',descriptor:{workflow:'并发运行',sources:[a,b]}});
+  h.send({type:'descriptorUpdated',descriptor:{script:'并发运行',sources:[a,b]}});
   assert.equal(h.api.state.activeSource,'a');
   assert.equal(h.api.state.runs.get('a').rows.length,1);
   assert.equal(h.$('step-list').children[0].open,true);
@@ -156,7 +156,7 @@ test('running states enable stop and expose current task; completed disables sto
   ]);
   assert.equal(h.$('btn-stop').disabled,false); assert.equal(h.$('current-step').textContent,'节点 live');
   h.$('btn-stop').click();
-  assert.equal(h.sent.at(-1).message.type,'stopWorkflowInstance');
+  assert.equal(h.sent.at(-1).message.type,'stopScriptInstance');
   assert.equal(h.sent.at(-1).message.sourceId,'a');
   h.send({type:'runEvent',event:step('live')});
   h.send({type:'runEvent',event:{type:'run_finished',log_source:'a',ts:start+15,status:'succeeded'}});

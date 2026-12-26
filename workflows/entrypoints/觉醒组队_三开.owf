@@ -9,7 +9,7 @@ workflow awakening_party_trio
   inputs:
     运行轮数:
       type: integer
-      default: 60
+      default: 600
       min: 1
       display_name: 运行轮数
       description: 完整结算轮数；等待邀请、加载与补邀不消耗轮数。
@@ -31,7 +31,7 @@ workflow awakening_party_trio
     wait_for: all
     cancel_on_failure: true
   var inputs.运行轮数
-    at: [-192, 648]
+    at: [-368, 648]
   edges:
     var__inputs__运行轮数:out -> instance_parallel_1:runs.0.inputs.运行轮数
     var__inputs__运行轮数:out -> instance_parallel_1:runs.1.inputs.运行轮数

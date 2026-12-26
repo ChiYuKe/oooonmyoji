@@ -725,6 +725,45 @@ test('aggregate modular content registry registers every migrated module with st
   assert.ok(registry.getStatus(soulSuppressionStatusId));
 });
 
+test('客户端所有已发布的普通四件套都能进入斗技阵容并加载规则', () => {
+  const registry = createMigratedContentRegistry();
+  const { souls } = require('../src/shared/game-battle-data.generated.json');
+  const ordinary = souls.filter(soul => soul.release === 1 && soul.type === 1 && soul.suit_num === 4);
+  assert.ok(ordinary.length >= 57);
+  const roster = ordinary.map(soul => ({ heroId: 251, fourSuit: String(soul.id), skillLevel: 5, panel: null }));
+  const battle = createBattleState({ blue: roster, red: [] });
+  for (const [index, soul] of ordinary.entries()) {
+    const id = `soul:${soul.id}`;
+    assert.equal(battle.units[battle.sides.blue[index]].soulId, id, soul.suit_n);
+    const rule = registry.getSoul(id);
+    assert.ok(rule, `${soul.suit_n}缺少规则`);
+    assert.ok(rule.mechanicsCoverage === 'verified' || rule.mechanicsCoverage === 'partial', soul.suit_n);
+    if (rule.mechanicsCoverage === 'partial') assert.ok(rule.mechanicsCoverageNotes?.length, `${soul.suit_n}缺少待核对项`);
+    const legacyFighter = { ...roster[index], fourSuit: soul.suit_n };
+    const paired = createBattleState({ blue: [roster[index]], red: [legacyFighter] });
+    assert.equal(paired.units[paired.sides.red[0]].soulId, id, `${soul.suit_n}的旧阵容通过套装名称读取`);
+    const match = runBattle(paired,
+      registry, { seed: 42, actionLimit: 2 });
+    assert.notEqual(match.reason, 'trigger-budget', soul.suit_n);
+  }
+});
+
+test('助势六件套使用录入的总属性，开战时不会把同一加成再算一次', () => {
+  const registry = createMigratedContentRegistry();
+  const panel = { hp: 5000, attack: 1000, defense: 300, speed: 150, crit: .75, critDamage: 2.1, hit: .9, resist: .9 };
+  const fighter = { heroId: 251, skillLevel: 5, panel };
+  const base = createBattleState({ blue: [{ ...fighter, fourSuit: '' }], red: [] });
+  const expected = base.units[base.sides.blue[0]].stats;
+  for (const id of [300100, 300101, 300102, 300103, 300104, 300105, 300106, 300107]) {
+    const initial = createBattleState({ blue: [{ ...fighter, fourSuit: String(id) }], red: [] });
+    const result = runBattle(initial, registry, { actionLimit: 1 });
+    const unit = result.state.units[result.state.sides.blue[0]];
+    assert.equal(unit.soulId, `soul:${id}`);
+    assert.deepEqual(unit.stats, expected);
+    assert.ok(result.diagnostics.some(item => item.contentId === unit.soulId && item.status === 'verified'));
+  }
+});
+
 test('Soul Bird heals every living equipped wearer on unit defeat and caps permanent damage at 120 percent', () => {
   const registry = createMigratedContentRegistry();
   const soul = registry.getSoul(soulBirdIds.soul);
@@ -2958,9 +2997,12 @@ test('针女追加真实伤害 and 地藏像 add one-turn shield statuses from c
   assert.equal(jizoCommands[0].type, 'add-status');
   assert.equal(jizoCommands[0].instance.statusId, shieldStatusId);
   assert.equal(jizoCommands[0].instance.values.shieldRemaining, 100);
+  initial.units['red-2'].soulId = undefined;
   const tauntedContext = createBattleContext(initial, () => .1, id => registry.getStatus(id)?.category);
   registry.getSoul(baselineSoulIds.jizo).handlers.hit.handle(tauntedContext, hit);
-  assert.equal(tauntedContext.drainCommands().length, 2);
+  assert.deepEqual(tauntedContext.drainCommands().map(command => [command.targetId, command.source.unitId]),
+    [['red-1', 'red-1'], ['red-2', 'red-1']], '未装备地藏的友方也能获得佩戴者的护盾');
+  initial.units['red-2'].soulId = baselineSoulIds.jizo;
   const tauntedSelfRolls = [.99, .39];
   const tauntedSelfContext = createBattleContext(initial, () => tauntedSelfRolls.shift() ?? .99,
     id => registry.getStatus(id)?.category);
@@ -2968,12 +3010,15 @@ test('针女追加真实伤害 and 地藏像 add one-turn shield statuses from c
   const tauntedSelfCommands = tauntedSelfContext.drainCommands();
   assert.deepEqual(tauntedSelfCommands.map(command => command.targetId), ['red-2'],
     '嘲讽目标自身的地藏触发概率应从100%降低60%，并独立于其他友方的30%判定');
+  const failedTauntedSelf = createBattleContext(initial, () => .41);
+  registry.getSoul(baselineSoulIds.jizo).handlers.hit.handle(failedTauntedSelf, { ...hit, targetId: 'red-2' });
+  assert.equal(failedTauntedSelf.drainCommands().length, 0);
   const unrelatedTargetContext = createBattleContext(initial, () => .1, id => registry.getStatus(id)?.category);
   registry.getSoul(baselineSoulIds.jizo).handlers.hit.handle(unrelatedTargetContext, { ...hit, targetId: 'blue-1' });
   assert.equal(unrelatedTargetContext.drainCommands().length, 0);
 });
 
-test('木魅按攻击者行动限次扣火，并按嘲讽降低触发概率', () => {
+test('木魅每次攻击最多扣火一次，多佩戴者共享限制', () => {
   const registry = new ContentRegistry();
   registerWoodCharm(registry);
   registry.registerStatus({ id: 'test.wood-taunt', mechanicsCoverage: 'verified', category: 'control', dispellable: true,
@@ -3000,6 +3045,17 @@ test('木魅按攻击者行动限次扣火，并按嘲讽降低触发概率', ()
   const nextActionContext = createBattleContext(alreadyTriggered, () => .1, id => registry.getStatus(id)?.category);
   const nextActionCommands = definition.handlers.hit.handle(nextActionContext, { ...hit, actionId: 10, eventId: 'wood-hit-next-action' });
   assert.equal(nextActionCommands?.length ?? 0, 2);
+
+  const first = applyEffectCommands(initial, commands, 'effect-resolution', 'wood-first', id => registry.getStatus(id)).state;
+  first.units['red-2'] = { ...first.units['red-1'], unitId: 'red-2' };
+  first.sides.red.push('red-2');
+  const rolls = [.7, .1];
+  const newAttack = definition.handlers.hit.handle(createBattleContext(first, () => rolls.shift()),
+    { ...hit, attackId: 4, eventId: 'wood-counter' });
+  assert.equal(newAttack[0].source.unitId, 'red-2');
+  const second = applyEffectCommands(first, newAttack, 'effect-resolution', 'wood-counter', id => registry.getStatus(id)).state;
+  assert.equal(second.units['blue-1'].statuses.filter(status => status.statusId === woodCharmIds.triggerStatus).length, 1);
+  assert.equal(definition.handlers.hit.handle(createBattleContext(second, () => .1), hit), undefined);
 
   initial.units['red-1'] = { ...initial.units['red-1'], statuses: [{ instanceId: 'taunt', statusId: 'test.wood-taunt',
     source: { kind: 'skill', id: 'taunt' }, stacks: 1, duration: { kind: 'count', remaining: 1, owner: 'target-turn' },
@@ -3040,9 +3096,14 @@ test('返魂香按基础概率与抵抗判定眩晕，眩晕状态会消耗行�
     values: { controlType: '嘲讽' } }] };
   const tauntedRoll = soul.handlers.hit.handle(createBattleContext(initial, () => .15, id => registry.getStatus(id)?.category), hit);
   assert.equal(tauntedRoll?.length ?? 0, 0);
+  initial.units['blue-1'].stats.resist = 1;
+  let rolls = 0;
+  const resisted = soul.handlers.hit.handle(createBattleContext(initial, () => { rolls++; return .075; }), hit);
+  assert.equal(resisted[0].type, 'report-control-resisted');
+  assert.equal(rolls, 1, '嘲讽降低的基础概率只进入一次命中与抵抗检定');
 });
 
-test('钟灵在己方无人眩晕时使用20%基础概率，有队友眩晕时降为10%', () => {
+test('钟灵只检查存活的敌方是否已有眩晕', () => {
   const registry = new ContentRegistry();
   registerBellSpirit(registry);
   const hit = { type: 'damage', eventId: 'bell-spirit-hit', phase: 'hit', source: { kind: 'skill', id: 'basic', unitId: 'blue-1' },
@@ -3058,7 +3119,12 @@ test('钟灵在己方无人眩晕时使用20%基础概率，有队友眩晕时�
     source: { kind: 'skill', id: 'existing-stun' }, stacks: 1,
     duration: { kind: 'count', remaining: 1, owner: 'target-turn' }, values: { controlType: '眩晕' } }] };
   const stunnedAllyContext = createBattleContext(initial, () => .15);
-  assert.equal(handler(stunnedAllyContext, hit)?.length ?? 0, 0);
+  assert.equal(handler(stunnedAllyContext, hit)?.[0].type, 'apply-control');
+  initial.units['red-2'] = { ...initial.units['red-1'], unitId: 'red-2', statuses: initial.units['blue-1'].statuses };
+  initial.sides.red.push('red-2');
+  assert.equal(handler(createBattleContext(initial, () => .15), hit), undefined);
+  initial.units['red-2'].hp = 0;
+  assert.equal(handler(createBattleContext(initial, () => .15), hit)?.[0].type, 'apply-control');
 });
 
 test('雪幽魂受减速目标影响提高冰冻概率，受击时降低攻击者30点速度', () => {
@@ -3082,6 +3148,32 @@ test('雪幽魂受减速目标影响提高冰冻概率，受击时降低攻击�
   assert.equal(defensiveCommands?.[0].type, 'add-status');
   assert.equal(defensiveCommands?.[0].instance.statusId, snowSpiritIds.slow);
   assert.equal(defensiveCommands?.[0].instance.modifiers[0].amount, -30);
+  const suppressed = handler(createBattleContext(initial, () => 0), { ...hit, suppressTargetSoulTriggers: true });
+  assert.deepEqual(suppressed.map(command => command.instance.statusId), [snowSpiritIds.freeze]);
+});
+
+test('完整行动的受击御魂抑制会屏蔽队友木魅，并保留攻击方同名雪幽魂', () => {
+  const registry = new ContentRegistry();
+  registerSnowSpirit(registry);
+  registerWoodCharm(registry);
+  const skill = { id: 'test.suppress-defensive-souls', target: 'single', targetRelation: 'enemy', levels: [{}],
+    execute(_context, intent) {
+      return [{ type: 'deal-damage', source: { kind: 'skill', id: 'test.suppress-defensive-souls', unitId: intent.actorId },
+        targetId: intent.targetIds[0], amount: 25, suppressTargetSoulTriggers: true }];
+    } };
+  registry.registerHero({ id: 1, skills: [skill],
+    policy: (_context, actorId) => ({ actorId, skillId: skill.id, targetIds: ['red-1'], shape: 'single', targetRelation: 'enemy' }) });
+  const initial = state();
+  initial.counters.action = 0;
+  initial.units['blue-1'] = { ...initial.units['blue-1'], soulId: snowSpiritIds.soul,
+    stats: { ...initial.units['blue-1'].stats, speed: 300, hit: 10 } };
+  initial.units['red-1'] = { ...initial.units['red-1'], soulId: snowSpiritIds.soul };
+  initial.units['red-2'] = { ...initial.units['red-1'], unitId: 'red-2', soulId: woodCharmIds.soul };
+  initial.sides.red.push('red-2');
+  const result = runBattle(initial, registry, { actionLimit: 1 });
+  assert.ok(result.state.units['red-1'].statuses.some(status => status.statusId === snowSpiritIds.freeze));
+  assert.ok(result.state.units['blue-1'].statuses.every(status => status.statusId !== snowSpiritIds.slow));
+  assert.ok(result.events.every(event => event.source.id !== woodCharmIds.soul));
 });
 
 test('反枕以23%基础概率施加一回合睡眠控制', () => {
@@ -3100,21 +3192,30 @@ test('反枕以23%基础概率施加一回合睡眠控制', () => {
   assert.equal(handler(createBattleContext(initial, () => .23), hit)?.length ?? 0, 0);
 });
 
-test('蝠翼按实际生命损失的20%治疗伤害来源并遵守生命上限', () => {
+test('蝠翼走通用吸血，使用护盾后的伤害并遵守御魂封印', () => {
   const registry = new ContentRegistry();
   registerBatWing(registry);
+  const skill = { id: 'test.bat-attack', target: 'single', targetRelation: 'enemy', levels: [{}],
+    execute(_context, intent) {
+      return [{ type: 'deal-damage', source: { kind: 'skill', id: 'test.bat-attack', unitId: intent.actorId },
+        targetId: intent.targetIds[0], amount: 60 }];
+    } };
+  registry.registerHero({ id: 1, skills: [skill],
+    policy: (_context, actorId) => ({ actorId, skillId: skill.id, targetIds: ['red-1'], shape: 'single', targetRelation: 'enemy' }) });
   const initial = state();
-  initial.units['blue-1'] = { ...initial.units['blue-1'], soulId: batWingIds.soul, hp: 90 };
-  const hit = { type: 'damage', eventId: 'bat-wing-hit', phase: 'hit', source: { kind: 'skill', id: 'basic', unitId: 'blue-1' },
-    actionId: 5, attackId: 2, hitIndex: 1, targetId: 'red-1', damageKind: 'normal', amount: 60, hpLost: 40, mitigated: 20, isCritical: false };
-  const handler = registry.getSoul(batWingIds.soul).handlers.hit.handle;
-  const commands = handler(createBattleContext(initial, () => 0), hit);
-  assert.equal(commands[0].type, 'heal');
-  assert.equal(commands[0].amount, 8);
-  assert.equal(commands[0].targetId, 'blue-1');
-  const resolution = applyEffectCommands(initial, commands, 'hit', 'bat-wing-test');
+  initial.counters.action = 0;
+  initial.units['blue-1'] = { ...initial.units['blue-1'], soulId: batWingIds.soul, hp: 90,
+    stats: { ...initial.units['blue-1'].stats, speed: 200 } };
+  initial.units['red-1'] = { ...initial.units['red-1'], shield: 20, resources: { extHp: 20 } };
+  const resolution = runBattle(initial, registry, { actionLimit: 1 });
+  const hit = resolution.events.find(event => event.type === 'damage');
+  assert.equal(hit.hpLost, 20);
+  assert.equal(hit.leechDamage, 8);
   assert.equal(resolution.state.units['blue-1'].hp, 98);
-  assert.equal(handler(createBattleContext(initial, () => 0), { ...hit, hpLost: 0 })?.length ?? 0, 0);
+  assert.ok(resolution.events.some(event => event.type === 'healing' && event.source.id === batWingIds.soul));
+  initial.units['blue-1'].statuses = [{ instanceId: 'bat-seal', statusId: soulSuppressionStatusId,
+    source: { kind: 'system', id: 'test' }, stacks: 1, duration: { kind: 'permanent' } }];
+  assert.equal(runBattle(initial, registry, { actionLimit: 1 }).state.units['blue-1'].hp, 90);
 });
 
 test('被服只将普通攻击伤害降低30%，真实伤害不经过该乘区', () => {
@@ -3142,7 +3243,7 @@ test('被服只将普通攻击伤害降低30%，真实伤害不经过该乘区',
   assert.ok(result.diagnostics.some(item => item.contentId === clothOfProtectionIds.soul && item.status === 'verified'));
 });
 
-test('树妖按治疗前目标血线提高治疗量，再由通用治疗上限结算', () => {
+test('树妖按受治疗者血线把基础治疗加到御魂治疗乘区', () => {
   const registry = new ContentRegistry();
   registerTreeSpirit(registry);
   const skill = { id: 'test.tree-heal', target: 'single', targetRelation: 'ally', levels: [{}],
@@ -3150,10 +3251,11 @@ test('树妖按治疗前目标血线提高治疗量，再由通用治疗上限�
       targetId: intent.targetIds[0], amount: 20 }]; } };
   registry.registerHero({ id: 1, aiCoverage: 'verified', mechanicsCoverage: 'verified', skills: [skill],
     policy(_context, actorId) { return { actorId, skillId: skill.id, targetIds: ['blue-2'], shape: 'single', targetRelation: 'ally' }; } });
-  const simulateHeal = hp => {
+  const simulateHeal = (hp, cureStrengthRate = 0) => {
     const initial = state();
     initial.counters = { ...initial.counters, action: 0 };
     initial.units['blue-1'] = { ...initial.units['blue-1'], soulId: treeSpiritIds.soul,
+      cureAttributes: { cureStrengthRate },
       stats: { ...initial.units['blue-1'].stats, hp: 100, speed: 200 }, hp: 100 };
     initial.units['blue-2'] = { ...initial.units['blue-1'], unitId: 'blue-2', soulId: undefined,
       hp: hp, stats: { ...initial.units['blue-1'].stats, hp: 100, speed: 50 } };
@@ -3168,11 +3270,14 @@ test('树妖按治疗前目标血线提高治疗量，再由通用治疗上限�
   assert.equal(lowHealEvent.hpGained, 30);
   assert.equal(standardHealEvent.amount, 24);
   assert.equal(standardHealEvent.hpGained, 24);
+  assert.equal(simulateHeal(20, .5).events.find(event => event.type === 'healing').amount, 34,
+    '恰好20%走常规加成：基础20×1.5加上御魂4');
 });
 
 test('珍珠依据治疗请求量施加两回合护盾，并遵守御魂封印与治疗转化边界', () => {
   const registry = new ContentRegistry();
   registerPearl(registry);
+  assert.equal(registry.getStatus(pearlIds.shield).dispellable, false);
   registry.registerStatus({ id: soulSuppressionStatusId, mechanicsCoverage: 'verified', category: 'control', dispellable: true,
     sealable: false, durationOwner: 'target-turn', refreshPolicy: 'replace' });
   const mirrorFormId = 'test.mirror-form';
@@ -3789,6 +3894,11 @@ test('元兴寺按单次行动不同控制目标叠加全队增伤，排除召�
   const sealed = simulate(2, true);
   assert.equal(sealed.state.units['blue-1'].statuses.some(status => status.statusId === yuanxingTempleIds.teamDamage), false,
     'soul seal disables Yuanxing Temple');
+  const offTurn = { ...twoTargets.state, activeTurnUnitId: 'red-1' };
+  const control = { type: 'control-applied', phase: 'control-application', eventId: 'yuanxing-off-turn',
+    source: { kind: 'skill', id: skill.id, unitId: 'blue-1' }, targetId: 'red-1', statusId: 'test.yuanxing-stun' };
+  assert.equal(registry.getSoul(yuanxingTempleIds.soul).handlers['control-application'].handle(createBattleContext(offTurn), control),
+    undefined, '佩戴者在敌方回合的反击控制不增加层数');
 });
 
 test('片叶之苇、心眼和鸣屋通过通用伤害钩子按条件增伤', () => {
@@ -3811,6 +3921,7 @@ test('片叶之苇、心眼和鸣屋通过通用伤害钩子按条件增伤', ()
   const heartEyeAttacker = { ...attacker, soulId: damageScalingSoulIds.heartEye };
   assert.ok(Math.abs(eye.modifyOutgoingDamage(heartEyeAttacker, { ...target, hp: 850, stats: { ...target.stats, hp: 1000 } }, 100, 'normal') - 110) < 1e-10);
   assert.ok(Math.abs(eye.modifyOutgoingDamage(heartEyeAttacker, { ...target, hp: 700, stats: { ...target.stats, hp: 1000 } }, 100, 'normal') - 120) < 1e-10);
+  assert.equal(eye.modifyOutgoingDamage(heartEyeAttacker, { ...target, hp: 550, stats: { ...target.stats, hp: 1000 } }, 100, 'normal'), 130);
   assert.equal(eye.modifyOutgoingDamage(heartEyeAttacker, { ...target, hp: 700 }, 100, 'true'), 100);
 
   const tileAttacker = { ...attacker, soulId: damageScalingSoulIds.roofTile };
@@ -3821,10 +3932,13 @@ test('片叶之苇、心眼和鸣屋通过通用伤害钩子按条件增伤', ()
   assert.equal(tile.modifyOutgoingDamage(tileAttacker, target, 100, 'normal'), 100);
 
   const netCutAttacker = { ...attacker, soulId: damageScalingSoulIds.netCut };
-  const armoredTarget = { ...target, stats: { ...target.stats, defense: 300 } };
-  assert.ok(Math.abs(netCut.modifyOutgoingDamage(netCutAttacker, armoredTarget, 100, 'normal', undefined, () => .49) - (100 * 600 / 465)) < 1e-10);
-  assert.equal(netCut.modifyOutgoingDamage(netCutAttacker, armoredTarget, 100, 'normal', undefined, () => .5), 100);
-  assert.equal(netCut.modifyOutgoingDamage(netCutAttacker, armoredTarget, 100, 'true', undefined, () => .1), 100);
+  const input = { attack: 1000, ratio: 1, defense: 300, defenseIgnore: 100, critChance: 0, critDamage: 1.5 };
+  const pierced = netCut.beforeCalculateDamage(input, netCutAttacker, target, () => .49);
+  assert.ok(Math.abs(calculateDamage(pierced, () => .5).amount - 1000 * 300 / 410) < 1e-10,
+    '先扣固定穿透，再对剩余防御穿透45%');
+  assert.strictEqual(netCut.beforeCalculateDamage(input, netCutAttacker, target, () => .5), input);
+  const indirect = { ...input, isIndirectDamage: true };
+  assert.strictEqual(netCut.beforeCalculateDamage(indirect, netCutAttacker, target, () => 0), indirect);
 });
 
 test('隐念对同一目标的伤害加成为20%、40%、60%循环，换目标后重新开始', () => {
@@ -3895,6 +4009,65 @@ test('尘冢按非召唤物存活人数计算行动增伤并在行动后移除',
   const command = handler(createBattleContext(crowded, () => .5), { type: 'turn-started', eventId: 'dust-cap-start',
     phase: 'turn-start', source: { kind: 'system', id: 'test' }, unitId: 'blue-1', actionId: 1 })[0];
   assert.equal(command.instance.modifiers[0].amount, .45, '人数差增加时增伤最高为45%');
+});
+
+test('尘冢被封印时立即撤销自身增伤，解封后等下一次回合开始再生效', () => {
+  const registry = new ContentRegistry();
+  registerDustMound(registry);
+  const handlers = registry.getSoul(dustMoundIds.soul).handlers;
+  const wearerId = 'blue-1';
+  const teammateId = 'blue-2';
+  const owner = { kind: 'unit', id: '1', unitId: wearerId };
+  const otherSource = { kind: 'skill', id: 'test.other-damage', unitId: wearerId };
+  const otherBonus = { instanceId: 'other-damage', statusId: dustMoundIds.damage, source: otherSource,
+    stacks: 1, duration: { kind: 'permanent' }, modifiers: [{ stat: 'damage', operation: 'percent', amount: .1 }] };
+  const initial = state();
+  initial.units[wearerId] = { ...initial.units[wearerId], soulId: dustMoundIds.soul, statuses: [otherBonus] };
+  initial.units[teammateId] = { ...initial.units[wearerId], unitId: teammateId, statuses: [] };
+  initial.sides.blue.push(teammateId);
+  const resolveStatus = id => registry.getStatus(id);
+  const apply = (current, commands, prefix) => applyEffectCommands(current, commands, 'effect-resolution', prefix, resolveStatus);
+  const turnStart = (current, unitId, eventId) => handlers['turn-start'].handle(createBattleContext(current, () => .5),
+    { type: 'turn-started', eventId, phase: 'turn-start', source: { ...owner, unitId }, unitId, actionId: 1 });
+  const ownBonuses = (current, unitId) => current.units[unitId].statuses.filter(status =>
+    status.statusId === dustMoundIds.damage && status.source.kind === 'soul' && status.source.id === dustMoundIds.soul);
+  const bonuses = [...turnStart(initial, wearerId, 'wearer-start'), ...turnStart(initial, teammateId, 'teammate-start')];
+  const active = apply(initial, bonuses, 'active').state;
+  assert.equal(ownBonuses(active, wearerId).length, 1);
+  assert.equal(ownBonuses(active, teammateId).length, 1);
+
+  const sealSource = { kind: 'skill', id: 'test.soul-seal', unitId: 'red-1' };
+  for (const [type, statusId, values] of [['apply-control', soulSuppressionStatusId, {}],
+    ['add-status', 'test.combined-seal', { sealSouls: true, sealPassives: true }]]) {
+    const seal = { type, source: sealSource, targetId: wearerId,
+      instance: { instanceId: statusId, statusId, source: sealSource, stacks: 1, duration: { kind: 'permanent' }, values } };
+    const sealed = apply(active, [seal, bonuses[0]], 'sealed');
+    const removals = sealed.events.filter(event => event.type === 'status-removed' && event.statusId === dustMoundIds.damage);
+    const appliedSeal = sealed.events.find(event => event.type === 'status-added' && event.instance.statusId === statusId);
+    assert.equal(removals.length, 1, '封印和已排队的增伤命令落在同一批时，只撤销一次');
+    assert.equal(removals[0].reason, 'suppressed');
+    assert.equal(removals[0].parentEventId, appliedSeal.eventId);
+    assert.deepEqual(removals[0].removedSource, bonuses[0].instance.source);
+    assert.equal(soulsEnabled(sealed.state.units[wearerId]), false);
+    assert.equal(ownBonuses(sealed.state, wearerId).length, 0);
+    assert.equal(effectiveDamageMultiplier(sealed.state.units[wearerId]), 1.1);
+    assert.ok(sealed.state.units[wearerId].statuses.includes(otherBonus));
+    assert.strictEqual(sealed.state.units[teammateId], active.units[teammateId]);
+    assert.equal(turnStart(sealed.state, wearerId, 'sealed-start'), undefined);
+
+    const refreshedSeal = apply(sealed.state, [seal], 'resealed');
+    assert.equal(refreshedSeal.events.some(event => event.type === 'status-removed' && event.statusId === dustMoundIds.damage), false);
+    const unsealed = apply(refreshedSeal.state, [{ type: 'remove-status-instances', source: sealSource,
+      targetId: wearerId, instanceIds: [statusId] }], 'unsealed').state;
+    assert.equal(soulsEnabled(unsealed.units[wearerId]), true);
+    assert.equal(ownBonuses(unsealed, wearerId).length, 0);
+    const resumed = apply(unsealed, turnStart(unsealed, wearerId, 'resumed-start'), 'resumed').state;
+    assert.equal(ownBonuses(resumed, wearerId).length, 1);
+    assert.deepEqual(ownBonuses(resumed, wearerId)[0].modifiers, bonuses[0].instance.modifiers);
+    const turnEnd = handlers['turn-end'].handle(createBattleContext(resumed, () => .5),
+      { type: 'turn-ended', eventId: 'resumed-end', phase: 'turn-end', source: owner, unitId: wearerId, actionId: 1 });
+    assert.deepEqual(apply(resumed, turnEnd, 'ended').state.units[wearerId].statuses, [otherBonus]);
+  }
 });
 
 test('无刀取在佩戴者回合结束永久成长15%伤害，最高45%', () => {
@@ -3976,9 +4149,10 @@ test('三味可从已应用的放逐控制事件触发加速，并保留控制�
   assert.equal(accelerated.units['blue-2'].statuses.find(status => status.statusId === controlSoulIds.sanmiSpeed).stacks, 1);
 });
 
-test('骰子鬼仅在首次受控时推条，抵抗时以150%攻击倍率反击来源目标', () => {
+test('骰子鬼首次受控时推条，抵抗时使用自身普攻并增伤50%', () => {
   const registry = new ContentRegistry();
   registerControlSouls(registry);
+  registry.registerHero({ id: 1, skills: [createBasicAttackSkill('test.dice-ghost-basic', [1.25])] });
   registry.registerStatus({ id: 'test.dice-ghost-control', mechanicsCoverage: 'verified', category: 'control', dispellable: true,
     sealable: true, durationOwner: 'target-turn', refreshPolicy: 'replace' });
   const soul = registry.getSoul(controlSoulIds.diceGhost);
@@ -4011,13 +4185,19 @@ test('骰子鬼仅在首次受控时推条，抵抗时以150%攻击倍率反击�
   const resistedEvent = resisted.events.find(event => event.type === 'control-resisted');
   const counter = soul.handlers['control-application'].handle(createBattleContext(resisted.state, () => .5), resistedEvent);
   const countered = applyEffectCommands(resisted.state, counter, 'effect-resolution', 'dice-counter', id => registry.getStatus(id));
-  assert.equal(counter[0].type, 'schedule-attack');
+  assert.equal(counter[0].type, 'schedule-action');
   assert.equal(counter[0].scheduling, 'counter');
-  assert.equal(counter[0].suppressSourcePassiveTriggers, true);
-  assert.equal(counter[0].hits[0].amount, 150,
-    '反击按攻击力150%计算普通伤害，可在正式攻击结算中正常处理防御和护盾');
+  assert.equal(counter[0].intent.skillId, 'test.dice-ghost-basic');
+  assert.equal(counter[0].damageMultiplier, 1.5);
   assert.equal(countered.events[0].type, 'action-scheduled');
   assert.equal(countered.events[0].parentEventId, resistedEvent.eventId);
+  const scheduled = countered.events[0];
+  const performed = executeAction(countered.state, scheduled.intent, registry, () => .5,
+    { scheduling: scheduled.scheduling, damageMultiplier: scheduled.damageMultiplier });
+  assert.equal(performed.events.find(event => event.type === 'damage').amount, 187.5);
+  const debuffResisted = { ...resistedEvent, type: 'status-resisted', phase: 'effect-resolution', statusId: 'test.debuff' };
+  assert.equal(soul.handlers['effect-resolution'].handle(createBattleContext(resisted.state, () => .5), debuffResisted)[0].type,
+    'schedule-action');
 });
 
 test('幽谷响以50%概率反弹已抵抗的控制，并由通用控制保护检查免疫', () => {
@@ -4068,12 +4248,18 @@ test('镜姬受攻击时按30%反弹伤害生命流失，反弹不超过攻击�
   assert.equal(result.events[0].hpLost, 60);
   assert.equal(result.events[0].parentEventId, hit.eventId);
   assert.equal(handler(createBattleContext(initial, () => .31), hit), undefined);
+  initial.units['blue-1'].statuses = [{ instanceId: 'mirror-taunted', statusId: 'test.taunt', source: hit.source,
+    stacks: 1, duration: { kind: 'permanent' }, values: { controlType: '嘲讽' } }];
+  assert.equal(handler(createBattleContext(initial, () => .119), hit)[0].type, 'lose-life');
+  assert.equal(handler(createBattleContext(initial, () => .12), hit), undefined);
   assert.equal(registry.getSoul(reflectiveSoulIds.mirrorLady).mechanicsCoverage, 'partial');
 });
 
-test('狰受击时按35%概率造成基于攻击与目标防御的反击生命流失', () => {
+test('狰受击后以自身普攻技能反击，嘲讽时按14%触发', () => {
   const registry = new ContentRegistry();
   registerReflectiveSouls(registry);
+  registry.registerHero({ id: 1, aiCoverage: 'verified', mechanicsCoverage: 'verified',
+    skills: [createBasicAttackSkill('test.scar-basic', [1.4])] });
   const initial = state();
   initial.units['blue-1'] = { ...initial.units['blue-1'], soulId: reflectiveSoulIds.scar,
     stats: { ...initial.units['blue-1'].stats, attack: 100 } };
@@ -4083,12 +4269,18 @@ test('狰受击时按35%概率造成基于攻击与目标防御的反击生命�
     hpLost: 50, mitigated: 0, isCritical: false };
   const handler = registry.getSoul(reflectiveSoulIds.scar).handlers.hit.handle;
   const counter = handler(createBattleContext(initial, () => .34), hit);
-  assert.equal(counter[0].amount, 12.5);
+  assert.equal(counter[0].type, 'schedule-action');
+  assert.equal(counter[0].scheduling, 'counter');
+  assert.deepEqual(counter[0].intent, { actorId: 'blue-1', skillId: 'test.scar-basic', targetIds: ['red-1'],
+    shape: 'single', targetRelation: 'enemy' });
   const result = applyEffectCommands(initial, counter, 'effect-resolution', 'scar-counter', id => registry.getStatus(id));
-  assert.equal(result.state.units['red-1'].hp, 47.5);
-  assert.equal(result.events[0].type, 'life-lost');
   assert.equal(result.events[0].parentEventId, hit.eventId);
   assert.equal(handler(createBattleContext(initial, () => .36), hit), undefined);
+  assert.equal(handler(createBattleContext(initial, () => 0), { ...hit, suppressTargetSoulTriggers: true }), undefined);
+  initial.units['blue-1'].statuses = [{ instanceId: 'taunted', statusId: 'test.taunt', source: hit.source,
+    stacks: 1, duration: { kind: 'permanent' }, values: { controlType: '嘲讽' } }];
+  assert.equal(handler(createBattleContext(initial, () => .139), hit)[0].type, 'schedule-action');
+  assert.equal(handler(createBattleContext(initial, () => .14), hit), undefined);
 });
 
 test('魍魉之匣命中后随机施加控制或减疗，减疗进入通用治疗结算', () => {
@@ -4107,7 +4299,8 @@ test('魍魉之匣命中后随机施加控制或减疗，减疗进入通用治�
     actionId: 1, attackId: 1, hitIndex: 1, targetId: 'blue-2', damageKind: 'normal', amount: 50,
     hpLost: 50, mitigated: 0, isCritical: false };
   const handler = registry.getSoul(debuffSoulIds.boxOfWonders).handlers.hit.handle;
-  const healingCommands = handler(createBattleContext(initial, (() => { const rolls = [0, .875]; return () => rolls.shift(); })()), hit);
+  const healingRolls = [.875, 0];
+  const healingCommands = handler(createBattleContext(initial, () => healingRolls.shift()), hit);
   assert.equal(healingCommands[0].type, 'add-status');
   assert.equal(healingCommands[0].instance.statusId, debuffSoulIds.healingReduction);
   let weakened = applyEffectCommands(initial, healingCommands, 'effect-resolution', 'wonyo-heal-reduction', id => registry.getStatus(id)).state;
@@ -4124,14 +4317,17 @@ test('魍魉之匣命中后随机施加控制或减疗，减疗进入通用治�
   assert.equal(healing.amount, 60);
   assert.equal(healing.hpGained, 60);
 
-  const controlRolls = [0, .1, .2];
+  const controlRolls = [.1, .2];
   const control = handler(createBattleContext(initial, () => controlRolls.shift()), hit);
   assert.equal(control[0].type, 'apply-control');
   assert.equal(control[0].instance.statusId, debuffSoulIds.stun);
   const controlled = applyEffectCommands(initial, control, 'effect-resolution', 'wonyo-control', id => registry.getStatus(id));
   assert.ok(controlled.state.units['blue-2'].statuses.some(status => status.statusId === debuffSoulIds.stun));
-  assert.equal(handler(createBattleContext(initial, () => .26), hit), undefined,
+  assert.equal(handler(createBattleContext(initial, () => .26), hit).length, 0,
     '25%触发失败时不会附加控制或减疗');
+  initial.units['blue-2'].stats.resist = 1;
+  const resistedRolls = [.875, .2];
+  assert.equal(handler(createBattleContext(initial, () => resistedRolls.shift()), hit)[0].type, 'report-status-resisted');
   assert.equal(registry.getSoul(debuffSoulIds.boxOfWonders).mechanicsCoverage, 'partial',
     '魍魉之匣仍因其他触发差异标记为部分覆盖');
   assert.equal(registry.getStatus(debuffSoulIds.confusion).mechanicsCoverage, 'verified');
@@ -4146,14 +4342,17 @@ test('魅妖按25%基础概率在伤害后尝试混乱，仍经过抵抗并受�
     actionId: 1, attackId: 1, hitIndex: 1, targetId: 'red-1', damageKind: 'normal', amount: 50,
     hpLost: 50, mitigated: 0, isCritical: false };
   const handler = registry.getSoul(debuffSoulIds.charm).handlers.hit.handle;
-  const applied = handler(createBattleContext(initial, (() => { const rolls = [.24, .5]; return () => rolls.shift(); })()), hit);
+  const applied = handler(createBattleContext(initial, () => .24), hit);
   assert.equal(applied[0].type, 'apply-control');
   assert.equal(applied[0].instance.statusId, debuffSoulIds.confusion);
   assert.equal(applied[0].instance.values.controlType, '混乱');
   assert.equal(applied[0].parentEventId, hit.eventId);
   const settled = applyEffectCommands(initial, applied, 'effect-resolution', 'charm-control', id => registry.getStatus(id));
   assert.ok(settled.events.some(event => event.type === 'control-applied' && event.targetId === 'red-1'));
-  assert.equal(handler(createBattleContext(initial, () => .25), hit), undefined, '触发概率边界失败时不提交控制');
+  assert.equal(handler(createBattleContext(initial, () => .25), hit)?.length ?? 0, 0, '触发概率边界失败时不提交控制');
+  initial.units['blue-1'].stats.hit = 1;
+  initial.units['red-1'].stats.resist = .25;
+  assert.equal(handler(createBattleContext(initial, () => .39), hit)[0].type, 'apply-control');
   const sealed = { ...initial, units: { ...initial.units, 'blue-1': { ...initial.units['blue-1'], statuses: [
     { instanceId: 'sealed-charm', statusId: soulSuppressionStatusId, source: { kind: 'system', id: 'test' }, stacks: 1,
       duration: { kind: 'count', remaining: 1, owner: 'target-turn' } },
@@ -11916,11 +12115,13 @@ test('应声虫仅在友方普通攻击后按20%概率协战，协战动作和�
   assert.equal(commands[0].intent.skillId, '2011');
   const assist = executeAction(initial, commands[0].intent, registry, () => .5, { scheduling: 'assist', reaction: true });
   assert.equal(assist.accepted, true, '协战可在注册的基础攻击技能上执行');
-  assert.equal(assist.events.find(event => event.type === 'action-ended').actionKind, 'passive');
+  assert.equal(assist.events.find(event => event.type === 'action-ended').actionKind, 'basic');
   assert.deepEqual(soul.handlers['action-end'].handle(createBattleContext(initial, () => .2), action), [],
     '20%概率边界不触发');
   assert.equal(soul.handlers['action-end'].handle(createBattleContext(initial, () => .01), { ...action, scheduling: 'assist' }), undefined,
     '协战动作不再递归触发');
+  assert.equal(soul.handlers['action-end'].handle(createBattleContext(initial, () => .01),
+    { ...action, scheduling: 'extra-turn' })[0].scheduling, 'assist');
   assert.equal(soul.handlers['action-end'].handle(createBattleContext(initial, () => .01), { ...action, soulTriggersAllowed: false }), undefined,
     '技能禁止御魂触发时不协战');
   initial.units['blue-2'] = { ...initial.units['blue-2'], statuses: [{ instanceId: 'echo-sealed', statusId: 'core.soul-suppression',

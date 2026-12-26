@@ -443,13 +443,11 @@ function renderSidebar(): void {
 function renderStepBar(): void {
   if (!frame) return;
   const step = frame.step;
-  const path = Array.isArray(step.workflow_path) && step.workflow_path.length > 0
-    ? step.workflow_path.join(' / ')
-    : step.workflow_id ?? '未知工作流';
-  workflowEl.textContent = path;
+  const legacyPath = step.workflow_path?.join(' / ') || step.workflow_id;
+  workflowEl.textContent = step.breadcrumb || legacyPath || step.step_path?.join(' / ') || 'Python 脚本';
   const name = step.name || step.action || step.step_id || '—';
   stepNameEl.textContent = name === step.action ? name : `${name}${step.step_id ? ` (${step.step_id})` : ''}`;
-  stepNameEl.title = step.step_id ?? '';
+  stepNameEl.title = step.step_path?.join(' / ') || step.step_id || '';
   stepActionEl.textContent = step.action ?? '';
   const status = step.status ?? '';
   stepStatusEl.textContent = status;

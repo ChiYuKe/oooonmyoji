@@ -1,5 +1,5 @@
 import type { ContentRegistry } from './registry';
-import { soulsEnabled } from '../core/soul-eligibility';
+import { defensiveSoulTriggersAllowed, soulsEnabled } from '../core/soul-eligibility';
 import { attemptControl } from '../mechanics/control';
 
 export const snowSpiritIds = {
@@ -17,9 +17,10 @@ export function registerSnowSpirit(registry: ContentRegistry): void {
   registry.registerSoul({
     id: snowSpiritIds.soul,
     mechanicsCoverage: 'partial',
+    mechanicsCoverageNotes: ['普通目标15%，减速目标30%基础概率冰冻；受击使攻击者减速30。压制受击御魂时保留攻击方的冰冻判定。特殊控制联动仍需核对。'],
     handlers: {
-      hit: { priority: 47, handle(context, event) {
-        if (event.type !== 'damage' || !event.source.unitId || event.amount <= 0) return;
+      hit: { priority: 47, soulHitRole: 'both', handle(context, event) {
+        if (event.type !== 'damage' || event.suppressSoulTriggers || !event.source.unitId || event.amount <= 0) return;
         const attacker = context.getUnit(event.source.unitId);
         const target = context.getUnit(event.targetId);
         if (!attacker || !target) return;
@@ -35,7 +36,8 @@ export function registerSnowSpirit(registry: ContentRegistry): void {
             scopeId: `snow-spirit:${event.eventId}` });
           if (freeze) commands.push(freeze);
         }
-        if (target.soulId === snowSpiritIds.soul && attacker.hp > 0 && soulsEnabled(target)) {
+        if (defensiveSoulTriggersAllowed(event) && target.soulId === snowSpiritIds.soul && target.hp > 0
+          && attacker.hp > 0 && attacker.side !== target.side && soulsEnabled(target)) {
           const source = { kind: 'soul' as const, id: snowSpiritIds.soul, unitId: target.unitId };
           commands.push({ type: 'add-status' as const, source, targetId: attacker.unitId, parentEventId: event.eventId,
             instance: { instanceId: `${snowSpiritIds.slow}:${attacker.unitId}:${event.eventId}`, statusId: snowSpiritIds.slow,

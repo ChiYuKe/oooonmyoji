@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .screens import CompositeAction, RunRulesAction, TapScreenAction
+from .party import EnsureTeamAction
 from .basic import CaptureAction, SaveFrameAction, SleepAction, LogAction, AssertAction
 from .vision import MatchTemplateAction, OcrAction, WaitTemplateAction, WaitAnyAction
 from .detection import DetectStateAction
@@ -13,6 +15,7 @@ from .signal import EmitSignalAction, WaitSignalAction
 from .hyakki import DetectObjectsAction, CaptureDatasetAction, HyakkiPlayAction
 
 __all__ = [
+    "CompositeAction", "RunRulesAction", "TapScreenAction", "EnsureTeamAction",
     "DetectObjectsAction",
     "CaptureDatasetAction",
     "HyakkiPlayAction",

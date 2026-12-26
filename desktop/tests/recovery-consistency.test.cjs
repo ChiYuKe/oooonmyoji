@@ -1,9 +1,3 @@
-// Run via npm test (builds the renderer test output first).
-// 阶段 7：恢复与一致性的接线契约。
-// - 打开文档时先问「要不要恢复未保存内容」，选了才用恢复副本；
-// - 磁盘被外部改写 + 本地有未保存修改时三选（对比 / 保留本地 / 使用磁盘版本）；
-// - 写盘成功后清掉恢复副本；
-// - 画布每次改动都留档。
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -12,52 +6,57 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
-test('恢复副本：每次改动留档、写盘即清、按文档隔离', () => {
-  const host = read('src/renderer/app/editor-host.ts');
-  assert.match(host, /recordRecovery\?: \(uri: string, text: string, dirty: boolean\) => void/);
-  assert.match(host, /recordRecovery\?\.\(targetUri, text, message\.dirty !== false\)/, '正文变化即留档（带脏标记）');
-  const workspace = read('src/renderer/features/workflow/workspace.ts');
-  assert.match(workspace, /onDocumentSaved\?: \(uri: string\) => void/);
-  assert.match(workspace, /deps\.onDocumentSaved\?\.\(uri\);/, '写盘成功回调');
-  const main = read('src/renderer/app/bootstrap.ts');
-  assert.match(main, /onDocumentSaved: \(uri\) => recovery\.clear\(uri\)/, '落盘即清恢复副本');
-  assert.match(main, /recordRecovery: \(uri, text, dirty\) => recovery\.record\(uri, text, dirty\)/);
-  assert.match(main, /const recovery = createRecoveryStore\(\);/, '恢复库在壳层只建一份');
-  assert.match(main, /const recoveryAsked = new Set<string>\(\);/, '同一文档一次会话只问一次');
+const {createScriptDrafts} = require('../dist-test-renderer/renderer/features/overview/script-drafts.js');
+const original = Object.freeze({name: '测试.py', hash: 'a'.repeat(64), source: 'x = 1\r\n'});
+
+function cache() {
+  const data = new Map();
+  const storage = {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+    removeItem: key => data.delete(key),
+  };
+  const warnings = [];
+  const open = project => createScriptDrafts(project, storage, message => warnings.push(message));
+  return {open, data, storage, warnings};
+}
+
+test('重启后按项目和文件恢复脚本草稿，保存后只清除当前文件', () => {
+  const {open, warnings} = cache();
+  const other = {...original, name: 'other.py'};
+  open('one').remember(original.name);
+  open('one').save(original, 'x = 2');
+  open('one').save(other, '# other');
+  assert.equal(open('one').last(), original.name);
+  assert.equal(open('two').last(), null);
+  assert.equal(open('two').restore(original), undefined);
+  assert.deepEqual(open('one').restore(original), {source: 'x = 2', hash: original.hash, conflict: false});
+  open('one').clear(original.name);
+  assert.equal(open('one').restore(original), undefined);
+  assert.equal(open('one').restore(other).source, '# other');
+  assert.deepEqual(warnings, []);
 });
 
-test('崩溃恢复与外部变化都用统一确认弹窗，并给出对比正文', () => {
-  const main = read('src/renderer/app/bootstrap.ts');
-  const recovery = main.slice(main.indexOf('async function resolveRecoveryDraft'), main.indexOf('async function resolveExternalChangeDraft'));
-  assert.match(recovery, /title: '发现未保存的恢复副本'/);
-  assert.match(recovery, /confirmLabel: '恢复未保存内容'/);
-  assert.match(recovery, /cancelLabel: '用磁盘版本'/);
-  assert.match(recovery, /recovery\.clear\(uri\)/, '用户放弃恢复时清掉副本');
-  assert.match(recovery, /summarizeTextDiff\(snapshot\.text, diskText, 5\)/, '弹窗里先给差异摘要');
-
-  const external = main.slice(main.indexOf('async function resolveExternalChangeDraft'), main.indexOf('const editorHost = createEditorHost('));
-  assert.match(external, /extra: \{ label: '对比', value: 'compare' \}/, '第三个动作是「对比」');
-  assert.match(external, /confirmLabel: '使用磁盘版本'/);
-  assert.match(external, /cancelLabel: '保留本地'/);
-  assert.match(external, /danger: true/, '用磁盘版会覆盖本地，按危险操作呈现');
-  assert.match(external, /for \(;;\)/, '选「对比」后留在弹窗里继续选');
-
-  // 差异摘要本身：行数变化 + 前几处不同。
-  assert.match(main, /function summarizeTextDiff\(localText: string, diskText: string, limit = 8\)/);
-  assert.match(main, /- \$\{at\}  磁盘：/);
-  assert.match(main, /\+ \$\{at\}  本地：/);
+test('外部改动与本地草稿冲突时保留基准哈希，避免覆盖磁盘版本', () => {
+  const drafts = cache().open('project');
+  drafts.save(original, 'x = 2\n');
+  const file = Object.freeze({...original, source: 'x = 3\n', hash: 'b'.repeat(64)});
+  assert.deepEqual(drafts.restore(file), {source: 'x = 2\n', hash: original.hash, conflict: true});
+  assert.equal(drafts.restore({...file, source: 'x = 2\r\n'}), undefined);
+  assert.equal(drafts.restore(original), undefined);
 });
 
-test('三选与恢复都是「先问再做」：不会静默覆盖任何一边', () => {
-  const lifecycle = read('src/renderer/features/workflow/document-lifecycle.ts');
-  // 加载路径：只有用户选择恢复时才替换正文。
-  assert.match(lifecycle, /const recovered = await deps\.resolveRecovery/);
-  assert.doesNotMatch(lifecycle, /documentText = recovery\./, '生命周期不认识恢复库本身，只认注入的选择器');
-  // 外部改写：本地未保存时一定经过选择器。
-  assert.match(lifecycle, /const choice = deps\.resolveExternalChange \? await deps\.resolveExternalChange\(uri\) : 'local';/);
-  const main = read('src/renderer/app/bootstrap.ts');
-  assert.match(main, /resolveExternalChange: \(uri\) => resolveExternalChangeDraft\(uri\)/);
-  assert.match(main, /resolveRecovery: \(uri, diskText\) => resolveRecoveryDraft\(uri, diskText\)/);
+test('损坏的缓存或存储异常不会阻塞编辑器加载文件', () => {
+  const {data, storage, open, warnings} = cache();
+  const drafts = open('p');
+  for (const raw of ['{', 'null', '{"source":"broken","hash":0}']) {
+    data.set('python-draft:p:' + original.name, raw);
+    assert.equal(drafts.restore(original), undefined);
+  }
+  storage.setItem = storage.getItem = () => { throw Error('storage unavailable'); };
+  assert.equal(drafts.save(original, 'x'), false);
+  assert.equal(drafts.last(), null);
+  assert.equal(warnings.length, 5);
 });
 
 test('阶段 8：菜单与快捷键指向同一条命令', () => {

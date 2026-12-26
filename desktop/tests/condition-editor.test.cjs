@@ -203,3 +203,15 @@ test('节点输出引用渲染成「节点名 › 字段名」，不再是裸路
   assert.equal(references.referenceTitle('variables.时长'), '变量 · variables.时长');
   assert.equal(references.referenceTitle(''), '无可用引用');
 });
+
+test('画面规则按优先级显示摘要并支持调整执行顺序', () => {
+  const def = require('../../src/oooonmyoji/actions/manifests/screen.run_rules.json').parameters.rules;
+  const rules = [{ screen: 'reinvite', operation: 'tap', optional_before: 'checkbox' }, { screen: 'room', operation: 'done' }];
+  let next;
+  const panel = controls().structuredControl(def, rules, value => { next = value; },
+    { node: { action: 'screen.run_rules' }, key: 'rules' }, 'task:recover:rules');
+  const rows = walk(panel).filter(item => item.className === 'object-array-title');
+  assert.deepEqual(rows.map(item => item.textContent), ['#1 reinvite → 先检查 checkbox，点击', '#2 room → 完成']);
+  walk(panel).find(item => item.dataset?.tip === '下移').events.click();
+  assert.deepEqual(next, [rules[1], rules[0]]);
+});

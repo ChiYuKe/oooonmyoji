@@ -10,32 +10,22 @@ import shutil
 import sys
 import threading
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from .actions import ActionRegistry, build_action_registry
 from .config import load_config, resolve_workflow_path
 from .devices.factory import resolve_adb_path
 from .devices.mumu import discover_mumu_path
 from .exceptions import AutomationError, ConfigError
 from .runtime.control import ControlServer, send_control
-from .runtime.instances import discover_runtime_instances, ensure_runtime_instance, expand_runtime_instances
-from .runtime.one_shot import run_single_action
+from .runtime.instances import ensure_runtime_instance, expand_runtime_instances
 from .runtime.records import AtomicJsonStore
 from .runtime.scheduler import Scheduler
-from .runtime.supervisor import Supervisor
-from .workflows.loader import WorkflowLoader
+from .script_cli import DEFAULT_CONFIG, _config_path, _print, add_script_commands, run_local
 
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_CONFIG = PROJECT_ROOT / "config" / "config.json"
-
-
-def _config_path(value: str | None) -> Path:
-    if value:
-        return Path(value).resolve()
-    if DEFAULT_CONFIG.is_file():
-        return DEFAULT_CONFIG.resolve()
-    return (PROJECT_ROOT / "config" / "config.example.json").resolve()
+if TYPE_CHECKING:
+    from .workflows.supervisor import Supervisor
+    from .actions import ActionRegistry
+    from .workflows.loader import WorkflowLoader
 
 
 def _load_validated(path: Path) -> tuple[Any, ActionRegistry, WorkflowLoader, dict[str, Any]]:
@@ -50,6 +40,8 @@ def _load_validated(path: Path) -> tuple[Any, ActionRegistry, WorkflowLoader, di
 
 def _load_runtime(path: Path) -> tuple[Any, ActionRegistry, WorkflowLoader]:
     config = expand_runtime_instances(load_config(path))
+    from .actions import build_action_registry
+    from .workflows.loader import WorkflowLoader
     registry = build_action_registry(config.action_dir)
     loader = WorkflowLoader(config.workflow_dir, registry, project_root=config.root_dir)
     return config, registry, loader
@@ -113,10 +105,6 @@ def _prepare_workflow_run(
     return workflow_reference, inputs
 
 
-def _print(value: Any) -> None:
-    print(json.dumps(value, ensure_ascii=False, indent=2, default=str))
-
-
 def command_validate(args: argparse.Namespace) -> int:
     """校验配置、工作流、Action 与资源路径，输出摘要。"""
 
@@ -174,21 +162,6 @@ def command_list_actions(args: argparse.Namespace) -> int:
     return 0
 
 
-def command_list_instances(args: argparse.Namespace) -> int:
-    """列出自动发现与配置合并后的运行实例。"""
-
-    config = load_config(_config_path(args.config))
-    instances = discover_runtime_instances(config)
-    _print({"instances": [{
-        "id": instance.id,
-        "backend": instance.backend,
-        "mumu_index": instance.mumu_index,
-        "adb_serial": instance.adb_serial,
-        "display_name": instance.display_name,
-    } for instance in instances]})
-    return 0
-
-
 def command_doctor(args: argparse.Namespace) -> int:
     """检查运行环境：配置、工作流、Action、依赖与本机设备路径。"""
 
@@ -243,27 +216,23 @@ def command_doctor(args: argparse.Namespace) -> int:
 
 
 def _failure_summary(record: dict[str, Any]) -> dict[str, Any]:
-    """失败运行时额外打印定位信息：失败节点与「根 → … → 失败节点」面包屑。"""
-
-    if not isinstance(record, dict) or record.get("status") != "failed":
+    if record.get("status") != "failed":
         return {}
-    summary: dict[str, Any] = {}
-    if record.get("error"):
-        summary["error"] = record["error"]
-    if record.get("error_category"):
-        summary["error_category"] = record["error_category"]
-    if record.get("failed_node_id"):
-        summary["failed_node"] = record["failed_node_id"]
-    if record.get("failed_node_breadcrumb"):
-        summary["failed_path"] = record["failed_node_breadcrumb"]
-    return summary
+    names = {"error": "error", "error_category": "error_category", "failed_node_id": "failed_node",
+             "failed_node_breadcrumb": "failed_path"}
+    return {key: record[field] for field, key in names.items() if record.get(field)}
+
+
+def _workflow_supervisor(config: Any) -> Supervisor:
+    from .workflows.supervisor import Supervisor
+    return Supervisor(config)
 
 
 def _run_local(config_path: Path, job_id: str) -> int:
     """在没有监督器时一次性本地执行指定任务。"""
 
     config, _, _, _ = _load_validated(config_path)
-    supervisor = Supervisor(config)
+    supervisor = _workflow_supervisor(config)
     try:
         run_id = supervisor.run(job_id, wait=True)
         record = AtomicJsonStore(config.artifact_dir / "runs" / f"{run_id}.json").read(default={})
@@ -285,61 +254,21 @@ def _run_workflow_local(
     events_file: Path | None = None,
     cancel_file: Path | None = None,
 ) -> int:
-    """在本地监督器中运行单个工作流，并在结束后打印运行记录。"""
+    from .actions import build_action_registry
+    from .workflows.loader import WorkflowLoader
 
     config = expand_runtime_instances(load_config(config_path))
     registry = build_action_registry(config.action_dir)
     loader = WorkflowLoader(config.workflow_dir, registry, project_root=config.root_dir)
-    workflow_spec = loader.load(workflow)
-    is_instance_parallel = _is_instance_parallel_workflow(workflow_spec)
-    if not is_instance_parallel:
+    if not _is_instance_parallel_workflow(loader.load(workflow)):
         config = ensure_runtime_instance(config, instance)
         config = replace(config, instances=(config.instance(instance),))
-    supervisor = Supervisor(config)
-    stop_monitor = threading.Event()
-    monitor = None
-    try:
-        if cancel_file is not None:
-            def monitor_cancellations() -> None:
-                handled: set[str] = set()
-                while not stop_monitor.is_set():
-                    try:
-                        requests = cancel_file.read_bytes().split(b"\n")[:-1]
-                    except OSError:
-                        requests = []
-                    for request in requests:
-                        try:
-                            instance_id = json.loads(request)
-                        except (ValueError, UnicodeError):
-                            continue
-                        if isinstance(instance_id, str) and instance_id not in handled and supervisor.cancel_workflow_instance(instance_id):
-                            handled.add(instance_id)
-                    stop_monitor.wait(0.1)
-
-            monitor = threading.Thread(target=monitor_cancellations, daemon=True)
-            monitor.start()
-        run_id = supervisor.run_workflow(workflow, instance, inputs, wait=True, events_file=str(events_file) if events_file else None)
-        record = AtomicJsonStore(config.artifact_dir / "runs" / f"{run_id}.json").read(default={})
-        if isinstance(record, dict) and isinstance(record.get("runs"), list):
-            _print({
-                "group_id": run_id,
-                "status": record.get("status"),
-                "runs": [{
-                    "run_id": item.get("run_id"),
-                    "instance": item.get("instance"),
-                    "workflow": item.get("workflow"),
-                    "status": item.get("status"),
-                    **(_failure_summary(item) or {}),
-                } for item in record["runs"] if isinstance(item, dict)],
-            })
-        else:
-            _print({"run_id": run_id, "status": record.get("status") if isinstance(record, dict) else None, **(_failure_summary(record) if isinstance(record, dict) else {})})
-        return 0 if isinstance(record, dict) and record.get("status") == "succeeded" else 1
-    finally:
-        stop_monitor.set()
-        if monitor is not None:
-            monitor.join()
-        supervisor.stop()
+    supervisor = _workflow_supervisor(config)
+    return run_local(
+        supervisor, config.artifact_dir,
+        lambda events: supervisor.run_workflow(workflow, instance, inputs, wait=True, events_file=events),
+        events_file, cancel_file, summary=_failure_summary,
+    )
 
 
 def command_run(args: argparse.Namespace) -> int:
@@ -410,9 +339,11 @@ def command_serve(args: argparse.Namespace) -> int:
         job.id for job in config.jobs
         if job.retry_enabled and loader.load(job.workflow).retry_safe
     }
-    scheduler = Scheduler(config.jobs, config.artifact_dir / "scheduler-state.json", timezone_name=config.timezone)
+    revisions = config.scheduler.get("task_revisions")
+    scheduler = Scheduler(config.jobs, config.artifact_dir / "scheduler-state.json", timezone_name=config.timezone,
+                          revisions=revisions if isinstance(revisions, dict) else None)
     scheduler.recover(retry_safe_job_ids=safe_retry_jobs)
-    supervisor = Supervisor(config)
+    supervisor = _workflow_supervisor(config)
     supervisor.start()
     pending: dict[str, str] = {}
 
@@ -441,10 +372,12 @@ def command_serve(args: argparse.Namespace) -> int:
             )
             return {"ok": True, "run_id": run_id, **({"group_id": run_id} if run_id.startswith("group-") else {})}
         if command == "cancel":
+            if request.get("config") and Path(request["config"]).resolve() != config.config_path:
+                return {"ok": False, "error": "supervisor is using a different configuration"}
             supervisor.cancel(str(request["run_id"]))
             return {"ok": True}
         if command == "status":
-            return {"ok": True, "scheduler": scheduler.status(), "workers": {key: worker.process.is_alive() for key, worker in supervisor.workers.items()}}
+            return {"ok": True, "config": str(config.config_path), "scheduler": scheduler.status(), "workers": {key: worker.process.is_alive() for key, worker in supervisor.workers.items()}}
         if command == "stop":
             return {"ok": True}
         return {"ok": False, "error": f"unknown command: {command}"}
@@ -496,6 +429,8 @@ def command_run_action(args: argparse.Namespace) -> int:
         if len(parts) != 2 or not all(part.isdigit() for part in parts):
             raise ConfigError("--reference-resolution 需要形如 1920x1080")
         resolution = (int(parts[0]), int(parts[1]))
+    from .actions import build_action_registry
+    from .runtime.one_shot import run_single_action
     result = run_single_action(
         config,
         instance_id=args.instance,
@@ -519,6 +454,7 @@ def build_parser() -> argparse.ArgumentParser:
     run = subparsers.add_parser("run")
     run.add_argument("job")
     run.set_defaults(function=command_run)
+    add_script_commands(subparsers)
     run_workflow = subparsers.add_parser(
         "run-workflow",
         help="直接运行 workflows/ 下的 JSON，不需要在 config.tasks 中注册",
@@ -548,7 +484,6 @@ def build_parser() -> argparse.ArgumentParser:
     show.add_argument("workflow")
     show.set_defaults(function=command_show_workflow)
     subparsers.add_parser("list-actions").set_defaults(function=command_list_actions)
-    subparsers.add_parser("list-instances").set_defaults(function=command_list_instances)
     return parser
 
 

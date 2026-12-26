@@ -180,14 +180,14 @@ export interface RuntimeStateEvent {
   sessionState?: RuntimeStateEvent['state'];
   state: 'idle' | 'running' | 'stopping' | 'succeeded' | 'failed';
   label: string;
-  workflow?: string;
+  script?: string;
   instance?: string;
   exitCode?: number | null;
   startedAt?: number;
   sources?: Array<{
     id: string;
     label: string;
-    workflow: string;
+    script: string;
     instance: string;
     startedAt: number;
     status: string;
@@ -268,12 +268,52 @@ export interface TemplateCheckResult extends RoiCaptureResult {
   }>;
 }
 
+export interface ScriptDocument { name: string; source: string; hash: string }
+export interface ScriptReplay {
+  error_location?: {file: string; line: number; function?: string};
+  logs?: Record<string, unknown>[];
+  traceback?: string;
+  status: 'succeeded' | 'failed';
+  steps: Record<string, unknown>[];
+  taps: number[][];
+  elapsed: number;
+  error?: string;
+  output?: unknown;
+}
+
+export interface ScriptWorkspace {
+  scripts: LocalScript[];
+  api: {
+    Game: Record<string, { signature: string; doc: string }>;
+    properties: Record<string, string>;
+  };
+}
+
+export interface LocalScript {
+  types?: Record<string, 'int' | 'float' | 'str' | 'bool'>;
+  hash?: string;
+  line?: number;
+  column?: number;
+  name: string;
+  description?: string;
+  defaults?: Record<string, string | number | boolean>;
+  error?: string;
+}
+
+export interface RunScriptRequest {
+  name: string;
+  hash: string;
+  instances: string[];
+  inputs: Record<string, unknown>;
+}
+
 export interface RunWorkflowRequest {
   uri: string;
   instanceId: string;
   text: string;
   inputs?: Record<string, unknown>;
   instanceRunIndex?: number;
+  detachedInstanceRunId?: string;
 }
 
 /** 模拟器画面测试工具：后端推流事件（JSON 行协议透传，附带 type 字段）。 */
@@ -348,6 +388,7 @@ export interface LiveViewPlannedStep {
 /** 运行时步骤事件里状态条需要的字段。 */
 export interface LiveViewStep {
   step_id?: string | null;
+  step_path?: string[] | null;
   name?: string | null;
   action?: string | null;
   node_kind?: string | null;
@@ -506,11 +547,8 @@ export interface RuntimeResourceProgress {
   message: string;
 }
 
-export interface OnmyojiDesktopApi {
-  getAiSettings(): Promise<import('./ai-assistant').AiSettings>;
-  saveAiSettings(value: import('./ai-assistant').AiSettingsUpdate): Promise<import('./ai-assistant').AiSettings>;
-  testAiConnection(): Promise<void>;
-  getAiSuggestions(value: import('./ai-assistant').AiSuggestionRequest): Promise<import('./ai-assistant').AiSuggestionResult>;
+export interface StudioApi {
+  bootstrap(): Promise<{projectRoot: string}>;
   minimizeWindow(): Promise<void>;
   toggleMaximizeWindow(): Promise<boolean>;
   closeWindow(): Promise<void>;
@@ -528,42 +566,16 @@ export interface OnmyojiDesktopApi {
   activateRuntimeResources(variant: RuntimeResourceVariantId): Promise<RuntimeResourceStatus>;
   removeRuntimeResources(variant: RuntimeResourceVariantId): Promise<RuntimeResourceStatus>;
   onRuntimeResourceProgress(listener: (event: RuntimeResourceProgress) => void): () => void;
-  bootstrap(): Promise<BootstrapData>;
-  getWorkflowInit(uri: string, selectedInstance: string, canGoBack: boolean): Promise<WorkflowEditorInit>;
-  getEditingLibrary(): Promise<import('./editing-library').EditingLibrary>;
-  updateEditingLibrary(change: import('./editing-library').EditingLibraryChange): Promise<import('./editing-library').EditingLibrary>;
-  saveWorkflow(uri: string, text: string): Promise<void>;
-  listWorkflowHistory(uri: string): Promise<WorkflowHistoryEntry[]>;
-  readWorkflowHistory(uri: string, id: string): Promise<string>;
-  createWorkflow(parentPath?: string): Promise<string>;
-  createReusableFunction(name: string, text: string): Promise<string>;
-  openWorkflowFile(uri: string): Promise<void>;
-  openContentItem(path: string): Promise<void>;
-  moveContent(request: MoveContentRequest): Promise<MoveContentResult>;
-  copyContent(request: MoveContentRequest): Promise<string>;
-  listContentFolders(): Promise<string[]>;
-  createContentFolder(request: CreateContentFolderRequest): Promise<string>;
-  renameContent(request: RenameContentRequest): Promise<MoveContentResult>;
-  deleteContent(path: string): Promise<void>;
-  getReferenceGraph(target: string): Promise<ReferenceGraph>;
-  /** 引用查看器悬停浮窗：按项目相对路径取一份可预览的内容。 */
-  readContentPreview(path: string): Promise<ContentPreview>;
-  runWorkflow(request: RunWorkflowRequest): Promise<void>;
-  openWorkflowTest(init: WorkflowTestInit): Promise<void>;
-  workflowTestInit(): Promise<WorkflowTestInit>;
-  workflowTestImages(): Promise<string[]>;
-  workflowTestStart(request: WorkflowTestRequest): Promise<void>;
-  workflowTestCommand(command: TestCommand): Promise<void>;
-  workflowTestReport(): Promise<void>;
-  workflowTestTemplate(): Promise<string | undefined>;
-  workflowTestAddNode(node: TestNodeDraft): Promise<string>;
-  onWorkflowTestAddNode(listener: (request: TestNodeTransfer) => void): () => void;
-  workflowTestNodeAdded(result: TestNodeAdded): Promise<void>;
-  onWorkflowTestEvent(listener: (event: WorkflowTestEvent) => void): () => void;
-  stopWorkflow(): Promise<void>;
-  stopWorkflowInstance(sourceId: string): Promise<void>;
+  runScript(request: RunScriptRequest): Promise<void>;
+  stopScripts(): Promise<void>;
+  stopScriptInstance(sourceId: string): Promise<void>;
   getDebugSettings(): Promise<RuntimeDebugSettings>;
   updateDebugSettings(settings: RuntimeDebugSettings): Promise<RuntimeDebugSettings>;
+  scriptWorkspace(): Promise<ScriptWorkspace>;
+  readScript(name: string): Promise<ScriptDocument>;
+  saveScript(name: string, source: string, hash: string | null): Promise<ScriptDocument>;
+  inspectScript(name: string, source: string): Promise<LocalScript>;
+  replayScript(name: string, hash: string, inputs: Record<string, unknown>): Promise<ScriptReplay | null>;
   listInstances(): Promise<RuntimeInstance[]>;
   captureDuelScreen(instanceId: string): Promise<DuelScreenCapture>;
   recognizeDuelScreen(dataUrl: string, roi: DuelScreenRoi): Promise<DuelScreenRecognition>;
@@ -592,7 +604,6 @@ export interface OnmyojiDesktopApi {
   listAssets(): Promise<AssetImage[]>;
   readAssetData(paths: string[]): Promise<Array<{ path: string; dataUrl: string }>>;
   saveTemplate(request: SaveTemplateRequest): Promise<string>;
-  saveCanvas(request: SaveCanvasRequest): Promise<string | undefined>;
   copyImageToClipboard(dataUrl: string): Promise<void>;
   captureRoi(request: RoiCaptureRequest): Promise<RoiCaptureResult>;
   checkTemplate(request: TemplateCheckRequest): Promise<TemplateCheckResult>;
@@ -626,4 +637,45 @@ export interface OnmyojiDesktopApi {
   onMcpApprovalRequest(listener: (request: McpApprovalRequest) => void): () => void;
   /** 把用户在弹窗里的选择写回审批通道；每个请求恰好回答一次。 */
   answerMcpApproval(id: string, decision: McpApprovalDecision): void;
+}
+
+/** Types only for standalone editor source outside the shipping renderer. */
+export interface OnmyojiDesktopApi extends StudioApi {
+  getAiSettings(): Promise<import('./ai-assistant').AiSettings>;
+  saveAiSettings(value: import('./ai-assistant').AiSettingsUpdate): Promise<import('./ai-assistant').AiSettings>;
+  testAiConnection(): Promise<void>;
+  getAiSuggestions(value: import('./ai-assistant').AiSuggestionRequest): Promise<import('./ai-assistant').AiSuggestionResult>;
+  bootstrap(): Promise<BootstrapData>;
+  getWorkflowInit(uri: string, selectedInstance: string, canGoBack: boolean): Promise<WorkflowEditorInit>;
+  getEditingLibrary(): Promise<import('./editing-library').EditingLibrary>;
+  updateEditingLibrary(change: import('./editing-library').EditingLibraryChange): Promise<import('./editing-library').EditingLibrary>;
+  saveWorkflow(uri: string, text: string): Promise<void>;
+  listWorkflowHistory(uri: string): Promise<WorkflowHistoryEntry[]>;
+  readWorkflowHistory(uri: string, id: string): Promise<string>;
+  createWorkflow(parentPath?: string): Promise<string>;
+  createReusableFunction(name: string, text: string): Promise<string>;
+  openWorkflowFile(uri: string): Promise<void>;
+  openContentItem(path: string): Promise<void>;
+  moveContent(request: MoveContentRequest): Promise<MoveContentResult>;
+  copyContent(request: MoveContentRequest): Promise<string>;
+  listContentFolders(): Promise<string[]>;
+  createContentFolder(request: CreateContentFolderRequest): Promise<string>;
+  renameContent(request: RenameContentRequest): Promise<MoveContentResult>;
+  deleteContent(path: string): Promise<void>;
+  getReferenceGraph(target: string): Promise<ReferenceGraph>;
+  /** 引用查看器悬停浮窗：按项目相对路径取一份可预览的内容。 */
+  readContentPreview(path: string): Promise<ContentPreview>;
+  runWorkflow(request: RunWorkflowRequest): Promise<void>;
+  openWorkflowTest(init: WorkflowTestInit): Promise<void>;
+  workflowTestInit(): Promise<WorkflowTestInit>;
+  workflowTestImages(): Promise<string[]>;
+  workflowTestStart(request: WorkflowTestRequest): Promise<void>;
+  workflowTestCommand(command: TestCommand): Promise<void>;
+  workflowTestReport(): Promise<void>;
+  workflowTestTemplate(): Promise<string | undefined>;
+  workflowTestAddNode(node: TestNodeDraft): Promise<string>;
+  onWorkflowTestAddNode(listener: (request: TestNodeTransfer) => void): () => void;
+  workflowTestNodeAdded(result: TestNodeAdded): Promise<void>;
+  onWorkflowTestEvent(listener: (event: WorkflowTestEvent) => void): () => void;
+  saveCanvas(request: SaveCanvasRequest): Promise<string | undefined>;
 }

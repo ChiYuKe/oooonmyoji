@@ -93,14 +93,12 @@ test('默认脚手架只出现在首次运行与恢复默认布局', () => {
 
 test('兜底根模块保留，其余面板关掉就是关掉', () => {
   const docking = read('src/renderer/shell/docking/index.ts');
-  assert.match(docking, /else if \(!api\.getPanel\('workflow'\)\) addPanel\('workflow'\)/, '「工作流编辑器」必须始终存在');
-  assert.equal(
-    /addPanel\('overview'\)/.test(docking), false,
-    '概览不再被恢复流程无条件补回（要开走顶部「窗口」菜单）',
-  );
+  assert.match(docking, /else if \(!api\.getPanel\('overview'\)\) addPanel\('overview'\)/, 'Python 工作台必须始终存在');
+  assert.match(docking, /DEFAULT_WORKBENCH_PANEL_ORDER: WorkbenchPanelId\[\] = \['overview'\]/);
+  assert.doesNotMatch(docking, /addPanel\('workflow'\)/);
   // 内容依赖本次会话的面板仍旧不恢复成空白面板。
   assert.match(docking, /const restoredReferenceViewer = api\.getPanel\('referenceViewer'\);\s*\n\s*if \(restoredReferenceViewer\) restoredReferenceViewer\.api\.close\(\);/);
   // 设置面板恢复用户自己停靠的位置：恢复流程不再把它挪回标签。
   assert.equal(/restoredSettings/.test(docking), false);
-  assert.match(docking, /if \(panelId === 'settings' && !settingsTabbedWithWorkflow\(\)\) \{/, '从菜单打开时仍归位到工作流编辑器那一行');
+  assert.match(docking, /if \(panelId === 'settings' && !settingsTabbedWithWorkflow\(\)\) \{/, '从菜单打开时仍归位到 Python 工作台那一行');
 });

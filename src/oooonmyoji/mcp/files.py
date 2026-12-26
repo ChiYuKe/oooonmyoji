@@ -72,7 +72,7 @@ class ProjectFiles:
         if not writing:
             return
         relative = resolved.relative_to(self.project_root)
-        parts = relative.parts
+        parts = tuple(os.path.normcase(part) for part in relative.parts)
         for protected in PROTECTED_DIRS:
             protected_parts = Path(protected).parts
             if parts[: len(protected_parts)] == protected_parts:
@@ -94,7 +94,8 @@ class ProjectFiles:
             raise FileError("symlink_refused", f"refusing to follow a symlink: {path}")
         size = resolved.stat().st_size
         limit = max(1, min(int(max_bytes), MAX_READ_BYTES))
-        payload = resolved.read_bytes()[:limit]
+        with resolved.open("rb") as stream:
+            payload = stream.read(limit)
         truncated = size > len(payload)
         # 截断会把最后一个多字节字符切开，而那不是"二进制文件"：用增量解码器
         # 把不完整的尾巴丢掉；只有正文里真的出现非法字节才判为二进制。
@@ -114,7 +115,7 @@ class ProjectFiles:
 
     # ---- write ---------------------------------------------------------
 
-    def write_text(self, path: str, content: str, *, overwrite: bool = False) -> dict[str, Any]:
+    def write_text(self, path: str, content: str, *, overwrite: bool = False, expected: bytes | None = None) -> dict[str, Any]:
         if not isinstance(path, str) or not path.strip():
             raise FileError("invalid_path", "path must be a non-empty string")
         if not isinstance(content, str):
@@ -134,6 +135,8 @@ class ProjectFiles:
                 "path": self.relative(resolved),
                 "message": "file already exists; pass overwrite=true to replace it",
             }
+        if expected is not None and (not resolved.is_file() or resolved.read_bytes() != expected):
+            raise FileError("file_changed", f"file changed since preview: {path}")
         backup = self._backup(resolved)
         resolved.parent.mkdir(parents=True, exist_ok=True)
         payload = encoded
@@ -150,7 +153,18 @@ class ProjectFiles:
                 handle.flush()
                 os.fsync(handle.fileno())
                 temporary_path = Path(handle.name)
-            os.replace(temporary_path, resolved)
+            if expected is not None and (not resolved.is_file() or resolved.read_bytes() != expected):
+                raise FileError("file_changed", f"file changed since preview: {path}")
+            if overwrite:
+                os.replace(temporary_path, resolved)
+            else:
+                # Publish new files without replacing a concurrent creator.
+                os.link(temporary_path, resolved)
+                temporary_path.unlink()
+        except FileError:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
+            raise
         except OSError as exc:
             if temporary_path is not None:
                 try:

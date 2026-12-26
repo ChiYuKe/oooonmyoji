@@ -1,5 +1,17 @@
 import type { SkillDefinition } from '../core/definitions';
+import type { ActionIntent, BattleContext, UnitState } from '../core/types';
+import type { ContentRegistry } from './registry';
 import { effectiveDefenseIgnore } from '../mechanics/stats';
+
+/** A reaction uses the registered basic attack so it retains its real ratios and on-hit effects. */
+export function reactionBasicIntent(registry: ContentRegistry, context: BattleContext,
+  attacker: UnitState, target: UnitState): ActionIntent | undefined {
+  const basic = registry.getHero(attacker.heroId)?.skills.find(skill => skill.actionKind === 'basic');
+  if (!basic) return undefined;
+  const targetIds = basic.target === 'all-enemies' ? context.getLivingUnits(target.side).map(unit => unit.unitId) : [target.unitId];
+  return { actorId: attacker.unitId, skillId: basic.id, targetIds, shape: basic.target,
+    targetRelation: basic.targetRelation ?? 'enemy' };
+}
 
 export function createBasicAttackSkill(id: string, ratios: readonly number[]): SkillDefinition {
   return {

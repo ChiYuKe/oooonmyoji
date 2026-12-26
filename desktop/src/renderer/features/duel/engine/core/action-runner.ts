@@ -30,6 +30,8 @@ export interface ActionRuntime {
   modifyCriticalDamage?: CriticalDamageModifier;
   /** Scheduled content actions can explicitly waive resource payment while keeping normal validation and triggers. */
   ignoreResourceCost?: boolean;
+  /** Damage bonus for this scheduled action only. */
+  damageMultiplier?: number;
   /** Preserves whether this action was scheduled outside a normal turn. */
   scheduling?: ActionScheduling;
   /** Narrow override used by forced basic attacks that must hit an ally. */
@@ -144,7 +146,8 @@ export function executeAction(
       const parentAttackShape = state.activeAttackShape;
       const reaction = executeAction(state, event.intent, registry, random, { ...runtime, triggerBudget: budget,
         reaction: true, reactionDepth: (runtime.reactionDepth ?? 0) + 1,
-        ignoreResourceCost: event.freeCast === true, scheduling: event.scheduling, parentEventId: event.eventId });
+        ignoreResourceCost: event.freeCast === true, damageMultiplier: event.damageMultiplier,
+        scheduling: event.scheduling, parentEventId: event.eventId });
       state = { ...reaction.state, activeAttackId: parentAttackId,
         activeAttackTargetIds: parentAttackTargetIds, activeAttackShape: parentAttackShape,
         counters: { ...reaction.state.counters, hit: parentHitIndex } };
@@ -234,14 +237,15 @@ export function executeAction(
     ...(skillNumber(row, 'dmgFluctuation') === undefined ? {} : { dmgFluctuation: skillNumber(row, 'dmgFluctuation')! }) };
   const returned = skill.execute(context, resolvedIntent, parameters) ?? [];
   const actionKind = resolvedIntent.kind ?? skill.actionKind ?? 'skill';
+  const damageMultiplier = (actionAdjustment?.damageMultiplier ?? 1) * (runtime.damageMultiplier ?? 1);
   const commands: readonly EffectCommand[] = [...context.drainCommands(), ...returned].map(command => ({
     ...command,
     parentEventId: command.parentEventId ?? actionEvent.eventId,
     source: command.source ?? source,
   })).map(command => command.type === 'deal-damage'
-    ? { ...command, actionKind,
-      ...(actionAdjustment?.damageMultiplier === undefined ? {} : { amount: command.amount * actionAdjustment.damageMultiplier,
-        ...(command.criticalBaseAmount === undefined ? {} : { criticalBaseAmount: command.criticalBaseAmount * actionAdjustment.damageMultiplier }) }) }
+    ? { ...command, actionKind, ...(skill.suppressSoulTriggers ? { suppressSoulTriggers: true } : {}),
+      ...(damageMultiplier === 1 ? {} : { amount: command.amount * damageMultiplier,
+        ...(command.criticalBaseAmount === undefined ? {} : { criticalBaseAmount: command.criticalBaseAmount * damageMultiplier }) }) }
     : command);
   const attackCommands = commands.filter((command): command is Extract<EffectCommand, { type: 'deal-damage' }> => command.type === 'deal-damage');
   let attackStart: Extract<BattleEvent, { type: 'attack-start' }> | undefined;
@@ -395,10 +399,17 @@ function resolveActionAdjustment(state: BattleState, actor: NonNullable<BattleSt
   registry: ContentRegistry, scheduling?: ActionScheduling): ActionAdjustment | undefined {
   const carriers = [actor, ...state.sides[actor.side].map(unitId => state.units[unitId])
     .filter((unit): unit is NonNullable<typeof unit> => Boolean(unit && unit.unitId !== actor.unitId && unit.hp > 0 && !isUnitBanished(unit)))];
-  const adjustments = carriers.flatMap(carrier => [
-    ...(carrier.soulId ? [registry.getSoul(carrier.soulId)?.resolveActionAdjustment?.(state, actor, skill)] : []),
-    registry.getHero(carrier.heroId)?.resolveActionAdjustment?.(state, actor, skill, scheduling),
-  ].filter((value): value is ActionAdjustment => Boolean(value)));
+  const handledSouls = new Set<string>();
+  const adjustments: ActionAdjustment[] = [];
+  for (const carrier of carriers) {
+    if (carrier.soulId && !handledSouls.has(carrier.soulId)) {
+      handledSouls.add(carrier.soulId);
+      const soul = registry.getSoul(carrier.soulId)?.resolveActionAdjustment?.(state, actor, skill);
+      if (soul) adjustments.push(soul);
+    }
+    const hero = registry.getHero(carrier.heroId)?.resolveActionAdjustment?.(state, actor, skill, scheduling);
+    if (hero) adjustments.push(hero);
+  }
   if (!adjustments.length) return undefined;
   const additionalCosts = adjustments.flatMap(adjustment => adjustment.additionalResourceCost ? [adjustment.additionalResourceCost] : []);
   const additionalResourceCost = additionalCosts.length && additionalCosts.every(cost => cost.resourceId === additionalCosts[0]!.resourceId)

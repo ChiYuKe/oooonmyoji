@@ -7,7 +7,7 @@
 import type { RuntimeOutputEvent, RuntimeStateEvent } from '../../shared/contracts';
 
 export interface RuntimeLogDescriptor {
-  workflow: string;
+  script: string;
   instance: string;
   startedAt: number;
   status: string;

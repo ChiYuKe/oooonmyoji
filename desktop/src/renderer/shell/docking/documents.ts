@@ -124,5 +124,5 @@ export class WorkflowDocumentTab implements ITabRenderer {
 
 /** 分组里是否含有工作流编辑器（固定根模块）：有则不允许把整个分组弹成独立窗口。 */
 export function groupContainsWorkflow(group: IDockviewGroupPanel): boolean {
-  return group.panels.some((panel) => panel.api.id === 'workflow');
+  return group.panels.some((panel) => panel.api.id === 'overview');
 }

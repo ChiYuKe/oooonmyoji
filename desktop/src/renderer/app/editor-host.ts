@@ -406,6 +406,7 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
             instanceId: String(message.instanceId ?? getSelectedInstance()),
             text,
             ...(Number.isInteger(message.instanceRunIndex) ? { instanceRunIndex: Number(message.instanceRunIndex) } : {}),
+            ...(typeof message.detachedInstanceRunId === 'string' ? { detachedInstanceRunId: message.detachedInstanceRunId } : {}),
           });
           showRuntimePanel();
           return;
@@ -425,7 +426,7 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
           return;
         }
         case 'stopWorkflow': {
-          await api.stopWorkflow();
+          await api.stopScripts();
           return;
         }
         case 'selectInstance': {

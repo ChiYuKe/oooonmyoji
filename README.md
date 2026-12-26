@@ -1,8 +1,20 @@
 # AutoFlow Studio（通用自动化底座）
 
 本工作区使用 MuMu 的 `external_renderer_ipc.dll` 作为低延迟截图和触控
-后端，提供视觉识别、PaddleOCR、可信本地 Action、`.owf` 文本工作流、多实例调度和
+后端，提供视觉识别、PaddleOCR、原生 Python 脚本、多实例调度和
 本机 CLI。ADB 是显式配置的兼容后端，并只在任务边界作为原生后端的降级选项。
+
+## 新建脚本
+
+[Python SDK 调试与离线回放](docs/python-sdk.md) 介绍弹窗处理、模拟设备、截图回放和错误定位。
+
+推荐直接编写 [Python 脚本](scripts/README.md)。在 `scripts/` 新建文件并定义 `run(game, ...)`，参数默认值会生成桌面表单。桌面端启动即打开「Python 脚本」，可以直接新建、编辑和调试。Ctrl+Enter 检查当前草稿，Ctrl+S 保存。选择「截图回放」可以用本地截图离线验证，勾选实例后点「运行」会控制真实设备。Python 入口直接使用设备、识别和进程调度，不经过 OWF 编译或行为树。
+
+- [活动循环](scripts/活动循环.py) 展示单实例脚本。
+- [御魂](scripts/御魂.py) 和 [觉醒](scripts/觉醒.py) 共用 [组队操作](scripts/_party.py)。
+- 运行 `.venv/Scripts/python.exe -m src.oooonmyoji run-script 御魂.py --check --set 轮数=1` 可以离线检查入口和参数。正式运行会执行本机 Python 代码，请只选择可信脚本。
+
+[框架重构交接](docs/python-refactor-plan.md) 记录当前的测试范围和待清理模块。下文包含旧图编辑器的开发资料，新脚本请按上方 Python 入口编写。
 
 ## 目录结构
 
@@ -15,7 +27,7 @@
   图语义见 [节点图文档 v5](docs/graph-document-v5.md)。
   桌面端读写 `.owf` 已接线完成：编辑器直接打开、编辑、保存 `.owf`（落盘唯一出口是
   `emitRuntimeDocument`，语法错误会带行号列号标出来）。
-  - `entrypoints/`：可直接运行的入口工作流（活动循环、多开、御魂双开、觉醒三开、个人 / 寮结界突破）。
+  - `entrypoints/`：可直接运行的入口工作流（活动循环、多开、御魂双开、觉醒三开、鬼兵演武、个人 / 寮结界突破）。
   - `subflows/`：只被入口引用的子流程（御魂与觉醒的队长 / 队员、结界突破单场）。
   - `samples/`：示例与起步模板（百鬼夜行采集 / 观察、`new_workflow`）。
   - `functions/`：桌面端「封装为功能」写出的可复用功能，按需创建。
@@ -26,7 +38,7 @@
 - `config/`：示例配置和本机运行配置。
 - `plugins/actions/`：可选的可信本地 Action。
 - `tests/`：单元测试、集成测试和设备测试工具。
-- `scripts/`：本地维护脚本，默认先预览再执行。
+- `scripts/` 存放可直接运行的 Python 任务和共享函数。
 - `extensions/vscode-owf/`：`.owf` 的 VS Code 语言支持扩展（着色 / 诊断 / 大纲 / 跳转 / 补全），
   解析器复用桌面端实现，详见 [它的 README](extensions/vscode-owf/README.md)。
 - `docs/`：工作流规范、设计研究和实现记录。
@@ -293,10 +305,10 @@ python -m venv .venv
 画面来自运行时自己的截图（`TaskContext.capture`），因此不需要为观看再开一路采集
 连接，也不会和运行中的工作流抢模拟器；实现见
 `src/oooonmyoji/runtime/live_view.py`。为了不给运行中的工作流增加无谓开销，预览通道
-默认关闭：桌面端在打开这个窗口并真正有运行在跑时才写下观看请求
-（`artifacts/live/request.json`，含刷新率），运行时只在请求新鲜时写
-`artifacts/live/live-<实例>.json` + `.jpg`；窗口关闭或运行结束后请求过期，写盘自动
-停止。没有人在看的时候，这个工具不产生任何额外成本。
+默认关闭。桌面端打开窗口并且有运行时会写入观看请求
+（`artifacts/live/request.json`，含刷新率）。MCP 的 `get_live_workflow_frame`
+使用独立的 `artifacts/live/mcp-request.json`。运行时只在请求新鲜时写入
+`artifacts/live/live-<实例>.json` 和 `.jpg`，请求过期后停止保存预览。
 
 ## Python 调用
 
@@ -467,81 +479,40 @@ Action 代码属于可信本地扩展；更新代码后需要重启监督器，�
 路径必须留在项目资源目录或当前运行的产物目录内；失败和中断会保存最后一帧、
 步骤历史及元数据。
 
-## MCP 模板工厂
+## AutoFlow Studio MCP
 
-项目提供一个可选的 MCP 服务，让 AI 查询 Action、工作流和图片资源，读取设备截图，
-按 ROI 生成图片模板，生成并校验工作流，再将有效模板保存到受控目录。
-
-MCP 依赖独立于运行时依赖：
+MCP 通过 stdio 接入 AI 客户端。它可以制作图片模板、编写和调试工作流，
+读取运行现场，以及管理 CLI 监督器使用的任务配置。
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-mcp.txt
+
+$projectPath = (Get-Location).Path
+codex mcp add autoflow --env "PYTHONPATH=$projectPath" -- "$projectPath\.venv\Scripts\python.exe" -m src.oooonmyoji.mcp.server --project-root "$projectPath" --config "$projectPath\config\config.json"
+codex mcp get autoflow
 ```
 
-MCP 使用 stdio 启动。将 [docs/mcp-client-config.example.json](docs/mcp-client-config.example.json)
-复制到所使用的 AI 客户端配置中，并把其中的 Python、项目根目录和配置文件路径替换为本机实际路径。
-服务入口为：
+在仓库根目录运行上述命令。其他使用 stdio 的客户端可以参考
+[配置示例](docs/mcp-client-config.example.json)。以当前客户端实际加载的工具为准，
+修改服务器代码、依赖或接入配置后，需让客户端重新启动该进程。
 
-```powershell
-.\.venv\Scripts\python.exe -m src.oooonmyoji.mcp.server `
-  --config .\config\config.json
-```
+| 用途 | 工具和用法 |
+| --- | --- |
+| 查询和诊断 | `list_actions`、`list_workflows`、`list_assets`、`list_instances` 与 `doctor`。枚举到实例不代表已经连上设备。 |
+| 截图和模板 | `capture_screen` 返回图片和 `capture_id`，`select_roi` 打开本地窗口，`create_template_asset` 保存到 `assets/templates/generated/`。 |
+| 编写和修改 | `validate_owf` 校验 v6 源文件，`save_owf_template` 保存到 `workflows/generated/`。旧版 v4 JSON 继续使用 `validate_workflow` 和 `save_workflow_template`。用 `edit_workflow_node` 预览现有节点的名称或参数改动，传预览的 `revision` 后保存。用 `get_workflow_history` 查历史。 |
+| 节点试验台 | `start_workflow_test` 支持磁盘截图离线复测视觉节点，或在指定实例上运行选中的节点。用 `get_workflow_test_status` 查看结果，`control_workflow_test` 支持暂停、单步、继续和停止。并行测试仅支持停止。 |
+| 运行和查看现场 | `run_workflow(wait=false)` 返回 `mcp_run_id`，交给 `get_run_status` 或 `cancel_run`。持久运行编号用于 `get_run_details`，可按节点查识别结果和截图。也可用 `list_run_history` 查历史、用 `read_project_image` 读取指定截图，用 `get_live_workflow_frame` 请求运行时预览。首次请求可能尚无画面。 |
+| 调度和监督器 | `get_supervisor_status` 与 `cancel_supervised_run` 面向同一配置的常驻 CLI 监督器。用 `list_schedules` 查配置及已保存的调度状态，用 `edit_schedule` 预览并保存任务。监督器需重启才采用新配置。传 `task=null` 预览删除，带上返回的 `revision` 才保存删除。 |
 
-修改 MCP 服务代码或依赖后，请重启 Codex，让客户端重新加载 STDIO 服务和新增工具。
+`run_action` 是旧有的单动作快捷入口，依赖 OCR 的 Action 应通过节点试验台或完整工作流验证。
+完整运行会写入运行记录及事件文件。MCP 会话管理编号和节点测试编号仅对当前服务有效。
 
-可用工具与生成流程见 [docs/README.md](docs/README.md)，工具定义在
-`src/oooonmyoji/mcp/server.py`，实现位于 `src/oooonmyoji/mcp/service.py`。
-
-设备与诊断工具：`list_instances()` 列出配置和自动发现的可用实例（配置项本身不保证设备在线）；
-`doctor()` 检查配置、工作流、Action、OCR 依赖和设备程序路径，不运行工作流或发送输入。
-`server_info()` 返回服务、Python 和 MCP SDK 版本，以及当前审批策略。
-
-长任务可调用 `run_workflow(workflow, instance_id, wait=false)`，立即取得 `mcp_run_id`。
-将该编号作为 `run_id` 传给 `get_run_status` 查看状态、最近事件和最终结果，或传给
-`cancel_run` 停止该任务及子进程。省略查询编号会列出本会话任务；查询需要读取审批，取消需要执行审批。
-默认 `wait=true` 仍等待最终结果。管理编号不同于运行记录里的运行编号，只在当前 MCP 服务会话有效，
-最多同时运行 8 个任务，保留最近约 100 个任务的状态；不能取消其他客户端启动的任务。
-服务正常退出时会停止其管理的活动任务；强制结束服务进程不保证子进程清理完成。
-
-截图模板生成流程为：先调用 `capture_screen(instance_id)` 获取当前画面和临时
-`capture_id`，再调用 `select_roi(capture_id)` 打开项目自带的 ROI 框选窗口；用户确认
-后，调用 `create_template_asset(capture_id, roi, name)` 保存到
-`assets/templates/generated/`。这些工具只做设备读取、打开本地框选窗口和图片文件写入，
-不发送任何设备输入事件。
-
-### 受审批门控的工具
-
-超出「只读 + 写 generated/」范围的操作需要**用户在本机弹窗中当场批准**：
-执行设备操作及停止任务（`run_action`、`tap`、`swipe`、`press_key`、`type_text`、`run_workflow`、`cancel_run`）、
-读取项目文件与运行状态（`read_project_file`、`list_artifacts`、`tail_log`、`get_run_status`）、
-写入（`write_project_file`）与删除（`delete_project_file`）。
-
-- 弹窗优先复用**桌面端自己的确认弹窗**（`impact-confirm`），不再另画一套界面：正在运行的
-  AutoFlow Studio 每 2 秒写一次心跳 `artifacts/mcp-approvals/desktop.json`，MCP 服务把请求写进
-  `artifacts/mcp-approvals/pending/<请求号>.request.json`，应用弹出确认框后把
-  `<请求号>.result.json` 写回。约定见 [approval.py](src/oooonmyoji/mcp/approval.py) 与
-  [desktop/src/main/mcpApproval.ts](desktop/src/main/mcpApproval.ts)。
-- 应用没在运行时（心跳过期）自动退回 MCP 自带的独立窗口
-  （[approval_dialog.py](src/oooonmyoji/mcp/approval_dialog.py)，颜色取自
-  [ui/theme.py](src/oooonmyoji/ui/theme.py)），因此不开编辑器也能审批。用
-  `--approval-channel auto|desktop|window` 可以固定通道（默认 `auto`）。
-- 两条通道都只有人能回答：MCP 工具面里没有任何「批准」接口，而存放答复的
-  `artifacts/mcp-approvals/` 在 `files.PROTECTED_DIRS` 里——**模型无法写它**，所以答复只可能
-  来自弹窗或你本人。
-- 未获批准（含超时、关闭窗口、无桌面环境）一律按拒绝处理，工具返回
-  `{"ok": false, "code": "approval_required"}`，此时不会连接设备、不会读写任何文件。
-- 弹窗里可以选「本会话都允许此类」：同一工具 + 同一风险等级在本会话内不再询问。
-- 启动参数：`--approval ask|deny|allow`（默认 `ask`；`deny` 适合无人值守，`allow` 仅限本机可信
-  场景）、`--approval-timeout` 等待秒数（默认 120）。
-- 写入与删除前会把原文件复制到 `artifacts/mcp-backups/<时间戳>/`；`.git/`、`.venv/`
-  与 `artifacts/mcp-approvals/` 一律拒绝写入，因此在受控范围内出错都能回退。
-- 每次批准与拒绝都记入 `artifacts/mcp-approvals/audit.jsonl`（含载荷指纹与决定），
-  可用 `server_info` 查看当前模式、会话授权与审计路径。
-
-`run_action` 只能执行单个 Action，且不支持依赖 OCR 的 Action（`vision.ocr`、
-`vision.wait_text`、`vision.wait_any_text`）与 `workflow.run`。要验证整条工作流能否跑通
-请用 `run_workflow`：它走项目自己的 CLI（监督器 + 工作进程 + OCR 池），会写运行记录与
-事件文件，并返回失败节点、失败路径与最后几步事件。
+默认使用 `--approval ask`。设备执行、任务取消、调试控制、读取运行数据及通用项目文件、
+保存编辑和删除等操作需本机审批。桌面端在线时使用 AutoFlow Studio 的确认窗口，
+否则打开独立窗口。拒绝、关闭窗口或超时返回 `approval_required`。
+`server_info` 显示当前策略、会话授权和审计日志路径。通用文件覆盖及删除前会备份到
+`artifacts/mcp-backups/`，受保护目录的写入和删除会被拒绝。
 
 ## 调度和故障产物
 

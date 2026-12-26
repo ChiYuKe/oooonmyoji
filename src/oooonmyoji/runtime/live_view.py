@@ -42,6 +42,7 @@ MAX_INTERVAL_MS = 5000
 REQUEST_STALE_SECONDS = 6.0
 
 REQUEST_FILENAME = "request.json"
+MCP_REQUEST_FILENAME = "mcp-request.json"
 #: 观看端据此找到每个实例的快照文件名，避免两端各自实现一遍文件名清洗。
 INDEX_FILENAME = "index.json"
 
@@ -215,29 +216,30 @@ def build_overlay(event: dict[str, Any]) -> dict[str, Any]:
 def step_summary(event: dict[str, Any]) -> dict[str, Any]:
     """步骤事件里状态条需要显示的字段。"""
 
-    workflow_path = event.get("workflow_path")
-    node_path = event.get("node_path")
-    node_path_names = event.get("node_path_names")
-    return {
+    step_path = event.get("step_path", event.get("node_path"))
+    summary = {
         "step_id": event.get("step_id"),
-        "name": event.get("name"),
+        "step_path": list(step_path) if isinstance(step_path, (list, tuple)) else None,
+        "name": event.get("name") or event.get("node_name"),
         "action": event.get("action"),
-        "node_kind": event.get("node_kind") or event.get("node_type"),
         "status": event.get("status"),
-        "workflow_id": event.get("workflow_id"),
-        "workflow_path": list(workflow_path) if isinstance(workflow_path, (list, tuple)) else None,
-        "workflow_depth": event.get("workflow_depth"),
         "duration_ms": event.get("duration_ms"),
         "error": event.get("error"),
         "error_category": event.get("error_category"),
-        "node_path": list(node_path) if isinstance(node_path, (list, tuple)) else None,
-        "node_path_names": list(node_path_names) if isinstance(node_path_names, (list, tuple)) else None,
-        "workflow_steps": [dict(item) for item in event.get("workflow_steps", []) if isinstance(item, dict)]
-        if isinstance(event.get("workflow_steps"), list) else [],
         "breadcrumb": event.get("breadcrumb"),
         "error_path": list(event["error_path"]) if isinstance(event.get("error_path"), (list, tuple)) else None,
         "error_breadcrumb": event.get("error_breadcrumb"),
     }
+    if "step_path" not in event and (event.get("node_kind") or event.get("node_type") or event.get("workflow_id")):
+        summary["node_kind"] = event.get("node_kind") or event.get("node_type")
+        for key in ("workflow_id", "workflow_depth"):
+            summary[key] = event.get(key)
+        for key in ("workflow_path", "node_path", "node_path_names"):
+            value = event.get(key)
+            summary[key] = list(value) if isinstance(value, (list, tuple)) else None
+        steps = event.get("workflow_steps")
+        summary["workflow_steps"] = [dict(item) for item in steps if isinstance(item, dict)] if isinstance(steps, list) else []
+    return summary
 
 
 def _atomic_write_bytes(path: Path, payload: bytes) -> None:
@@ -259,19 +261,16 @@ def request_is_fresh(directory: Path, *, now: float | None = None, max_age: floa
 def _read_request(directory: Path, *, now: float | None = None, max_age: float = REQUEST_STALE_SECONDS) -> dict[str, Any] | None:
     """读取新鲜的观看请求；不存在、损坏或过期都返回 ``None``。"""
 
-    try:
-        payload = json.loads((directory / REQUEST_FILENAME).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(payload, dict):
-        return None
-    stamp = payload.get("ts")
-    if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):
-        return None
     current = time.time() if now is None else now
-    if abs(current - float(stamp)) > max_age:
-        return None
-    return payload
+    for name in (REQUEST_FILENAME, MCP_REQUEST_FILENAME):
+        try:
+            payload = json.loads((directory / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        stamp = payload.get("ts") if isinstance(payload, dict) else None
+        if isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and abs(current - stamp) <= max_age:
+            return payload
+    return None
 
 
 def requested_interval_ms(directory: Path) -> float | None:
@@ -451,11 +450,12 @@ def sink_from_environment(
     reference_width: int,
     reference_height: int,
     environ: Mapping[str, str] | None = None,
+    default_directory: Path | None = None,
 ) -> LiveViewSink | None:
     """按桌面端下发的环境变量决定是否开启预览通道。"""
 
     source = os.environ if environ is None else environ
-    directory = source.get("OOONMYOJI_LIVE_VIEW_DIR")
+    directory = source.get("OOONMYOJI_LIVE_VIEW_DIR") or default_directory
     if not directory:
         return None
     target = Path(directory)

@@ -98,16 +98,14 @@ test('分类页切到前台时才读对应的配置', async () => {
 
   h.nav.dispatch('click', { target: selectPage(h.byPage, 'ai'), type: 'click' });
   await flush();
-  assert.equal(h.loads.ai, 1);
-  assert.equal(h.node('settings-ai-url').value, 'https://example.com/v1');
-  assert.match(h.node('settings-ai-status').textContent, /已自动保存/);
+  assert.equal(h.loads.ai, 0);
   assert.deepEqual({ debug: h.loads.debug, resources: h.loads.resources }, { debug: 0, resources: 0 });
 
   // 没有数据的分类页不该顺带发请求；点栏目里的空白处也一样。
   h.nav.dispatch('click', { target: selectPage(h.byPage, 'appearance'), type: 'click' });
   h.nav.dispatch('click', { target: element('div'), type: 'click' });
   await flush();
-  assert.deepEqual(h.loads, { ai: 1, debug: 0, resources: 0 });
+  assert.deepEqual(h.loads, { ai: 0, debug: 0, resources: 0 });
 
   h.nav.dispatch('click', { target: selectPage(h.byPage, 'runtime'), type: 'click' });
   await flush();
@@ -117,10 +115,10 @@ test('分类页切到前台时才读对应的配置', async () => {
   // 方向键换页也算切到前台；其他按键不该触发读配置。
   h.nav.dispatch('keydown', { target: selectPage(h.byPage, 'ai'), type: 'keydown', key: 'ArrowDown' });
   await flush();
-  assert.equal(h.loads.ai, 2);
+  assert.equal(h.loads.ai, 0);
   h.nav.dispatch('keydown', { target: h.byPage.get('ai'), type: 'keydown', key: 'a' });
   await flush();
-  assert.equal(h.loads.ai, 2);
+  assert.equal(h.loads.ai, 0);
 });
 
 test('重启后由布局还原的面板补一次同步：启动行为勾选与 Debug 开关都取真实配置', async () => {
@@ -131,24 +129,16 @@ test('重启后由布局还原的面板补一次同步：启动行为勾选与 D
   await flush();
 
   assert.equal(h.node('settings-auto-refresh').checked, false);
-  assert.equal(h.node('settings-default-workflow').checked, true);
-  assert.equal(h.node('settings-restore-session').checked, true);
-  assert.equal(h.node('settings-content-view').value, 'list');
   assert.equal(h.node('settings-debug-enabled').checked, true);
   assert.equal(h.node('settings-debug-annotate').checked, false);
   assert.match(h.node('settings-debug-status').textContent, /调试截图 开/);
-  assert.equal(h.node('settings-ai-enabled').checked, true);
-  assert.equal(h.node('settings-ai-url').value, 'https://example.com/v1');
-  assert.equal(h.node('settings-ai-model').value, 'demo');
-  assert.equal(h.node('settings-ai-key').value, '');
-  assert.equal(h.node('settings-ai-key').placeholder, '已保存密钥；留空保持不变');
-  assert.deepEqual(h.loads, { ai: 1, debug: 1, resources: 1 });
+  assert.deepEqual(h.loads, { ai: 0, debug: 1, resources: 1 });
   // 同步不改变面板显隐：showPanel 由 openSettingsPanel 负责。
   assert.equal(h.shown(), 0);
   // 打开面板走的仍是同一套同步。
   h.panel.openSettingsPanel();
   await flush();
-  assert.deepEqual(h.loads, { ai: 2, debug: 2, resources: 2 });
+  assert.deepEqual(h.loads, { ai: 0, debug: 2, resources: 2 });
   assert.equal(h.shown(), 1);
 });
 
@@ -161,7 +151,7 @@ test('读配置失败时把原因写在页面上，而不是假装是空配置',
 test('启动时对布局还原出的设置面板补一次同步', () => {
   const source = fs.readFileSync(path.join(base, 'src/renderer/app/bootstrap.ts'), 'utf8');
   const readAt = source.indexOf('settings.readSettings();');
-  const syncAt = source.indexOf("if (workbenchFrame?.isOpen('settings')) settings.refreshPanelData();");
+  const syncAt = source.indexOf("if (workbenchFrame.isOpen('settings')) settings.refreshPanelData();");
   assert.ok(readAt >= 0, 'main.ts 应当仍然读回启动行为');
   assert.ok(syncAt > readAt, '补同步必须发生在读回启动行为之后，否则勾选框会写回默认值');
 });

@@ -5,7 +5,7 @@
               <button id="settings-tab-appearance" class="settings-nav-item active" role="tab" aria-selected="true" aria-controls="settings-page-appearance" data-settings-page="appearance">外观</button>
               <button id="settings-tab-interface" class="settings-nav-item" role="tab" aria-selected="false" aria-controls="settings-page-interface" data-settings-page="interface" tabindex="-1">界面</button>
               <button id="settings-tab-runtime" class="settings-nav-item" role="tab" aria-selected="false" aria-controls="settings-page-runtime" data-settings-page="runtime" tabindex="-1">运行</button>
-              <button id="settings-tab-ai" class="settings-nav-item" role="tab" aria-selected="false" aria-controls="settings-page-ai" data-settings-page="ai" tabindex="-1">AI 助手</button>
+              <button id="settings-tab-ai" class="settings-nav-item" role="tab" aria-selected="false" aria-controls="settings-page-ai" data-settings-page="ai" tabindex="-1">AI 编写脚本</button>
               <button id="settings-tab-shortcuts" class="settings-nav-item" role="tab" aria-selected="false" aria-controls="settings-page-shortcuts" data-settings-page="shortcuts" tabindex="-1">快捷键</button>
               <button id="settings-tab-about" class="settings-nav-item" role="tab" aria-selected="false" aria-controls="settings-page-about" data-settings-page="about" tabindex="-1">关于</button>
             </div>
@@ -26,37 +26,21 @@
               <p id="settings-theme-feedback" class="settings-footnote" role="status">主题自动保存，下次启动沿用。</p>
             </section>
             <section id="settings-page-interface" class="settings-page hidden" role="tabpanel" aria-labelledby="settings-tab-interface">
-              <h2>界面</h2><p class="settings-intro">设置内容浏览和实例列表的默认行为。</p>
-              <h3 class="settings-section-title">内容与实例</h3>
-              <label class="settings-row">
-                <span class="settings-row-copy"><strong>内容浏览器默认视图</strong><small>缩略图便于识别图片，列表适合查看路径。</small></span>
-                <select id="settings-content-view" aria-label="内容浏览器默认视图">
-                  <option value="grid">缩略图</option>
-                  <option value="list">列表</option>
-                </select>
-              </label>
+              <h2>界面</h2><p class="settings-intro">脚本工作台会记住上次打开的入口和本机草稿。</p>
+              <h3 class="settings-section-title">模拟器</h3>
               <label class="settings-row">
                 <span class="settings-row-copy"><strong>实例列表自动刷新</strong><small>定期更新已连接的模拟器实例。</small></span>
                 <input id="settings-auto-refresh" class="ui-checkbox" type="checkbox" aria-label="实例列表自动刷新">
               </label>
             </section>
             <section id="settings-page-runtime" class="settings-page hidden" role="tabpanel" aria-labelledby="settings-tab-runtime">
-              <h2>运行</h2><p class="settings-intro">配置启动行为与调试记录。</p>
-              <h3 class="settings-section-title">启动</h3>
-              <label class="settings-row">
-                <span class="settings-row-copy"><strong>启动时恢复上次画布</strong><small>重新打开应用后回到上次的工作流与未保存内容。</small></span>
-                <input id="settings-restore-session" class="ui-checkbox" type="checkbox" aria-label="启动时恢复上次画布">
-              </label>
-              <label class="settings-row">
-                <span class="settings-row-copy"><strong>启动时加载默认工作流</strong><small>没有可恢复的画布时自动加载，不会自动执行。</small></span>
-                <input id="settings-default-workflow" class="ui-checkbox" type="checkbox" aria-label="启动时加载默认工作流">
-              </label>
+              <h2>运行</h2><p class="settings-intro">管理识别环境与调试记录。</p>
               <h3 class="settings-section-title">OCR 运行环境</h3>
               <div id="settings-runtime-resources" class="runtime-resource-list" aria-live="polite"></div>
               <p id="settings-runtime-progress" class="settings-footnote" role="status"></p>
               <h3 class="settings-section-title">调试截图</h3>
               <label class="settings-row">
-                <span class="settings-row-copy"><strong>调试截图</strong><small>开：每个任务节点存一张画面（artifacts 下 step-*.png 与每轮一张 last-frame.png）并给运行日志当缩略图，另存一份带标注的到 artifacts/&lt;实例 id&gt;/&lt;运行 id&gt;/debug/。关：一张都不写。修改后从下次运行生效。</small></span>
+                <span class="settings-row-copy"><strong>调试截图</strong><small>开：每个有截图的步骤存一张画面（artifacts 下 step-*.png 与每轮一张 last-frame.png）并给运行日志当缩略图，另存一份带标注的到 artifacts/&lt;实例 id&gt;/&lt;运行 id&gt;/debug/。关：一张都不写。修改后从下次运行生效。</small></span>
                 <input id="settings-debug-enabled" class="ui-checkbox" type="checkbox" aria-label="调试截图">
               </label>
               <label class="settings-row">
@@ -66,30 +50,22 @@
               <p id="settings-debug-status" class="settings-footnote" role="status"></p>
             </section>
             <section id="settings-page-ai" class="settings-page hidden" role="tabpanel" aria-labelledby="settings-tab-ai">
-              <h2>AI 助手</h2><p class="settings-intro">为卡片提供命名、参数建议，并根据流程推荐待创建的节点。修改后自动保存，支持兼容 Chat Completions 的 AI 服务。</p>
-              <label class="settings-row"><span class="settings-row-copy"><strong>启用 AI 建议</strong><small>仅在点击“获取建议”时请求服务。</small></span><input id="settings-ai-enabled" class="ui-checkbox" type="checkbox"></label>
-              <label class="settings-row"><span class="settings-row-copy"><strong>接口地址</strong><small>填写服务商提供的基础地址（包含版本路径），或完整的 /chat/completions 地址。</small></span><input id="settings-ai-url" class="ui-input" type="url" placeholder="https://服务商地址/v1" autocomplete="off"></label>
-              <label class="settings-row"><span class="settings-row-copy"><strong>模型名称</strong><small>填写服务商支持的对话模型标识。</small></span><input id="settings-ai-model" class="ui-input" type="text" placeholder="模型标识" autocomplete="off" maxlength="200"></label>
-              <label class="settings-row"><span class="settings-row-copy"><strong>API Key</strong><small>密钥在本机加密保存；留空保留已保存的密钥。</small></span><input id="settings-ai-key" class="ui-input" type="password" placeholder="输入 API Key" autocomplete="off" maxlength="4096"></label>
-              <div class="settings-ai-actions"><button id="settings-ai-test" type="button">测试连接</button><button id="settings-ai-clear" type="button">移除已保存的密钥</button></div>
-              <p id="settings-ai-status" class="settings-footnote" role="status"></p>
-              <p class="settings-footnote">获取建议会将当前卡片、所列上下游节点、你填写的要求及勾选的模板图片发送给配置的服务商，可能产生 API 费用。可在建议窗口查看参考范围、关闭图片发送；发送图片需使用支持图片输入的模型。建议需由你确认选取；AI 不会自动执行工作流。</p>
+              <h2>AI 编写脚本</h2>
+              <p class="settings-intro">通过 MCP 让本机 AI 客户端读取 SDK 签名，检查脚本并在你批准后保存。检查草稿不会执行代码。</p>
+              <h3 class="settings-section-title">连接到本项目</h3>
+              <p class="settings-footnote">在安装了 requirements-mcp.txt 的 Python 环境下，将项目根目录设为工作目录，使用以下命令启动标准输入输出服务。</p>
+              <pre class="settings-footnote">python -m src.oooonmyoji.mcp</pre>
+              <h3 class="settings-section-title">常用工具</h3>
+              <p class="settings-footnote">get_script_sdk 查询当前 SDK，check_python_script 检查草稿，list_python_scripts 列出入口。覆盖已有文件时，先调用 read_python_script，把返回的 hash 作为 save_python_script 的 expected_hash。</p>
             </section>
             <section id="settings-page-shortcuts" class="settings-page hidden" role="tabpanel" aria-labelledby="settings-tab-shortcuts">
-              <h2>快捷键</h2><p class="settings-intro">点击按键组合后按下新快捷键即可修改，修改立即生效并自动保存。</p>
-              <div id="settings-shortcuts-list" class="shortcut-groups"></div>
-              <p id="settings-shortcuts-feedback" class="shortcut-feedback" role="status"></p>
-              <div class="shortcut-actions">
-                <button id="settings-shortcuts-reset-all" type="button">全部恢复默认</button>
-              </div>
-              <h3 class="settings-section-title">固定操作</h3>
+              <h2>快捷键</h2><p class="settings-intro">脚本编辑器支持以下操作。</p>
               <ul class="shortcut-list">
-                <li class="shortcut-row"><span class="shortcut-action">平移画布</span><span class="shortcut-keys"><kbd>中键/右键拖拽</kbd><kbd>Alt+拖拽</kbd></span></li>
-                <li class="shortcut-row"><span class="shortcut-action">缩放画布</span><span class="shortcut-keys"><kbd>滚轮</kbd></span></li>
-                <li class="shortcut-row"><span class="shortcut-action">追加选择节点 / 框选</span><span class="shortcut-keys"><kbd>Shift+点击</kbd><kbd>Shift+拖拽</kbd></span></li>
-                <li class="shortcut-row"><span class="shortcut-action">断开变量连接</span><span class="shortcut-keys"><kbd>Alt+点击连线</kbd></span></li>
-                <li class="shortcut-row"><span class="shortcut-action">取消连线、拖拽或关闭弹层</span><span class="shortcut-keys"><kbd>Esc</kbd></span></li>
-                <li class="shortcut-row"><span class="shortcut-action">关闭截图大图预览</span><span class="shortcut-keys"><kbd>Esc</kbd></span></li>
+                <li class="shortcut-row"><span class="shortcut-action">保存并检查</span><kbd>Ctrl + S</kbd></li>
+                <li class="shortcut-row"><span class="shortcut-action">检查当前草稿</span><kbd>Ctrl + Enter</kbd></li>
+                <li class="shortcut-row"><span class="shortcut-action">触发补全</span><kbd>Ctrl + Space</kbd></li>
+                <li class="shortcut-row"><span class="shortcut-action">查找</span><kbd>Ctrl + F</kbd></li>
+                <li class="shortcut-row"><span class="shortcut-action">移到独立窗口</span><kbd>Shift + F6</kbd></li>
                 <li class="shortcut-row"><span class="shortcut-action">在菜单或下拉列表中移动</span><span class="shortcut-keys"><kbd>↑</kbd><kbd>↓</kbd></span></li>
                 <li class="shortcut-row"><span class="shortcut-action">在运行日志等标签页间移动</span><span class="shortcut-keys"><kbd>←</kbd><kbd>→</kbd></span></li>
                 <li class="shortcut-row"><span class="shortcut-action">跳到第一个或最后一个选项</span><span class="shortcut-keys"><kbd>Home</kbd><kbd>End</kbd></span></li>
@@ -97,7 +73,7 @@
               </ul>
             </section>
             <section id="settings-page-about" class="settings-page hidden" role="tabpanel" aria-labelledby="settings-tab-about">
-              <h2>关于</h2><p class="settings-intro">AutoFlow Studio · 工作流编辑与运行工具。</p>
+              <h2>关于</h2><p class="settings-intro">AutoFlow Studio · Python 脚本编辑与运行工具。</p>
               <h3 class="settings-section-title">应用信息</h3>
               <div class="settings-row">
                 <span>项目根目录</span>

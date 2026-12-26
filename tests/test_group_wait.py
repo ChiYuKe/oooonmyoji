@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 import threading
-from types import SimpleNamespace
 
-from src.oooonmyoji.runtime.group import _Group
+from src.oooonmyoji.runtime.group import GroupPolicy, _Group
 from src.oooonmyoji.runtime.group_wait import GroupWaiter
 from src.oooonmyoji.runtime.records import RunStatus
 
 
 def make_group(*, run_ids: list[str], wait_for: str, cancel_on_failure: bool) -> _Group:
-    node = SimpleNamespace(id="run_all", wait_for=wait_for, cancel_on_failure=cancel_on_failure)
-    workflow = SimpleNamespace(workflow_id="all-accounts")
-    return _Group("group-1-abcd", workflow, node, run_ids, [], {}, threading.Event())  # type: ignore[arg-type]
+    policy = GroupPolicy(wait_for=wait_for, cancel_on_failure=cancel_on_failure)
+    return _Group("group-1-abcd", {}, policy, run_ids, [], {}, threading.Event())
 
 
 def make_waiter(records: dict[str, dict | None], *, stopping: bool = False):

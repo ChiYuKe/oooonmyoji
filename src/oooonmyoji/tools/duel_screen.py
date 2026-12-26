@@ -209,7 +209,7 @@ def _analyze_image(config: Any, image: Any) -> dict[str, Any]:
 
 
 def capture_screen(config_path: Path, instance_id: str) -> dict[str, Any]:
-    config = expand_runtime_instances(load_config(config_path))
+    config = expand_runtime_instances(load_config(config_path, devices_only=True))
     config = ensure_runtime_instance(config, instance_id)
     device = None
     try:
@@ -226,7 +226,7 @@ def capture_screen(config_path: Path, instance_id: str) -> dict[str, Any]:
 
 
 def recognize_image(config_path: Path, image_path: Path, roi: tuple[int, int, int, int]) -> dict[str, Any]:
-    config = load_config(config_path)
+    config = load_config(config_path, devices_only=True)
     image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
     if image is None:
         raise RuntimeError("无法读取截图")

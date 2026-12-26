@@ -28,15 +28,11 @@ class RunStatus(StrEnum):
 
 
 @dataclass
-class RunRecord:
+class ExecutionRecord:
     run_id: str
     job_id: str
     instance_id: str
-    plugin_id: str | None
     status: RunStatus
-    workflow_id: str | None = None
-    workflow_version: str | None = None
-    workflow_file_hash: str | None = None
     current_step: str | None = None
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     started_at: str | None = None
@@ -44,9 +40,6 @@ class RunRecord:
     duration_ms: float | None = None
     error: str | None = None
     error_category: str | None = None
-    #: 失败节点的定位：「根 → … → 失败节点」的节点 id 与可读面包屑。
-    failed_node_id: str | None = None
-    failed_node_breadcrumb: str | None = None
     artifacts: list[str] = field(default_factory=list)
     step_history: list[dict[str, Any]] = field(default_factory=list)
     step_history_total: int = 0
@@ -67,6 +60,32 @@ class RunRecord:
         result = asdict(self)
         result["status"] = self.status.value
         return result
+
+
+    def identity(self) -> dict[str, Any]:
+        return {}
+
+    def failure_fields(self) -> dict[str, Any]:
+        return {}
+
+
+@dataclass(kw_only=True)
+class RunRecord(ExecutionRecord):
+    """The saved result of one script invocation on one device."""
+
+    script: str
+    source_hash: str
+    output: Any = None
+    failed_step: str | None = None
+    error_location: dict[str, Any] | None = None
+
+    def identity(self) -> dict[str, Any]:
+        return {"script": self.script, "source_hash": self.source_hash}
+
+    def failure_fields(self) -> dict[str, Any]:
+        return {key: value for key, value in (
+            ("failed_step", self.failed_step), ("error_location", self.error_location),
+        ) if value is not None}
 
 
 class AtomicJsonStore:

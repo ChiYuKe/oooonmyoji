@@ -4,7 +4,7 @@
  * 纯条目工具（目录归属、递归类型过滤）已抽到 content-browser/items.ts。
  * 条目顺序与编辑态由纯函数生成，DOM 渲染只消费计划，不再依赖源码切片测试。
  */
-import { Box, Copy, FileJson2, FilePlus2, FolderOpen, FolderPlus, Image, Network, Pencil, RefreshCw, Trash2 } from 'lucide';
+import { Box, ClipboardPaste, Copy, FileJson2, FilePlus2, FolderOpen, FolderPlus, Image, Network, Pencil, RefreshCw, Trash2 } from 'lucide';
 import type { createElement, createIcons } from 'lucide';
 import type {
   AssetImage,
@@ -139,6 +139,7 @@ let contentFolderDraft: ContentFolderDraft | undefined;
 let contentRenameDraft: ContentRenameDraft | undefined;
 let selectedContentPath = '';
 let selectedContentPaths = new Set<string>();
+let contentClipboard: ContentBrowserItem[] = [];
 let cancelContentMarquee = (): void => {};
 let contentBatchBusy = false;
 let contentWorkflowCreating = false;
@@ -464,10 +465,21 @@ function selectContentItem(button: HTMLButtonElement, item: ContentBrowserItem, 
 function handleContentSelectionKey(event: KeyboardEvent): void {
   if (event.defaultPrevented || event.altKey || contentBatchBusy || contentFolderDraft || contentRenameDraft) return;
   if ((event.target as Element).closest('input, textarea, select, [contenteditable="true"]')) return;
+  const additive = event.ctrlKey || event.metaKey;
+  const key = event.key.toLowerCase();
+  if (additive && !event.shiftKey && key === 'c' && selectedContentPaths.size) {
+    event.preventDefault(); event.stopPropagation();
+    copyContentSelection(contentBrowserEntries().filter((item) => selectedContentPaths.has(item.path)));
+    return;
+  }
+  if (additive && !event.shiftKey && key === 'v' && contentClipboard.length) {
+    event.preventDefault(); event.stopPropagation();
+    if (!event.repeat) pasteContentSelection(contentBrowserFolder);
+    return;
+  }
   const buttons = [...contentBrowserItems.querySelectorAll<HTMLButtonElement>('.content-item:not(.editing)')];
   if (!buttons.length) return;
-  const additive = event.ctrlKey || event.metaKey;
-  if (additive && event.key.toLowerCase() === 'a') {
+  if (additive && key === 'a') {
     event.preventDefault(); event.stopPropagation();
     setContentSelection(new Set(buttons.map((button) => button.dataset.contentPath!)));
     contentSelectionAnchor ||= buttons[0].dataset.contentPath!;
@@ -614,8 +626,10 @@ function createContentItem(item: ContentBrowserItem, editing = false): HTMLButto
   if (!editing && item.kind === 'folder') bindContentDropTarget(button, item.path);
   button.addEventListener('dblclick', () => {
     if (editing) return;
-    if (item.kind === 'folder') navigateContentBrowser(item.path);
-    else if (item.workflow) openWorkflowInNewTab(item.workflow.uri);
+    if (item.kind === 'folder') {
+      navigateContentBrowser(item.path);
+      contentBrowserItems.focus({ preventScroll: true });
+    } else if (item.workflow) openWorkflowInNewTab(item.workflow.uri);
     else if (item.asset) void api.openContentItem(item.asset.path).catch((error) => showToast(errorMessage(error), true));
   });
   if (!editing) button.addEventListener('contextmenu', (event) => {
@@ -654,6 +668,7 @@ function createContentFolderRow(folder: string, depth: number, hasChildren: bool
   button.addEventListener('click', () => {
     navigateContentBrowser(folder);
     selectContentFolder(folder);
+    contentBrowserItems.focus({ preventScroll: true });
   });
   button.addEventListener('contextmenu', (event) => {
     event.preventDefault();
@@ -761,6 +776,7 @@ function renderContentBrowserBreadcrumbs(): void {
     button.addEventListener('click', () => {
       navigateContentBrowser(path);
       selectContentFolder(path);
+      contentBrowserItems.focus({ preventScroll: true });
     });
     button.addEventListener('contextmenu', (event) => {
       event.preventDefault();
@@ -1198,7 +1214,7 @@ async function performContentBatch(operation: 'move' | 'copy' | 'delete', reques
   if (contentBatchBusy || requested.length === 0) return;
   const items = [...new Map(requested.map((item) => [item.path, item])).values()];
   const label = operation === 'move' ? '移动' : operation === 'copy' ? '复制' : '删除';
-  if (isDirty() || getWorkflowTabs().some((tab) => tab.dirty)) {
+  if (operation !== 'copy' && (isDirty() || getWorkflowTabs().some((tab) => tab.dirty))) {
     showToast(`请先保存打开的工作流，再${label}内容`, true);
     return;
   }
@@ -1208,7 +1224,14 @@ async function performContentBatch(operation: 'move' | 'copy' | 'delete', reques
     const result = await runContentBatch(items, async (item) => {
       if (operation === 'delete') { await deleteContentItem(item, true); return ''; }
       if (item.kind === 'folder') throw new Error(`暂不支持${label}文件夹，请选择文件`);
-      if (operation === 'copy') return api.copyContent({ sourcePath: item.path, targetFolder: targetFolder ?? contentParent(item.path) });
+      if (operation === 'copy') {
+        const sourceUri = item.kind === 'workflow' ? workflowDescriptorForPath(item.path)?.uri : undefined;
+        if (sourceUri && (getWorkflowTabs().some((tab) => tab.uri === sourceUri && tab.dirty)
+          || (getCurrentUri() === sourceUri && isDirty()))) {
+          throw new Error('请先保存该工作流，再复制');
+        }
+        return api.copyContent({ sourcePath: item.path, targetFolder: targetFolder ?? contentParent(item.path) });
+      }
       const moved = await moveContentItem(item.path, targetFolder ?? contentBrowserFolder, true);
       if (!moved) throw new Error('文件未移动，请保存工作流后重试');
       return moved;
@@ -1314,6 +1337,23 @@ function contentActionSelection(item: ContentBrowserItem): ContentBrowserItem[] 
     .filter((entry): entry is ContentBrowserItem => Boolean(entry));
 }
 
+function copyContentSelection(items: readonly ContentBrowserItem[]): void {
+  const files = items.filter((item) => item.kind !== 'folder');
+  if (!files.length) {
+    showToast('请选择要复制的工作流或资源文件', true);
+    return;
+  }
+  contentClipboard = files;
+  contentBrowserItems.focus({ preventScroll: true });
+  showToast(`已复制 ${files.length} 个文件${files.length < items.length ? '（已跳过文件夹）' : ''}`);
+}
+
+function pasteContentSelection(folder: string): void {
+  contentBrowserItems.focus({ preventScroll: true });
+  // “项目内容”是虚拟根目录，在这里粘贴会在各文件的原目录创建副本。
+  void performContentBatch('copy', contentClipboard, folder || undefined);
+}
+
 /** 执行已登记的删除目标；返回 true 表示这次按键已被消费。 */
 function addContentContextSeparator(doc: Document, menu: HTMLElement): void {
   const separator = doc.createElement('div');
@@ -1329,9 +1369,10 @@ function showContentContextMenu(event: MouseEvent, item: ContentBrowserItem, but
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', '内容操作');
 
-  const addEntry = (label: string, icon: IconComponent, action: () => void): void => {
+  const addEntry = (label: string, icon: IconComponent, action: () => void, disabled = false): void => {
     const entry = doc.createElement('button');
     entry.type = 'button';
+    entry.disabled = disabled;
     entry.setAttribute('role', 'menuitem');
     entry.appendChild(createElementRef(icon, { width: '13', height: '13', 'aria-hidden': 'true' }));
     entry.appendChild(doc.createTextNode(label));
@@ -1343,12 +1384,17 @@ function showContentContextMenu(event: MouseEvent, item: ContentBrowserItem, but
   };
 
   const selection = contentActionSelection(item);
+  const copyEntry = (): void => addEntry('复制（Ctrl+C）', Copy, () => copyContentSelection(selection));
   if (selection.length > 1) {
+    if (selection.some((entry) => entry.kind !== 'folder')) copyEntry();
     addEntry(`创建副本（${selection.length} 项）`, Copy, () => void performContentBatch('copy', selection));
     addEntry(`删除（${selection.length} 项）`, Trash2, () => void performContentBatch('delete', selection));
     addEntry('复制所有路径', Copy, () => void copyContentPath(selection.map((entry) => entry.path).join('\n')));
   } else if (item.kind === 'folder') {
-    if (item.path) addEntry('打开文件夹', FolderOpen, () => navigateContentBrowser(item.path));
+    if (item.path) addEntry('打开文件夹', FolderOpen, () => {
+      navigateContentBrowser(item.path);
+      contentBrowserItems.focus({ preventScroll: true });
+    });
     addEntry('新建工作流', FilePlus2, () => void createContentWorkflowAt(item.path));
     if (item.path === '') {
       addEntry('在 assets 中新建文件夹', FolderPlus, () => void createContentFolderAt('assets'));
@@ -1372,10 +1418,14 @@ function showContentContextMenu(event: MouseEvent, item: ContentBrowserItem, but
     }
     addContentContextSeparator(doc, menu);
     addEntry('重命名', Pencil, () => void renameContentItem(item));
+    copyEntry();
     addEntry('创建副本', Copy, () => void performContentBatch('copy', [item]));
     addEntry('删除', Trash2, () => void performContentBatch('delete', [item]));
     addEntry('复制路径', Copy, () => void copyContentPath(item.path));
   }
+  addEntry('粘贴（Ctrl+V）', ClipboardPaste,
+    () => pasteContentSelection(item.kind === 'folder' ? item.path : contentBrowserFolder),
+    !contentClipboard.length || contentBatchBusy);
   addContentContextSeparator(doc, menu);
   addEntry('刷新', RefreshCw, () => void refreshContentBrowser());
 
@@ -1456,13 +1506,22 @@ function bindContentBrowserUi(): void {
     event.preventDefault();
     hideContentRewriteDialog();
   });
-  document.querySelector('#content-browser-up')!.addEventListener('click', () => navigateContentBrowser(contentParent(contentBrowserFolder)));
+  document.querySelector('#content-browser-up')!.addEventListener('click', () => {
+    navigateContentBrowser(contentParent(contentBrowserFolder));
+    contentBrowserItems.focus({ preventScroll: true });
+  });
   document.querySelector('#content-browser-refresh')!.addEventListener('click', () => void refreshContentBrowser());
   bindContentDropTarget(contentBrowserItems, () => contentBrowserFolder);
-  contentBrowserItems.addEventListener('contextmenu', (event) => {
-    if (event.target instanceof Element && event.target.closest('.content-item')) return;
+  const emptyContentArea = document.querySelector<HTMLElement>('#content-browser-empty')!;
+  const showFolderMenu = (event: MouseEvent): void => {
     event.preventDefault();
     showContentContextMenu(event, contentFolderItem(contentBrowserFolder), contentBrowserItems);
+  };
+  emptyContentArea.addEventListener('contextmenu', showFolderMenu);
+  emptyContentArea.addEventListener('click', () => contentBrowserItems.focus({ preventScroll: true }));
+  contentBrowserItems.addEventListener('contextmenu', (event) => {
+    if (event.target instanceof Element && event.target.closest('.content-item')) return;
+    showFolderMenu(event);
   });
   // Ctrl + 滚轮缩放条目（相当于「文件大小」）：只改 --cb-zoom，不重排 DOM。
   applyContentBrowserZoom(readContentBrowserZoom(), false);

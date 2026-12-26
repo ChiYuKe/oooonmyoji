@@ -17,7 +17,7 @@ body { display: flex; flex-direction: column; background: var(--ui-panel); }
 .identity, .identity > div { min-width: 0; }
 .identity { flex: 1; }
 #topbar > .spacer { display: none; }
-#workflow-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 11px; }
+#script-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 11px; }
 #run-meta, .mark { display: none; }
 .runtime-log-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
 .danger { color: var(--danger); }

@@ -11,7 +11,8 @@ import pytest
 
 from src.oooonmyoji.config import load_config
 from src.oooonmyoji.runtime.records import AtomicJsonStore
-from src.oooonmyoji.runtime.supervisor import Supervisor, _Group
+from src.oooonmyoji.runtime.group import GroupPolicy, _Group
+from src.oooonmyoji.workflows.supervisor import Supervisor
 from src.oooonmyoji.devices.lock import InstanceLock
 from src.oooonmyoji.workflows.model import InstanceParallelRun, WorkflowNode, WorkflowSpec
 
@@ -109,12 +110,12 @@ def test_stopping_one_parallel_instance_does_not_cancel_peer(tmp_path: Path, mon
     }
     supervisor._runs = {"run-a": "a", "run-b": "b"}
     group = _Group(
-        "group-test", SimpleNamespace(), SimpleNamespace(wait_for="all", cancel_on_failure=True),
+        "group-test", {}, GroupPolicy(),
         ["run-a", "run-b"], [{"run_id": "run-a", "instance": "a"}, {"run_id": "run-b", "instance": "b"}],
         {}, threading.Event(),
     )
     supervisor._groups[group.group_id] = group
-    assert supervisor.cancel_workflow_instance("a")
+    assert supervisor.cancel_instance("a")
     assert first.get_nowait() == {"type": "cancel", "run_id": "run-a"}
     assert second.empty()
     assert not supervisor._retry_failed_group_run(group, "run-a", {"status": "failed"})
@@ -264,28 +265,10 @@ def test_instance_parallel_timeout_persists_failed_group_and_cancels_pending(
     cancelled: list[str] = []
     monkeypatch.setattr(supervisor, "cancel", cancelled.append)
 
-    workflow = WorkflowSpec(
-        4,
-        "parallel",
-        "1.0.0",
-        "",
-        (1, 1),
-        "root",
-        1,
-        10,
-        {},
-        {},
-        {},
-        (WorkflowNode("root", "root"),),
-        tmp_path / "parallel.json",
-        "hash",
-        {},
-    )
-    node = WorkflowNode("run_all", "instance_parallel", wait_for="all")
     group = _Group(
         "group-timeout",
-        workflow,
-        node,
+        {},
+        GroupPolicy(),
         ["run-1", "run-2"],
         [
             {"run_id": "run-1", "instance": "one", "status": "queued"},

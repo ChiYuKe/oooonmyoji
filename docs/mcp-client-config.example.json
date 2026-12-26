@@ -4,13 +4,14 @@
       "command": "C:\\path\\to\\oooonmyoji\\.venv\\Scripts\\python.exe",
       "args": [
         "-m",
-        "src.oooonmyoji.mcp.server",
-        "--config",
-        "C:\\path\\to\\oooonmyoji\\config\\config.json",
+        "src.oooonmyoji.mcp",
         "--project-root",
         "C:\\path\\to\\oooonmyoji"
       ],
-      "cwd": "C:\\path\\to\\oooonmyoji"
+      "cwd": "C:\\path\\to\\oooonmyoji",
+      "env": {
+        "PYTHONPATH": "C:\\path\\to\\oooonmyoji"
+      }
     }
   }
 }

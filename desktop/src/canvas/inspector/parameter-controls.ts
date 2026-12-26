@@ -799,12 +799,14 @@ export function createParameterControls(deps: ParameterControlsDeps) {
   function objectArrayControl(definition: any, itemDef: any, value: any, onChange: (value: any) => void, ctx: any, key: string): UiNode {
     const list = Array.isArray(value) ? value : [];
     const wrap = el('div', 'object-array');
+    const screenRules = ctx?.node?.action === 'screen.run_rules' && ctx.key === 'rules';
+    if (screenRules) wrap.appendChild(el('div', 'description', '从上到下优先匹配。点击行展开编辑，用箭头调整顺序。至少保留一个完成画面。'));
     list.forEach((item, index) => {
       const holder = item && typeof item === 'object' && !Array.isArray(item) ? item : {};
       const cardKey = `${key}[${index}]`;
       const card = el('div', 'object-array-card');
       const head = el('div', 'object-array-head');
-      let expanded = cardExpansion(cardKey, true);
+      let expanded = cardExpansion(cardKey, !screenRules || !holder.screen);
       const fold = el('button', `object-array-fold${expanded ? '' : ' folded'}`);
       fold.type = 'button';
       fold.dataset.tip = expanded ? '折叠' : '展开';
@@ -851,7 +853,7 @@ export function createParameterControls(deps: ParameterControlsDeps) {
       if (expanded) renderCardBody();
       wrap.appendChild(card);
     });
-    wrap.appendChild(addRowButton('添加一项', () => {
+    wrap.appendChild(addRowButton(screenRules ? '添加画面规则' : '添加一项', () => {
       if (definition.max_items !== undefined && list.length >= definition.max_items) { toast(`最多 ${definition.max_items} 项`, true); return; }
       if (!state.cardExpansion || typeof state.cardExpansion !== 'object') state.cardExpansion = {};
       state.cardExpansion[`${key}[${list.length}]`] = true;
@@ -865,6 +867,11 @@ export function createParameterControls(deps: ParameterControlsDeps) {
   }
 
   function objectArraySummary(itemDef: any, holder: any): string {
+    if (itemDef.properties?.screen && itemDef.properties?.operation && typeof holder.screen === 'string') {
+      const actions: Record<string, string> = { tap: '点击', page: '翻页', wait: '等待', done: '完成' };
+      const before = holder.optional_before ? `先检查 ${holder.optional_before}，` : '';
+      return `${holder.screen || '未指定画面'} → ${before}${actions[holder.operation] || '未指定操作'}`;
+    }
     const parts = [];
     for (const name of Object.keys(itemDef.properties || {})) {
       const value = holder[name];

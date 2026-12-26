@@ -1,4 +1,5 @@
 import { registerBaselineSouls } from './baseline-souls';
+import { registerPanelSouls } from './panel-souls';
 import { registerBellEmpress } from './bell-empress';
 import { registerCloudMirror } from './cloud-mirror';
 import { registerKidomaru } from './kidomaru';
@@ -242,6 +243,7 @@ export function createMigratedContentRegistry(): ContentRegistry {
   registry.registerStatus(passiveSuppressionStatusDefinition);
   registry.registerStatus(soulSuppressionStatusDefinition);
   registerBaselineSouls(registry);
+  registerPanelSouls(registry);
   registerSeaMoonFireJade(registry);
   registerShikagamiCity(registry);
   registerResentmentHannya(registry);

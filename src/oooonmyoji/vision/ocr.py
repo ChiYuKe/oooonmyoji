@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import multiprocessing as mp
 import json
+import os
+from pathlib import Path
 import threading
 import time
 from concurrent.futures import TimeoutError
@@ -11,6 +13,21 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from ..exceptions import OcrError
+
+_CUDA_DLL_HANDLES: list[object] = []
+
+
+def _configure_windows_cuda_dlls() -> None:
+    if os.name != "nt" or not hasattr(os, "add_dll_directory"):
+        return
+    root = Path(__file__).resolve().parents[3]
+    site = root / ".venv" / "Lib" / "site-packages" / "nvidia"
+    if not site.is_dir():
+        return
+    for package in site.iterdir():
+        directory = package / "bin"
+        if directory.is_dir():
+            _CUDA_DLL_HANDLES.append(os.add_dll_directory(str(directory)))
 
 
 @dataclass(frozen=True)
@@ -116,6 +133,7 @@ def normalize_ocr_result(raw: object, *, min_confidence: float = 0.0) -> list[Oc
 
 class PaddleOcrEngine:
     def __init__(self, *, language: str = "ch", use_gpu: bool = False, min_confidence: float = 0.0) -> None:
+        _configure_windows_cuda_dlls()
         try:
             import paddle  # noqa: F401
         except ImportError as exc:

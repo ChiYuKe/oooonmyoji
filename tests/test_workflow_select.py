@@ -10,7 +10,7 @@ from src.oooonmyoji.config import load_config
 from src.oooonmyoji.config.model import JobConfig
 from src.oooonmyoji.devices.protocol import DeviceFrame
 from src.oooonmyoji.runtime import runner as runner_module
-from src.oooonmyoji.runtime.runner import TaskRunner
+from src.oooonmyoji.workflows.runner import WorkflowRunner
 
 from .workflow_files import write_workflow
 
@@ -66,7 +66,7 @@ def _config(path: Path) -> object:
 
 def _run(config: object, workflow_id: str) -> object:
     job = JobConfig(id=f"run-{workflow_id}", workflow=workflow_id, instance="fake", inputs={}, schedule={"type": "manual"}, enabled=True, retry_enabled=False)
-    return TaskRunner(config).execute(job, config.instance("fake"))
+    return WorkflowRunner(config).execute(job, config.instance("fake"))
 
 
 def test_selector_falls_back_and_stops_after_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,5 +1,9 @@
 /** User-facing names for action and parameter metadata. */
 const FIELD_LABELS: Record<string, string> = {
+  catalog: '画面库', screen: '画面名称', success_screen: '目标已消失时确认的画面',
+  operation: '操作', optional_before: '点击前可选目标', rules: '画面规则', require_seen: '结束前须见到',
+  state_timeout_seconds: '等待画面（秒）', priority: '优先级', team_size: '队伍人数',
+  first: '队友一昵称', second: '队友二昵称',
   model: '检测模型', labels: '目标类别', priorities: '目标优先级', dry_run: '只观察',
   iou: '重叠抑制阈值', image_size: '推理尺寸', device: '推理设备', confidence: '置信度',
   count: '采集帧数', interval_seconds: '采集间隔（秒）', max_throws: '投豆次数上限',
@@ -41,10 +45,12 @@ const FIELD_LABELS: Record<string, string> = {
 
 const ENUM_LABELS: Record<string, string> = {
   tap_match: '点击匹配项', tap_template: '点击模板', tap: '坐标点击', key: '按键',
+  page: '翻页', wait: '等待', done: '完成',
   all: '全部完成', any: '任一完成',
 };
 
 export const ACTION_LABELS: Record<string, string> = {
+  'screen.run_rules': '按画面执行规则', 'screen.tap': '点击画面目标', 'party.ensure_team': '等待满队与补邀',
   'vision.detect_objects': 'YOLO 目标检测', 'vision.capture_dataset': '采集训练截图', 'hyakki.play': '百鬼夜行投豆',
   'core.assert': '断言校验', 'core.capture': '截取画面', 'core.log': '输出日志',
   'core.save_frame': '保存现场图', 'core.sleep': '等待',
@@ -65,7 +71,7 @@ export const ACTION_LABELS: Record<string, string> = {
 const OUTPUT_LABELS: Record<string, string> = {
   class_id: '类别编号', label: '类别名称', box: '目标边界框', directory: '采样目录',
   frames: '检测帧数', throws: '实际投豆次数', planned_throws: '计划投豆次数', dry_run: '只观察', trace: '决策日志',
-  state: '状态', source: '来源', confidence: '置信度', match: '匹配详情', matched: '匹配数量',
+  iterations: '迭代次数', state: '状态', source: '来源', confidence: '置信度', match: '匹配详情', matched: '匹配数量',
   elapsed_seconds: '耗时（秒）', index: '序号', count: '数量', center: '中心点',
   reference: '参考帧', width: '宽度', height: '高度', failure_frame: '失败现场图',
   return_attempts: '返回次数', overlay_clicks: '覆盖层点击次数', ok: '是否成功', reason: '原因',

@@ -1,6 +1,6 @@
 import type { ContentRegistry } from './registry';
 import type { EffectCommand, SourceRef, StatusInstance, UnitState } from '../core/types';
-import { soulsEnabled } from '../core/soul-eligibility';
+import { defensiveSoulTriggersAllowed, isSoulProcTaunted, soulsEnabled } from '../core/soul-eligibility';
 
 export const baselineSoulIds = {
   shell: 'soul:300034',
@@ -18,7 +18,7 @@ export function registerBaselineSouls(registry: ContentRegistry): void {
   registry.registerStatus({ id: shieldStatusId, mechanicsCoverage: 'verified', dispellable: false, sealable: false,
     durationOwner: 'target-turn', refreshPolicy: 'add-stack', maxStacks: 99 });
   registry.registerStatus({ id: guardAttackStatusId, mechanicsCoverage: 'partial', category: 'other', dispellable: false,
-    sealable: false, durationOwner: 'event', refreshPolicy: 'replace' });
+    sealable: false, durationOwner: 'event', refreshPolicy: 'replace', refreshScope: 'instance' });
 
   registry.registerSoul({ id: baselineSoulIds.fire, mechanicsCoverage: 'verified', initialize(context, unitId) {
     const wearer = context.getUnit(unitId);
@@ -43,8 +43,8 @@ export function registerBaselineSouls(registry: ContentRegistry): void {
     } });
 
   registry.registerSoul({ id: baselineSoulIds.needle, mechanicsCoverage: 'verified', handlers: {
-    hit: { priority: 100, handle(context, event) {
-      if (event.type !== 'damage' || !event.isCritical || event.damageKind !== 'normal' || !event.source.unitId) return;
+    hit: { priority: 100, soulHitRole: 'source', handle(context, event) {
+      if (event.type !== 'damage' || event.amount <= 0 || !event.isCritical || event.damageKind !== 'normal' || !event.source.unitId) return;
       const attacker = context.getUnit(event.source.unitId);
       const target = context.getUnit(event.targetId);
       if (!attacker || attacker.soulId !== baselineSoulIds.needle || !soulsEnabled(attacker)
@@ -59,18 +59,16 @@ export function registerBaselineSouls(registry: ContentRegistry): void {
 
   registry.registerSoul({ id: baselineSoulIds.jizo, mechanicsCoverage: 'verified', handlers: {
     hit: { priority: 110, handle(context, event) {
-      if (event.type !== 'damage' || !event.isCritical) return;
+      if (event.type !== 'damage' || !defensiveSoulTriggersAllowed(event) || !event.isCritical || event.amount <= 0) return;
       const target = context.getUnit(event.targetId);
       if (!target || target.hp <= 0 || target.soulId !== baselineSoulIds.jizo || !soulsEnabled(target)) return;
+      const tauntFactor = isSoulProcTaunted(target) ? .4 : 1;
       for (const ally of context.getLivingUnits(target.side)) {
-        if (ally.soulId !== baselineSoulIds.jizo || !soulsEnabled(ally)) continue;
-        const taunted = ally.statuses.some(status => context.getStatusCategory(status.statusId) === 'control'
-          && status.values?.controlType === '嘲讽');
         const baseChance = ally.unitId === target.unitId ? 1 : .3;
-        const chance = baseChance * (taunted ? .4 : 1);
-        if (ally.unitId !== target.unitId && context.random() >= chance) continue;
-        context.submit(addShield(baselineSoulIds.jizo, ally.unitId, ally, ally.stats.hp * .1,
-          `jizo:${event.attackId ?? event.eventId}:${event.hitIndex ?? 0}`));
+        const chance = baseChance * tauntFactor;
+        if (chance < 1 && context.random() >= chance) continue;
+        context.submit(addShield(baselineSoulIds.jizo, target.unitId, ally, ally.stats.hp * .1,
+          `jizo:${event.attackId ?? event.eventId}:${event.hitIndex ?? 0}`, event.eventId));
       }
     } },
   } });
@@ -82,7 +80,7 @@ export function registerBaselineSouls(registry: ContentRegistry): void {
         || event.attackId === undefined || !event.source.unitId) return;
       const attacker = context.getUnit(event.source.unitId);
       const protectedTarget = context.getUnit(event.targetIds[0]!);
-      if (!attacker || !protectedTarget) return;
+      if (!attacker || !protectedTarget || protectedTarget.side === attacker.side) return;
       const protectors = context.getLivingUnits(protectedTarget.side)
         .filter(unit => unit.unitId !== protectedTarget.unitId && unit.soulId === baselineSoulIds.guard && soulsEnabled(unit));
       if (protectors.length === 0) return;
@@ -97,15 +95,16 @@ export function registerBaselineSouls(registry: ContentRegistry): void {
     'attack-end': { priority: 50, handle(context, event) {
       if (event.type !== 'attack-ended' || !event.source.unitId) return;
       const attacker = context.getUnit(event.source.unitId);
-      if (!attacker?.statuses.some(status => status.statusId === guardAttackStatusId
-        && Number(status.values?.attackId) === event.attackId)) return;
-      return [{ type: 'remove-statuses', source: soulSource(baselineSoulIds.guard, event.source.unitId),
-        targetId: event.source.unitId, statusIds: [guardAttackStatusId], reason: 'consumed', parentEventId: event.eventId }];
+      const marker = attacker?.statuses.find(status => status.statusId === guardAttackStatusId
+        && Number(status.values?.attackId) === event.attackId);
+      if (!marker) return;
+      return [{ type: 'remove-status-instances', source: marker.source,
+        targetId: event.source.unitId, instanceIds: [marker.instanceId], reason: 'consumed', parentEventId: event.eventId }];
     } },
   }, interceptIncomingDamage(state, attacker, target, amount) {
     if (!attacker) return undefined;
     const marker = attacker.statuses.find(status => status.statusId === guardAttackStatusId
-      && Number(status.values?.attackId) === state.counters.attack
+      && Number(status.values?.attackId) === (state.activeAttackId ?? state.counters.attack)
       && status.values?.protectedTargetId === target.unitId);
     if (!marker) return undefined;
     const protectorId = marker.values?.protectorId;
@@ -119,7 +118,8 @@ export function registerBaselineSouls(registry: ContentRegistry): void {
   } });
 }
 
-function addShield(sourceId: string, sourceUnitId: string, target: Readonly<UnitState>, amount: number, suffix: string): EffectCommand {
+function addShield(sourceId: string, sourceUnitId: string, target: Readonly<UnitState>, amount: number, suffix: string,
+  parentEventId?: string): EffectCommand {
   const source = soulSource(sourceId, sourceUnitId);
   const instance: StatusInstance = {
     instanceId: `${sourceId}:${suffix}:${target.unitId}`,
@@ -129,7 +129,7 @@ function addShield(sourceId: string, sourceUnitId: string, target: Readonly<Unit
     duration: { kind: 'count', remaining: 1, owner: 'target-turn' },
     values: { shieldRemaining: Math.max(0, amount) },
   };
-  return { type: 'add-status', source, targetId: target.unitId, instance };
+  return { type: 'add-status', source, targetId: target.unitId, instance, parentEventId };
 }
 
 function soulSource(id: string, unitId: string): SourceRef {

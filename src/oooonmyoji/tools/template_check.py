@@ -140,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.image is not None:
             image = _read_image(args.image)
         else:
-            config = ensure_runtime_instance(expand_runtime_instances(load_config(args.config)), args.instance)
+            config = ensure_runtime_instance(expand_runtime_instances(load_config(args.config, devices_only=True)), args.instance)
             try:
                 instance = config.instance(args.instance)
             except StopIteration as exc:

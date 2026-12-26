@@ -51,6 +51,49 @@ test('资源清单只接受 GitHub HTTPS 下载和完整 SHA-256', () => {
   assert.throws(() => manager.status(), /资源清单无效/);
 });
 
+test('下载 HTTP 错误包含资源地址，便于定位未发布或失效的 Release 资源', async () => {
+  const {manager} = fixture();
+  await assert.rejects(
+    manager.install('cpu', async (url) => new Response(null, {status: 404, statusText: 'Not Found'}), () => {}),
+    /下载失败（HTTP 404）：https:\/\/github\.com\/example\/project\/releases\/download\/runtime\/cpu\.zip/,
+  );
+});
+
+test('网络请求异常包含资源地址和底层错误', async () => {
+  const {manager} = fixture();
+  await assert.rejects(
+    manager.install('cpu', async () => { throw new Error('socket closed'); }, () => {}),
+    /资源请求失败：https:\/\/github\.com\/example\/project\/releases\/download\/runtime\/cpu\.zip（socket closed，已重试 3 次）/,
+  );
+});
+
+test('网络请求短暂失败后会重试同一资源', async () => {
+  const item = fixture();
+  let attempts = 0;
+  const source = path.join(item.data, 'retry-source');
+  fs.mkdirSync(path.join(source, 'tools', 'python312-embed'), {recursive:true});
+  fs.writeFileSync(path.join(source, 'tools', 'python312-embed', 'python.exe'), 'ok');
+  fs.writeFileSync(path.join(source, 'tools', 'python312-embed', 'python312._pth'), 'python312.zip\nimport site\n');
+  for (const name of ['paddle', 'paddlex']) {
+    const file = path.join(source, '.venv', 'Lib', 'site-packages', name, '__init__.py');
+    fs.mkdirSync(path.dirname(file), {recursive:true}); fs.writeFileSync(file, '');
+  }
+  fs.mkdirSync(path.join(source, '.paddlex', 'official_models'), {recursive:true});
+  const archive = path.join(item.data, 'retry.zip');
+  execFileSync('tar.exe', ['-a', '-cf', archive, 'tools', '.venv', '.paddlex'], {cwd: source});
+  const body = fs.readFileSync(archive);
+  const catalog = JSON.parse(fs.readFileSync(item.manifest, 'utf8'));
+  Object.assign(catalog.variants[0], {sha256:createHash('sha256').update(body).digest('hex'), size:body.length});
+  fs.writeFileSync(item.manifest, JSON.stringify(catalog));
+  await item.manager.install('cpu', async () => {
+    attempts += 1;
+    if (attempts < 3) throw new Error('temporary reset');
+    return new Response(body);
+  }, () => {});
+  assert.equal(attempts, 3);
+  assert.equal(item.manager.status().ready, true);
+});
+
 test('下载、哈希校验、解压和项目路径写入形成完整初始化事务', async () => {
   const item = fixture();
   const source = path.join(item.data, 'source');

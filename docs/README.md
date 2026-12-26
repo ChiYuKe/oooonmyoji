@@ -13,7 +13,7 @@
 - [百鬼夜行 YOLO](./hyakki-yolo.md)：目标检测、跟踪预判、投豆控制、采样训练与离线回放。
 - [桌面端设计规则](../desktop/DESIGN_RULES.md)：桌面端代码与交互约定。
 - [桌面端 UI 组件库](../desktop/public/legacy/UI_LIBRARY.md)：遗留画布页面使用的组件。
-- [MCP 客户端配置示例](./mcp-client-config.example.json)：将 MCP 模板工厂接入 AI 客户端。
+- [MCP 客户端配置示例](./mcp-client-config.example.json)：接入 AutoFlow Studio 的工作流编辑、调试和运行管理工具。
 
 工作流的结构由 `src/oooonmyoji/workflows/graph_schema.py` 中的 JSON Schema 强制，
 图语义（引脚、成环、switch 空分支等）由 `workflows/graph_compile.py` 报错，编译出的

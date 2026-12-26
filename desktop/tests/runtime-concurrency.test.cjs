@@ -8,25 +8,9 @@ const {PassThrough} = require('node:stream');
 const childProcess = require('node:child_process');
 const {RuntimeService} = require('../dist-electron/main/runtimeService.js');
 
-const text = `workflow test
-  version: 5.0.0
-  resolution: [1920, 1080]
-  root: root
-  node root root 入口
-`;
-const parallel = `${text}  node group instance_parallel 并行
-    runs:
-      - instance: a
-        workflow: child.owf
-      - instance: b
-        workflow: child.owf
-        attempts: 2
-    wait_for: all
-  edges:
-    root -> group
-`;
+const parallel = ['a', 'b'];
 
-function harness(t, saveWorkflow = async () => {}) {
+function harness(t, beforeDiscover = async () => {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'onmyoji-concurrency-'));
   fs.mkdirSync(path.join(root, 'config'));
   fs.writeFileSync(path.join(root, 'config/config.json'), '{}');
@@ -34,6 +18,7 @@ function harness(t, saveWorkflow = async () => {}) {
   t.mock.method(childProcess, 'spawn', (_command, args) => {
     const child = new EventEmitter();
     child.exitCode = null;
+    child.stdin = new PassThrough();
     child.stdout = new PassThrough();
     child.stderr = new PassThrough();
     child.args = args;
@@ -43,9 +28,12 @@ function harness(t, saveWorkflow = async () => {}) {
     return child;
   });
   const workerPrototype = Object.getPrototypeOf(RuntimeService.prototype);
-  t.mock.method(workerPrototype, 'listInstances', async () => ['a', 'b', 'c'].map(id => ({id, displayName: id})));
+  t.mock.method(workerPrototype, 'listInstances', async () => {
+    await beforeDiscover();
+    return ['a', 'b', 'c'].map(id => ({id, displayName: id}));
+  });
   const runtime = new RuntimeService({
-    projectRoot: root, workflowRoot: root, saveWorkflow,
+    projectRoot: root, saveWorkflow: () => assert.fail('must not write graph'),
     resolveWorkflowPath: uri => path.resolve(root, uri),
     workflowReference: uri => path.relative(root, uri), resourceUrl: value => value,
   });
@@ -61,7 +49,7 @@ function harness(t, saveWorkflow = async () => {}) {
   });
   const workers = [];
   const run = async (instanceId, extra = {}) => {
-    await runtime.runWorkflow({uri: 'test.owf', instanceId, text, ...extra});
+    await runtime.runScript({name: 'test.py', instances: extra.instances || [instanceId], hash: 'a'.repeat(64), inputs: {}});
     for (const worker of runtime.sessions.keys()) if (!workers.includes(worker)) workers.push(worker);
   };
   return {runtime, processes, states, events, run, workers};
@@ -75,7 +63,7 @@ test('different instances run concurrently; duplicate instance is rejected witho
   assert.equal(h.runtime.running, true);
   assert.equal(h.states.at(-1).continuing, true);
   assert.equal(h.states.at(-1).sources.length, 2);
-  await assert.rejects(h.run('a'), /实例正在运行工作流：a/);
+  await assert.rejects(h.run('a'), /实例正在运行脚本：a/);
   assert.equal(h.processes.length, 2);
   assert.notEqual(h.processes[0].args.at(-1), h.processes[1].args.at(-1));
   h.processes[0].finish();
@@ -85,7 +73,7 @@ test('different instances run concurrently; duplicate instance is rejected witho
   assert.equal(h.runtime.running, false);
 });
 
-test('reservation blocks double clicks while the first launch is still saving', async t => {
+test('reservation blocks double clicks while the first launch is discovering devices', async t => {
   let release;
   const h = harness(t, () => new Promise(resolve => { release = resolve; }));
   const pending = h.run('a');
@@ -97,16 +85,16 @@ test('reservation blocks double clicks while the first launch is still saving', 
 
 test('finished parallel child can run independently while its sibling keeps running', async t => {
   const h = harness(t);
-  await h.run('a', {text: parallel});
+  await h.run('a', {instances: parallel});
   await assert.rejects(h.run('b'), /实例正在运行/);
   const worker = h.workers[0];
   const files = [...worker.watchedFiles.entries()];
   const [aFile] = files.find(([, watch]) => watch.instanceId === 'a');
   fs.writeFileSync(aFile, '{"type":"run_finished","status":"succeeded"}\n');
   worker.tickWatcher();
-  await h.run('a', {text: parallel, instanceRunIndex: 0});
+  await h.run('a', {instances: ['a']});
   assert.equal(h.processes.length, 2);
-  assert.equal(h.processes[1].args.includes('child.owf'), true);
+  assert.equal(h.processes[1].args.includes('test.py'), true);
   assert.equal(h.states.at(-1).sources.length, 3);
   const ids = h.states.at(-1).sources.map(source => source.id);
   assert.equal(new Set(ids).size, 3);
@@ -119,25 +107,23 @@ test('finished parallel child can run independently while its sibling keeps runn
 
 test('stopping one parallel source only sends its instance to the owning process', async t => {
   const h = harness(t);
-  await h.run('a', {text: parallel});
+  await h.run('a', {instances: parallel});
   await h.run('c');
   const source = h.states.at(-1).sources.find(item => item.instance === 'b');
   const cancelFiles = h.processes.map(child => child.args[child.args.indexOf('--cancel-file') + 1]);
   const [file] = [...h.workers[0].watchedFiles.entries()].find(([, watch]) => watch.instanceId === 'b');
-  const retryFile = file.replace(/\.jsonl$/, '-attempt-2.jsonl');
-  fs.writeFileSync(file, '{"type":"run_finished","status":"failed"}\n');
-  fs.writeFileSync(retryFile, '{"type":"run_started","status":"running"}\n');
+  fs.writeFileSync(file, '{"type":"run_started","status":"running"}\n');
   h.workers[0].tickWatcher();
   assert.equal(h.events.at(-1).log_source, source.id);
   assert.equal(h.events.at(-1).type, 'run_started');
-  await h.runtime.stopWorkflowInstance(source.id);
+  await h.runtime.stopScriptInstance(source.id);
   assert.equal(fs.readFileSync(cancelFiles[0], 'utf8'), '"b"\n');
   assert.equal(fs.existsSync(cancelFiles[1]), false);
   assert.ok(h.processes.every(child => child.exitCode === null));
-  fs.appendFileSync(retryFile, '{"type":"run_finished","status":"cancelled"}\n');
+  fs.appendFileSync(file, '{"type":"run_finished","status":"cancelled"}\n');
   h.workers[0].tickWatcher();
   await h.run('b');
-  await h.runtime.stopWorkflowInstance(source.id);
+  await h.runtime.stopScriptInstance(source.id);
   assert.equal(fs.readFileSync(cancelFiles[0], 'utf8'), '"b"\n');
 });
 
@@ -145,14 +131,14 @@ test('stop cancels every active process and also pending starts', async t => {
   const h = harness(t);
   await h.run('a');
   await h.run('b');
-  await h.runtime.stopWorkflow();
+  await h.runtime.stopScripts();
   assert.equal(h.runtime.running, false);
   assert.equal(h.states.at(-1).state, 'idle');
 
   let release;
   const pending = harness(t, () => new Promise(resolve => { release = resolve; }));
   const launch = pending.run('a');
-  await pending.runtime.stopWorkflow();
+  await pending.runtime.stopScripts();
   release();
   await launch;
   assert.equal(pending.processes.length, 0);
@@ -161,22 +147,38 @@ test('stop cancels every active process and also pending starts', async t => {
 
 test('failed preparation releases its reservation so the user can try again', async t => {
   let fail = true;
-  const h = harness(t, async () => { if (fail) throw new Error('save failed'); });
-  await assert.rejects(h.run('a'), /save failed/);
+  const h = harness(t, async () => { if (fail) throw new Error('discovery failed'); });
+  await assert.rejects(h.run('a'), /discovery failed/);
   assert.equal(h.runtime.running, false);
   fail = false;
   await h.run('a');
   assert.equal(h.processes.length, 1);
 });
 
-test('failed parallel children stay reserved for supervisor retries', async t => {
+test('a failed Python instance can be restarted without releasing its sibling', async t => {
   const h = harness(t);
-  await h.run('a', {text: parallel});
+  await h.run('a', {instances: parallel});
   const worker = h.workers[0];
   const [file] = [...worker.watchedFiles.entries()].find(([, watch]) => watch.instanceId === 'a');
   fs.writeFileSync(file, '{"type":"run_finished","status":"failed"}\n');
   worker.tickWatcher();
-  await assert.rejects(h.run('a'), /实例正在运行/);
-  await h.run('c');
+  await assert.rejects(h.run('b'), /实例正在运行/);
+  await h.run('a');
+  assert.equal(h.processes.length, 2);
+});
+
+test('Python scripts reserve ordered instances without parsing or saving a graph', async t => {
+  const h = harness(t);
+  const hash = 'a'.repeat(64);
+  const run = (name, instances) => h.runtime.runScript({name, instances, hash, inputs: {次数: 2}});
+  await run('御魂.py', ['b', 'a']);
+  const args = h.processes[0].args;
+  assert.deepEqual(args.slice(args.indexOf('run-script'), args.indexOf('--events-file')),
+    ['run-script', '御魂.py', '--instance', 'b', '--instance', 'a', '--source-hash', hash, '--inputs', '-']);
+  assert.deepEqual(JSON.parse(h.processes[0].stdin.read()), {次数: 2});
+  await assert.rejects(h.run('a'), /正在运行/);
+  await assert.rejects(run('../outside.py', ['c']), /有效/);
+  await assert.rejects(run('御魂.py', ['c', 'c']), /无效/);
+  await run('活动循环.py', ['c']);
   assert.equal(h.processes.length, 2);
 });

@@ -298,3 +298,9 @@
 .overview-config-switch > span::after { content: ''; width: 14px; height: 14px; position: absolute; top: 2px; left: 2px; border-radius: 50%; background: #d7dade; transition: transform .15s; }
 .overview-config-switch input:checked + span { background: #31769d; }
 .overview-config-switch input:checked + span::after { transform: translateX(14px); }
+
+.python-workspace[hidden], .python-workspace [hidden] { display: none; }
+.python-workspace {
+  flex: 1;
+  min-height: 0;
+}

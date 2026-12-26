@@ -1,4 +1,4 @@
-"""stdio MCP entry point for the oooonmyoji template factory."""
+"""stdio MCP entry point for AutoFlow Studio."""
 
 from __future__ import annotations
 
@@ -25,18 +25,21 @@ from .approval import (
     ApprovalBroker,
 )
 from .files import FileError, ProjectFiles, summarize_payload
+from .maintenance import Maintenance, image_payload
 from .service import PROJECT_GUIDE, ProjectContextService
+from .workflow_tests import WorkflowTests
+from .script_tools import register_script_tools
 
 
 SERVER_NAME = "autoflow-template-factory"
-SERVER_TITLE = "AutoFlow Studio 模板工厂"
-# Mirrors the desktop shell version until the project publishes release tags.
-SERVER_VERSION = "0.1.0"
+SERVER_TITLE = "AutoFlow Studio"
+SERVER_VERSION = "0.2.0"
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 _project_root = PROJECT_ROOT
 _config_path: Path | None = None
 _service: ProjectContextService | None = None
 _approval: ApprovalBroker | None = None
+_tests = WorkflowTests()
 
 mcp = MCPServer(
     SERVER_NAME,
@@ -62,7 +65,7 @@ def server_info() -> dict[str, Any]:
         "device_read_tools_enabled": True,
         "execution_tools_enabled": True,
         "execution_requires_approval": True,
-        "phase": "template-capture-and-generation",
+        "phase": "python-authoring-and-diagnostics",
     }
     for package in ("mcp", "mcp-types"):
         try:
@@ -78,6 +81,7 @@ def server_info() -> dict[str, Any]:
         write_scope="workflows/generated/, assets/templates/generated/, plus approval-gated project writes",
     )
     result.update(_broker().info())
+    result["execution_requires_approval"] = result["approval_mode"] == MODE_ASK
     return result
 
 
@@ -88,6 +92,9 @@ def _broker() -> ApprovalBroker:
     if _approval is None:
         _approval = ApprovalBroker(project_root=_project_root, mode=MODE_ASK, timeout_seconds=DEFAULT_TIMEOUT_SECONDS)
     return _approval
+
+
+register_script_tools(mcp, _broker)
 
 
 def _files() -> ProjectFiles:
@@ -169,7 +176,7 @@ def _image_tool_result(payload: dict[str, Any]) -> CallToolResult:
     return CallToolResult(
         content=[
             TextContent(type="text", text=json.dumps(metadata, ensure_ascii=False, indent=2)),
-            ImageContent(type="image", data=image_base64, mime_type="image/png"),
+            ImageContent(type="image", data=image_base64, mime_type=payload.get("image_mime_type", "image/png")),
         ],
         structured_content=metadata,
         is_error=metadata.get("ok") is False,
@@ -630,6 +637,195 @@ def delete_project_file(path: str) -> CallToolResult:
     return _files_result(lambda: _files().delete(path))
 
 
+def _maintenance_result(
+    tool: str, risk: str, summary: str, payload: dict[str, Any],
+    operation: Callable[[Maintenance], dict[str, Any]], *, image: bool = False,
+) -> CallToolResult:
+    denied = _gate(tool=tool, risk=risk, summary=summary, payload=payload)
+    if denied is not None:
+        return denied
+
+    def dispatch() -> dict[str, Any]:
+        return operation(Maintenance(_context()))
+
+    if not image:
+        return _files_result(dispatch)
+    try:
+        return _image_tool_result(dispatch())
+    except FileError as exc:
+        return _structured_result(exc.payload())
+    except Exception as exc:
+        return _tool_error_result(exc)
+
+
+@mcp.tool()
+def validate_owf(text: str) -> CallToolResult:
+    """Validate native .owf text, including graph and runtime semantics."""
+    return _files_result(lambda: _context().validate_owf(text))
+
+
+@mcp.tool()
+def save_owf_template(text: str, name: str, overwrite: bool = False) -> CallToolResult:
+    """Validate and save native .owf text in the generated workflows directory."""
+    return _files_result(lambda: _context().save_workflow(None, name, overwrite=overwrite, owf_text=text))
+
+
+@mcp.tool()
+def edit_workflow_node(
+    workflow: str, node_id: str, changes: dict[str, Any], revision: str | None = None,
+) -> CallToolResult:
+    """Preview a validated node edit; pass the revision to save. Params merge by key."""
+    return _maintenance_result(
+        "edit_workflow_node", RISK_WRITE if revision is not None else RISK_READ,
+        f"{'保存' if revision is not None else '预览'}工作流 {workflow} 的节点 {node_id}",
+        {"workflow": workflow, "node_id": node_id, "changes": changes, "revision": revision},
+        lambda maintenance: maintenance.edit_workflow(workflow, node_id, changes, revision),
+    )
+
+
+@mcp.tool()
+def get_workflow_history(workflow: str, version: str | None = None) -> CallToolResult:
+    """List workflow versions or read one desktop-compatible snapshot."""
+    return _maintenance_result(
+        "get_workflow_history", RISK_READ, f"读取工作流 {workflow} 的版本历史",
+        {"workflow": workflow, "version": version}, lambda maintenance: maintenance.workflow_history(workflow, version),
+    )
+
+
+@mcp.tool()
+def list_run_history(limit: int = 20, workflow: str | None = None, instance_id: str | None = None) -> CallToolResult:
+    """List persisted runs from all clients using this project's artifact directory."""
+    return _maintenance_result(
+        "list_run_history", RISK_READ, "查询项目运行历史",
+        {"limit": limit, "workflow": workflow, "instance_id": instance_id},
+        lambda maintenance: maintenance.list_runs(limit, workflow, instance_id),
+    )
+
+
+@mcp.tool()
+def get_run_details(run_id: str, node_id: str | None = None, include_image: bool = True) -> CallToolResult:
+    """Read a persistent run ID, matching steps and overlays, and its final screenshot if available."""
+    return _maintenance_result(
+        "get_run_details", RISK_READ, f"读取运行 {run_id} 的诊断数据",
+        {"run_id": run_id, "node_id": node_id, "include_image": include_image},
+        lambda maintenance: maintenance.run_details(run_id, node_id, include_image), image=True,
+    )
+
+
+@mcp.tool()
+def read_project_image(path: str) -> CallToolResult:
+    """Return a project PNG or JPEG (up to 16 MiB), including saved step screenshots."""
+    return _maintenance_result(
+        "read_project_image", RISK_READ, f"读取项目图片 {path}", {"path": path},
+        lambda maintenance: {"ok": True, **image_payload(maintenance.files.resolve(path))}, image=True,
+    )
+
+
+@mcp.tool()
+def get_live_workflow_frame(instance_id: str = "mumu-0") -> CallToolResult:
+    """Request and read a recent runtime frame with node, OCR, matching and click overlays."""
+    return _maintenance_result(
+        "get_live_workflow_frame", RISK_READ, f"读取实例 {instance_id} 的运行画面", {"instance_id": instance_id},
+        lambda maintenance: maintenance.live_frame(instance_id), image=True,
+    )
+
+
+@mcp.tool()
+def start_workflow_test(
+    workflow: str, node_ids: list[str], instance_id: str = "mumu-0",
+    images: list[str] | None = None, parameter_overrides: dict[str, dict[str, Any]] | None = None,
+    inputs: dict[str, Any] | None = None, rounds: int = 1, single_step: bool = False,
+    breakpoints: list[str] | None = None, timeout_seconds: int = 300, text: str | None = None,
+    variables: dict[str, Any] | None = None, outputs: dict[str, Any] | None = None,
+    expectations: list[dict[str, Any]] | None = None,
+) -> CallToolResult:
+    """Start the node test bench. Images select offline vision-only mode; otherwise use a live instance."""
+    request: dict[str, Any] = {
+        "nodeIds": node_ids, "instanceId": instance_id, "images": images or [],
+        "mode": "offline" if images else "live", "parameterOverrides": parameter_overrides or {},
+        "inputs": inputs or {}, "rounds": rounds, "singleStep": single_step, "breakpoints": breakpoints or [],
+        "variables": variables or {}, "outputs": outputs or {}, "expectations": expectations or [],
+    }
+
+    def start(maintenance: Maintenance) -> dict[str, Any]:
+        if not 1 <= rounds <= 100 or (images and (len(images) > 100 or rounds * len(images) > 1000)):
+            raise FileError("invalid_rounds", "use 1–100 rounds, at most 100 images and 1000 image rounds")
+        files = [maintenance.files.resolve(path) for path in images or []]
+        for path in files:
+            if not path.is_file() or path.stat().st_size > 16 * 1024 * 1024:
+                raise FileError("invalid_image", f"missing or oversized image: {path.name}")
+        request["images"] = [str(path) for path in files]
+        if text is None:
+            path = maintenance.service.loader.path_for(workflow)
+            with path.open("rb") as stream:
+                source = stream.read(512 * 1024 + 1).decode("utf-8")
+        else:
+            source = text
+        if not source.strip() or len(source.encode("utf-8")) > 512 * 1024:
+            raise FileError("invalid_workflow", "workflow text must be non-empty and at most 512 KiB")
+        request["text"] = source
+        return _tests.start(maintenance.config.config_path, maintenance.service.project_root, request, timeout_seconds)
+
+    return _maintenance_result(
+        "start_workflow_test", RISK_READ if images else RISK_EXECUTE,
+        f"{'离线视觉' if images else '设备'}测试 {workflow} 的 {len(node_ids)} 个指定节点",
+        {"workflow": workflow, **request, "timeout_seconds": timeout_seconds, "text": text}, start,
+    )
+
+
+@mcp.tool()
+def get_workflow_test_status(test_id: str, after: int = 0) -> CallToolResult:
+    """Poll a test and read recent events after a cursor, plus its report path when finished."""
+    denied = _gate(tool="get_workflow_test_status", risk=RISK_READ, summary=f"查看节点测试 {test_id}",
+                   payload={"test_id": test_id, "after": after})
+    return denied if denied is not None else _files_result(lambda: _tests.status(test_id, after))
+
+
+@mcp.tool()
+def control_workflow_test(test_id: str, command: str) -> CallToolResult:
+    """Send pause, step, continue or stop to a node test in the current session."""
+    denied = _gate(tool="control_workflow_test", risk=RISK_EXECUTE, summary=f"控制节点测试 {test_id}: {command}",
+                   payload={"test_id": test_id, "command": command})
+    return denied if denied is not None else _files_result(lambda: _tests.command(test_id, command))
+
+
+@mcp.tool()
+def get_supervisor_status() -> CallToolResult:
+    """Inspect the CLI supervisor for the configured project."""
+    return _maintenance_result(
+        "get_supervisor_status", RISK_READ, "查看 CLI 监督器状态", {},
+        lambda maintenance: maintenance.supervisor_status(),
+    )
+
+
+@mcp.tool()
+def cancel_supervised_run(run_id: str) -> CallToolResult:
+    """Cancel a persistent run ID owned by the matching, running CLI supervisor."""
+    return _maintenance_result(
+        "cancel_supervised_run", RISK_EXECUTE, f"停止监督器运行 {run_id}", {"run_id": run_id},
+        lambda maintenance: maintenance.cancel_supervised_run(run_id),
+    )
+
+
+@mcp.tool()
+def list_schedules() -> CallToolResult:
+    """List configured tasks, saved scheduler state and supervisor status."""
+    return _maintenance_result(
+        "list_schedules", RISK_READ, "查看项目调度任务", {}, lambda maintenance: maintenance.schedules(),
+    )
+
+
+@mcp.tool()
+def edit_schedule(task_id: str, task: dict[str, Any] | None = None, revision: str | None = None) -> CallToolResult:
+    """Preview or apply a scheduled task upsert. Use null task to preview removal, then pass revision to apply."""
+    risk = RISK_READ if revision is None else RISK_DELETE if task is None else RISK_WRITE
+    return _maintenance_result(
+        "edit_schedule", risk, f"{'保存' if revision else '预览'}调度任务 {task_id}",
+        {"task_id": task_id, "task": task, "revision": revision},
+        lambda maintenance: maintenance.edit_schedule(task_id, task, revision),
+    )
+
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -703,6 +899,7 @@ def main(argv: list[str] | None = None) -> None:
     finally:
         if _service is not None:
             _service.runs.close()
+        _tests.close()
 
 
 if __name__ == "__main__":

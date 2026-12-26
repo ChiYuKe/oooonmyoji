@@ -1,11 +1,10 @@
 import { isAppearanceTheme, themeColorScheme, themeBackground, type AppearanceTheme } from '../shared/appearance';
 import path from 'node:path';
-import { AiAssistant } from './aiAssistant';
+import { ScriptFiles } from './scriptFiles';
 import { SoulService } from './soulService';
 import { listCommunityBuilds, uploadCommunityBuild, deleteCommunityBuild, getCommunityAccount, renameCommunityAccount, startCommunityLogin, pollCommunityLogin, cancelCommunityLogin, openCommunityLogin, logoutCommunityAccount, listCommunityOwnedBuilds } from './soulCommunityService';
 import { HeroOwnershipService } from './heroOwnershipService';
 import { HeroPanelService } from './heroPanelService';
-import { loadAiImage } from './ai-images';
 import { copyPngToClipboard } from './clipboardImage';
 import { pathToFileURL } from 'node:url';
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, copyFileSync } from 'node:fs';
@@ -20,7 +19,6 @@ import {
   net,
   nativeImage,
   clipboard,
-  safeStorage,
   nativeTheme,
   protocol,
   screen,
@@ -33,17 +31,15 @@ import type {
   McpApprovalDecision,
   McpApprovalRequest,
   RoiCaptureRequest,
-  RunWorkflowRequest,
+  RunScriptRequest,
   RuntimeDebugSettings,
   RuntimeResourceStatus,
   RuntimeResourceVariantId,
-  SaveCanvasRequest,
   SaveTemplateRequest,
   TemplateCheckRequest,
   VisionCommand,
   VisionStreamEvent,
 } from '../shared/contracts';
-import { chooseRuntimeInstance } from './core/runtimeInstances';
 import {
   clampLiveViewInterval,
   createLiveViewEnvironment,
@@ -52,16 +48,11 @@ import {
   readLiveViewFrame,
 } from './liveView';
 import { MCP_APPROVAL_DIRNAME, McpApprovalBridge } from './mcpApproval';
-import { ProjectService } from './projectService';
+import { ProjectResources } from './projectResources';
 import { RuntimeService } from './runtimeService';
 import { RuntimeResourceManager } from './runtimeResources';
 import { VisionStream } from './visionStream';
 import { YoloLiveWorker } from './yoloLiveWorker';
-import { WorkflowTestService } from './workflowTestService';
-import type { WorkflowTestInit, WorkflowTestRequest, TestCommand, TestNodeDraft, TestNodeAdded } from '../shared/workflow-testing';
-import { validateTestNode } from '../shared/node-test';
-import { TestNodeTransfers } from './testNodeTransfer';
-import { loadActionCatalog } from './core/catalog';
 import {
   MIN_WINDOW_HEIGHT,
   MIN_WINDOW_WIDTH,
@@ -80,9 +71,7 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | undefined;
 let setupWindow: BrowserWindow | undefined;
-/** 画布性能基准窗口（仅 `ONMYOJI_BENCHMARK=1` 时创建）。 */
-let benchmarkWindow: BrowserWindow | undefined;
-let project: ProjectService;
+let project: ProjectResources;
 let runtime: RuntimeService;
 let souls: SoulService | undefined;
 let heroOwnership: HeroOwnershipService | undefined;
@@ -90,11 +79,6 @@ let heroPanels: HeroPanelService | undefined;
 let rendererServer: Server | undefined;
 let rendererBaseUrl = '';
 let visionTestWindow: BrowserWindow | undefined;
-let workflowTestWindow: BrowserWindow | undefined;
-let workflowTestService: WorkflowTestService | undefined;
-let workflowTestInit: WorkflowTestInit | undefined;
-const workflowTestImages = new Set<string>();
-const testNodeTransfers = new TestNodeTransfers();
 let visionTestStream: VisionStream | undefined;
 let visionTestInstanceId = '';
 let liveViewWindow: BrowserWindow | undefined;
@@ -245,38 +229,6 @@ function stopVisionTestStream(): void {
   const stream = visionTestStream;
   visionTestStream = undefined;
   if (stream) void stream.stop();
-}
-
-function openWorkflowTestWindow(init: WorkflowTestInit): void {
-  if (workflowTestWindow && !workflowTestWindow.isDestroyed()) {
-    if (workflowTestService?.running) throw new Error('测试台正在运行，请先停止测试再打开另一份流程');
-    workflowTestInit = init;
-    workflowTestWindow.webContents.send('test:event', { type: 'init', init });
-    workflowTestWindow.focus();
-    return;
-  }
-  workflowTestInit = init;
-  workflowTestImages.clear();
-  const window = new BrowserWindow({
-    width: 1450, height: 950, minWidth: 1050, minHeight: 700, show: false,
-    icon: appIconPath, title: '节点试验台', backgroundColor: themeBackground(readTheme()),
-    frame: false,
-    autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, '..', 'preload', 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true },
-  });
-  const service = new WorkflowTestService(project.projectRoot);
-  workflowTestWindow = window;
-  workflowTestService = service;
-  service.on('event', (event) => { if (!window.isDestroyed()) window.webContents.send('test:event', event); });
-  void window.loadURL(`${rendererBaseUrl}/workflow-test.html`);
-  window.once('ready-to-show', () => window.show());
-  window.on('maximize', () => window.webContents.send('window:maximized', true));
-  window.on('unmaximize', () => window.webContents.send('window:maximized', false));
-  window.once('closed', () => {
-    // Keep the service registered until it exits, so another run cannot race its device input.
-    if (workflowTestWindow === window) workflowTestWindow = undefined;
-    void service.dispose().finally(() => { if (workflowTestService === service) workflowTestService = undefined; });
-  });
 }
 
 function openVisionTestWindow(instanceId: string): void {
@@ -498,45 +450,12 @@ function registerIpc(): void {
     resolve(decision);
   });
 
-  ipcMain.handle('project:bootstrap', async () => project.bootstrap(await runtime.listInstances()));
-  const ai = new AiAssistant(path.join(app.getPath('userData'), 'ai-settings.json'), {
-    available: () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
-    encrypt: (value) => safeStorage.encryptString(value),
-    decrypt: (value) => safeStorage.decryptString(value),
-  }, net.fetch.bind(net), relative => loadAiImage(project.projectRoot, relative, nativeImage.createFromBuffer));
-  ipcMain.handle('ai:settings', () => ai.getSettings());
-  ipcMain.handle('ai:save-settings', (_event, value) => ai.saveSettings(value));
-  ipcMain.handle('ai:test', () => ai.testConnection());
-  ipcMain.handle('ai:suggest', (_event, value) => ai.suggest(value));
-  ipcMain.handle('project:get-workflow-init', async (_event, uri: string, selectedInstance: string, canGoBack: boolean) => {
-    const instances = await runtime.listInstances();
-    const selected = chooseRuntimeInstance(instances, selectedInstance);
-    const init = await project.getWorkflowInit(uri, selected, canGoBack);
-    init.instances = instances;
-    init.selectedInstance = selected;
-    return init;
-  });
-  ipcMain.handle('project:save-workflow', (_event, uri: string, text: string) => project.saveWorkflow(uri, text));
-  ipcMain.handle('project:get-editing-library', () => project.editingLibrary.list());
-  ipcMain.handle('project:update-editing-library', (_event, change) => project.editingLibrary.update(change));
-  ipcMain.handle('project:list-workflow-history', (_event, uri: string) => project.listWorkflowHistory(uri));
-  ipcMain.handle('project:read-workflow-history', (_event, uri: string, id: string) => project.readWorkflowHistory(uri, id));
-  ipcMain.handle('project:create-workflow', (_event, parentPath?: string) => project.createWorkflow(parentPath));
-  ipcMain.handle('project:create-reusable-function', (_event, name: string, text: string) => project.createReusableFunction(name, text));
-  ipcMain.handle('project:open-workflow-file', (_event, uri: string) => project.openWorkflowFile(uri));
-  ipcMain.handle('project:open-content-item', (_event, relativePath: string) => project.openContentItem(relativePath));
-  ipcMain.handle('project:move-content', (_event, request) => project.moveContent(request));
-  ipcMain.handle('project:copy-content', (_event, request) => project.copyContent(request));
-  ipcMain.handle('project:list-content-folders', () => project.listContentFolders());
-  ipcMain.handle('project:create-content-folder', (_event, request) => project.createContentFolder(request));
-  ipcMain.handle('project:rename-content', (_event, request) => project.renameContent(request));
-  ipcMain.handle('project:delete-content', (_event, relativePath: string) => project.deleteContent(relativePath));
-  ipcMain.handle('project:reference-graph', (_event, target: string) => project.getReferenceGraph(target));
-  ipcMain.handle('project:read-content-preview', (_event, relativePath: string) => project.readContentPreview(relativePath));
+  ipcMain.handle('project:bootstrap', async () => ({
+    projectRoot: project.projectRoot,
+  }));
   ipcMain.handle('project:list-assets', () => project.listAssets());
   ipcMain.handle('project:read-asset-data', (_event, paths: string[]) => project.readAssetData(paths));
   ipcMain.handle('project:save-template', (_event, request: SaveTemplateRequest) => project.saveTemplate(request));
-  ipcMain.handle('project:save-canvas', (event, request: SaveCanvasRequest) => project.saveCanvas(ownerWindow(event), request));
   ipcMain.handle('project:copy-image', (event, dataUrl: unknown) => {
     ownerWindow(event);
     return copyPngToClipboard(dataUrl, items => clipboard.write(items), nativeImage.createFromDataURL);
@@ -547,14 +466,14 @@ function registerIpc(): void {
     if (typeof id !== 'string' || !(await runtime.listInstances()).some(item => item.id === id)) {
       throw new Error('所选实例已离线，请启动模拟器后重试');
     }
-    if (runtime.running || workflowTestService?.running || souls?.running || heroOwnership?.running) {
+    if (runtime.running || souls?.running || heroOwnership?.running) {
       throw new Error('请先停止工作流、节点测试或数据读取，再读取模拟器画面');
     }
     return runtime.captureDuelScreen(id);
   });
   ipcMain.handle('duel:recognize-screen', (_event, dataUrl: unknown, roi: unknown) => {
     if (typeof dataUrl !== 'string' || !roi || typeof roi !== 'object') throw new Error('请先选择截图区域');
-    if (runtime.running || workflowTestService?.running || souls?.running || heroOwnership?.running) {
+    if (runtime.running || souls?.running || heroOwnership?.running) {
       throw new Error('请先停止工作流、节点测试或数据读取，再识别画面区域');
     }
     return runtime.recognizeDuelScreen(dataUrl, roi as import('../shared/contracts').DuelScreenRoi);
@@ -579,7 +498,7 @@ function registerIpc(): void {
   ipcMain.handle('heroes:base-panel', (_event, request: unknown) => heroPanels!.load(request));
   ipcMain.handle('heroes:detect', async (_event, id: unknown) => {
     if (typeof id !== 'string' || !(await runtime.listInstances()).some(item => item.id === id)) throw new Error('所选实例已离线，请启动模拟器后刷新实例');
-    if (runtime.running || runtime.recognizingDuelScreen || workflowTestService?.running || souls?.running) throw new Error('请先停止工作流、节点测试、画面识别或御魂获取，再检测仓库');
+    if (runtime.running || runtime.recognizingDuelScreen || souls?.running) throw new Error('请先停止脚本、画面识别或御魂获取，再检测仓库');
     return heroOwnership!.fetch(id);
   });
   ipcMain.handle('heroes:cancel', (_event, id: unknown) => typeof id === 'string' ? heroOwnership?.cancel(id) : undefined);
@@ -587,7 +506,7 @@ function registerIpc(): void {
     if (typeof instanceId !== 'string' || !(await runtime.listInstances()).some((item) => item.id === instanceId)) {
       throw new Error('所选实例已离线，请刷新实例列表');
     }
-    if (runtime.running || runtime.recognizingDuelScreen || workflowTestService?.running || heroOwnership?.running) throw new Error('请先停止工作流、节点测试、画面识别或仓库检测，再获取御魂');
+    if (runtime.running || runtime.recognizingDuelScreen || heroOwnership?.running) throw new Error('请先停止脚本、画面识别或仓库检测，再获取御魂');
     return souls!.fetch(instanceId);
   });
   // 载入上次保存的快照：实例可以已经离线，所以这里不校验在线状态。
@@ -596,79 +515,52 @@ function registerIpc(): void {
     return souls!.load(instanceId);
   });
   ipcMain.handle('souls:cancel', (_event, instanceId: unknown) => typeof instanceId === 'string' ? souls?.cancel(instanceId) : undefined);
-  ipcMain.handle('runtime:run-workflow', (_event, request: RunWorkflowRequest) => {
-    if (souls?.running || heroOwnership?.running) throw new Error('正在读取游戏数据，请等待完成或取消后再运行工作流');
-    if (workflowTestService?.usingDevice) throw new Error('脚本测试正在运行，请先停止测试');
-    // 先把观看请求登记下去，再 spawn 运行时：否则运行时启动初期的帧会被门控丢掉。
-    liveViewRequest?.begin(request.instanceId);
-    return runtime.runWorkflow(request);
+  const scriptFiles = new ScriptFiles(project.projectRoot);
+  function scriptOwner(event: IpcMainInvokeEvent): void {
+    if (ownerWindow(event) !== mainWindow || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('请从主窗口操作 Python 脚本');
+    }
+  }
+  ipcMain.handle('scripts:read', (event, name: string) => {
+    scriptOwner(event);
+    return scriptFiles.read(name);
   });
-  ipcMain.handle('runtime:stop-workflow', async () => {
+  ipcMain.handle('scripts:save', (event, name: string, source: string, hash: string | null) => {
+    scriptOwner(event);
+    return scriptFiles.save(name, source, hash);
+  });
+  ipcMain.handle('scripts:inspect', (event, name: string, source: string) => {
+    scriptOwner(event);
+    return runtime.inspectScript(name, source);
+  });
+  ipcMain.handle('scripts:replay', async (event, name: string, hash: string, inputs: Record<string, unknown>) => {
+    scriptOwner(event);
+    const result = await dialog.showOpenDialog(ownerWindow(event), { title: '选择离线回放 PNG 目录', properties: ['openDirectory'] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    return runtime.replayScript(name, hash, inputs, result.filePaths[0]);
+  });
+  ipcMain.handle('scripts:workspace', (event) => { scriptOwner(event); return runtime.scriptWorkspace(); });
+  function prepareDeviceRun(instance: string): void {
+    if (souls?.running || heroOwnership?.running) throw new Error('正在读取游戏数据，请等待完成或取消后再运行');
+    liveViewRequest?.begin(instance);
+  }
+  ipcMain.handle('scripts:run', (event, request: RunScriptRequest) => {
+    scriptOwner(event);
+    prepareDeviceRun(request.instances[0]);
+    return runtime.runScript(request);
+  });
+  ipcMain.handle('scripts:stop-all', async () => {
     liveViewRequest?.stop();
-    await runtime.stopWorkflow();
+    await runtime.stopScripts();
   });
-  ipcMain.handle('runtime:stop-workflow-instance', (_event, sourceId: string) =>
-    runtime.stopWorkflowInstance(sourceId));
+  ipcMain.handle('scripts:stop-instance', (_event, sourceId: string) =>
+    runtime.stopScriptInstance(sourceId));
   ipcMain.handle('runtime:get-debug-settings', () => runtime.getDebugSettings());
   ipcMain.handle('runtime:update-debug-settings', (_event, settings: RuntimeDebugSettings) => runtime.updateDebugSettings(settings));
   ipcMain.handle('runtime:capture-roi', (_event, request: RoiCaptureRequest) => runtime.captureRoi(request));
   ipcMain.handle('runtime:check-template', (_event, request: TemplateCheckRequest) => runtime.checkTemplate(request));
 
-  ipcMain.handle('test:open', (event, init: WorkflowTestInit) => {
-    if (ownerWindow(event) !== mainWindow) throw new Error('请从工作流编辑器打开测试台');
-    if (workflowTestService?.running && !workflowTestWindow) throw new Error('正在停止上一次测试，请稍后重试');
-    openWorkflowTestWindow(init);
-  });
-  const testOwner = (event: IpcMainInvokeEvent): void => {
-    if (ownerWindow(event) !== workflowTestWindow) throw new Error('请从节点试验台操作');
-  };
-  ipcMain.handle('test:init', (event) => { testOwner(event); return workflowTestInit; });
-  ipcMain.handle('test:images', async (event) => {
-    testOwner(event);
-    const result = await dialog.showOpenDialog(ownerWindow(event), { title: '选择离线测试截图', properties: ['openFile', 'multiSelections'], filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }] });
-    for (const file of result.filePaths) workflowTestImages.add(path.resolve(file));
-    return result.filePaths;
-  });
-  ipcMain.handle('test:start', (event, request: WorkflowTestRequest) => {
-    if (souls?.running || heroOwnership?.running) throw new Error('正在读取游戏数据，请等待完成或取消后再运行节点测试');
-    testOwner(event);
-    if (request.mode === 'live' && (runtime.running || visionTestStream?.running)) throw new Error('请先停止正在运行的脚本或画面测试');
-    if (request.images?.some((file) => !workflowTestImages.has(path.resolve(file)))) throw new Error('请通过选择截图按钮重新选择文件');
-    return workflowTestService?.start(request);
-  });
-  ipcMain.handle('test:command', (event, command: TestCommand) => { testOwner(event); workflowTestService?.command(command); });
-  ipcMain.handle('test:report', (event) => {
-    testOwner(event);
-    if (workflowTestService?.reportPath) shell.showItemInFolder(workflowTestService.reportPath);
-  });
-  ipcMain.handle('test:template', async (event) => {
-    testOwner(event);
-    const result = await dialog.showOpenDialog(ownerWindow(event), { title: '选择模板图片', properties: ['openFile'], filters: [{ name: '模板图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }] });
-    if (result.canceled || !result.filePaths[0]) return undefined;
-    const source = path.resolve(result.filePaths[0]);
-    const relative = path.relative(project.projectRoot, source);
-    if (relative && !relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative)) return relative.split(path.sep).join('/');
-    const folder = path.join(project.projectRoot, 'assets', 'templates'); mkdirSync(folder, { recursive: true });
-    const parsed = path.parse(source); let target = path.join(folder, parsed.base), index = 1;
-    while (existsSync(target)) target = path.join(folder, `${parsed.name}-${index++}${parsed.ext}`);
-    copyFileSync(source, target);
-    return path.relative(project.projectRoot, target).split(path.sep).join('/');
-  });
-  ipcMain.handle('test:add-node', async (event, draft: TestNodeDraft) => {
-    testOwner(event);
-    if (!workflowTestInit?.uri || !mainWindow || mainWindow.isDestroyed()) throw new Error('请先打开目标工作流');
-    const node = validateTestNode(draft, loadActionCatalog(project.projectRoot).all());
-    const id = await testNodeTransfers.add(workflowTestInit.uri, node, request => mainWindow!.webContents.send('test:add-node', request));
-    if (mainWindow && !mainWindow.isDestroyed()) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.focus(); }
-    return id;
-  });
-  ipcMain.handle('test:node-added', (event, result: TestNodeAdded) => {
-    if (ownerWindow(event) !== mainWindow) throw new Error('请从工作流编辑器操作');
-    testNodeTransfers.complete(result);
-  });
-
   ipcMain.handle('tools:open-vision-test', (_event, instanceId: string) => {
-    if (workflowTestService?.usingDevice) throw new Error('请先停止脚本测试');
     openVisionTestWindow(typeof instanceId === 'string' ? instanceId : '');
   });
   ipcMain.handle('tools:open-live-view', (_event, instanceId: string, yoloMode: unknown) => {
@@ -822,41 +714,6 @@ function isRendererUrl(url: string): boolean {
   }
 }
 
-/**
- * 画布性能基准窗口：隐藏的基准宿主页。
- *
- * 只在 `ONMYOJI_BENCHMARK=1` 时创建；窗口不可见、不接收输入，
- * 由 `desktop/scripts/canvas-benchmark.cjs` 通过调试端口读取测量结果。
- * 桌面端设计规则不允许「操控窗口做验证」，所以这里只提供一个可编程入口，不做鼠标模拟。
- */
-function createBenchmarkWindow(): BrowserWindow {
-  const window = new BrowserWindow({
-    width: 1920,
-    height: 1080,
-    // 不可见 + 不抢焦点：基准不参与正常使用，也不需要鼠标/键盘输入。
-    show: false,
-    frame: false,
-    icon: appIconPath,
-    title: 'AutoFlow Studio Canvas Benchmark',
-    backgroundColor: '#141414',
-    autoHideMenuBar: true,
-    webPreferences: {
-      preload: path.join(__dirname, '..', 'preload', 'preload.js'),
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-      webSecurity: true,
-      // 基准窗口永远不该被当成「后台标签」节流，否则帧间隔数据不可用。
-      backgroundThrottling: false,
-    },
-  });
-  // 隐藏窗口在部分平台上仍然拿不到渲染帧；基准不依赖帧间隔判定，但把窗口
-  // 标成不节流 + 允许渲染，能让帧间隔数据在与真实使用接近的条件下产生。
-  window.webContents.setBackgroundThrottling(false);
-  void window.loadURL(`${rendererBaseUrl}/canvas-benchmark.html`);
-  return window;
-}
-
 function createWindow(): BrowserWindow {
   // 用户布局：窗口位置、尺寸与最大化状态一并恢复。上一份几何落不到任何显示器
   // 工作区里（换屏/改分辨率）时退回默认窗口，交给系统居中。
@@ -996,7 +853,7 @@ function createSetupWindow(): BrowserWindow {
 async function initializeRuntimeServices(projectRoot: string): Promise<void> {
   if (runtimeInitialized) return;
   runtimeInitialized = true;
-  project = new ProjectService(projectRoot);
+  project = new ProjectResources(projectRoot);
   runtime = new RuntimeService(project);
   souls = new SoulService(projectRoot);
   heroOwnership = new HeroOwnershipService(projectRoot);
@@ -1117,7 +974,7 @@ function registerResourceIpc(projectRoot: string): void {
     );
   });
   ipcMain.handle('resources:activate', async (_event, value: unknown) => {
-    if (runtime?.running || visionTestStream?.running || workflowTestService?.running) throw new Error('有任务或测试正在运行，请先停止后再切换');
+    if (runtime?.running || visionTestStream?.running) throw new Error('有任务或测试正在运行，请先停止后再切换');
     const id = variantId(value);
     let result: RuntimeResourceStatus;
     if (resourceManager) {
@@ -1144,7 +1001,7 @@ function registerResourceIpc(projectRoot: string): void {
   });
   ipcMain.handle('resources:remove', (_event, value: unknown) => {
     if (!resourceManager) throw new Error('当前版本使用内置运行环境，无法删除');
-    if (runtime?.running || visionTestStream?.running || workflowTestService?.running) throw new Error('有任务或测试正在运行，请先停止后再管理运行环境');
+    if (runtime?.running || visionTestStream?.running) throw new Error('有任务或测试正在运行，请先停止后再管理运行环境');
     return resourceManager.remove(variantId(value));
   });
 }
@@ -1174,11 +1031,7 @@ app.whenReady().then(async () => {
     process.env.ONMYOJI_OCR_USE_GPU = resourceStatus.activeVariant === 'gpu' ? '1' : '0';
   }
   if (!resourceManager || resourceManager.status().ready) await initializeRuntimeServices(projectRoot);
-  // 画布性能基准：只加载基准宿主页（隐藏窗口），不创建主工作台窗口。
-  // 由 desktop/scripts/canvas-benchmark.cjs 通过调试端口驱动，不参与正常使用。
-  if (process.env.ONMYOJI_BENCHMARK === '1') {
-    benchmarkWindow = createBenchmarkWindow();
-  } else if (runtimeInitialized) {
+  if (runtimeInitialized) {
     mainWindow = createWindow();
   } else {
     setupWindow = createSetupWindow();
@@ -1205,7 +1058,6 @@ app.on('before-quit', (event) => {
       await souls?.dispose();
       await heroOwnership?.dispose();
       await runtime?.dispose();
-      await workflowTestService?.dispose();
       await liveViewYoloWorker?.stop();
       await liveViewYoloStream?.stop();
     } finally {

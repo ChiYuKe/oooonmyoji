@@ -1,0 +1,59 @@
+{
+  "schema_version": 2,
+  "name": "screen.tap",
+  "version": "1.0.0",
+  "entry": "builtin:TapScreenAction",
+  "description": "等待目标，复核并点击，确认目标消失。",
+  "parameters": {
+    "catalog": {
+      "type": "string",
+      "default": "party"
+    },
+    "screen": {
+      "type": "string",
+      "required": true,
+      "min_length": 1
+    },
+    "success_screen": {
+      "type": "string",
+      "default": ""
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "default": 20,
+      "min": 0
+    }
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string"
+      },
+      "iterations": {
+        "type": "integer"
+      }
+    },
+    "additionalProperties": false
+  },
+  "effects": {
+    "side_effect": true,
+    "retry": "unsafe"
+  },
+  "card": {
+    "rows": [
+      {
+        "param": "screen",
+        "label": "点击目标"
+      },
+      {
+        "param": "success_screen",
+        "label": "消失后确认"
+      },
+      {
+        "param": "timeout_seconds",
+        "label": "等待秒数"
+      }
+    ]
+  }
+}

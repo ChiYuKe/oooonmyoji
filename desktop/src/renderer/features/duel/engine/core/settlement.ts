@@ -42,8 +42,8 @@ export function settleEvents(
     events.push(event);
     for (const handler of dispatcher.handlersFor(event.phase)) {
       if (event.type === 'damage' && event.suppressSoulTriggers && handler.id.startsWith('soul:')) continue;
-      if (event.type === 'damage' && event.suppressTargetSoulTriggers && state.units[event.targetId]?.soulId
-        && handler.id.startsWith(`soul:${state.units[event.targetId]!.soulId}:`)) continue;
+      if (event.type === 'damage' && event.suppressTargetSoulTriggers && !handler.soulHitRole
+        && state.units[event.targetId]?.soulId && handler.id.startsWith(`soul:${state.units[event.targetId]!.soulId}:`)) continue;
       if ('suppressTargetPassiveTriggers' in event && event.suppressTargetPassiveTriggers && handler.id.startsWith('hero:')) {
         const targetHeroIds = event.type === 'damage'
           ? [state.units[event.targetId]?.heroId]

@@ -63,6 +63,7 @@ export class ProjectService {
   private readonly history: WorkflowHistory;
   readonly editingLibrary: ProjectEditingLibrary;
   private readonly saveQueues = new Map<string, Promise<void>>();
+  private workflowCopyQueue: Promise<unknown> = Promise.resolve();
 
   constructor(readonly projectRoot: string) {
     this.projectRoot = path.resolve(projectRoot);
@@ -605,14 +606,49 @@ export class ProjectService {
     if (folder !== root && !folder.startsWith(`${root}/`)) throw new Error(`文件只能复制到 ${root}/ 目录内`);
     const target = this.resolveContentLocation(folder);
     if (!(await fs.promises.stat(target.absolute)).isDirectory()) throw new Error('目标文件夹不存在');
+    if (source.kind !== 'workflow') return this.copyContentFile(source, folder);
+    const copy = this.workflowCopyQueue.catch(() => {}).then(() => this.copyContentFile(source, folder));
+    this.workflowCopyQueue = copy;
+    return copy;
+  }
+
+  private async copyContentFile(source: ContentFileLocation, folder: string): Promise<string> {
     const extension = path.posix.extname(source.relative);
     const stem = path.posix.basename(source.relative, extension);
+    let workflowCopy: string | undefined;
+    let workflowNames: Set<string> | undefined;
+    if (source.kind === 'workflow') {
+      // Bare workflow filenames must resolve to a single file across the project.
+      workflowNames = new Set((await this.workflowFiles()).map((file) => path.basename(file).toLowerCase()));
+      const original = await fs.promises.readFile(source.absolute, 'utf8');
+      try {
+        const document = parseDocument(original, source.relative);
+        workflowCopy = emitDocument({ ...document, id: `workflow_copy_${randomUUID()}` });
+      } catch {
+        // Preserve unparseable documents so their copies can still be repaired in the editor.
+        workflowCopy = original;
+      }
+    }
     // Exclusive creation prevents overwriting existing files, including concurrent copies.
     for (let index = 0; index < 10000; index++) {
       const name = index === 0 ? `${stem}${extension}` : `${stem} (副本${index === 1 ? '' : ` ${index}`})${extension}`;
+      if (workflowNames?.has(name.toLowerCase())) continue;
       const relative = path.posix.join(folder, name);
       try {
-        await fs.promises.copyFile(source.absolute, this.resolveContentLocation(relative).absolute, fs.constants.COPYFILE_EXCL);
+        const absolute = this.resolveContentLocation(relative).absolute;
+        if (workflowCopy === undefined) {
+          await fs.promises.copyFile(source.absolute, absolute, fs.constants.COPYFILE_EXCL);
+        } else {
+          const file = await fs.promises.open(absolute, 'wx');
+          try {
+            await file.writeFile(workflowCopy, 'utf8');
+          } catch (error) {
+            await file.close();
+            await fs.promises.unlink(absolute);
+            throw error;
+          }
+          await file.close();
+        }
         return relative;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;

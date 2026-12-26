@@ -14,7 +14,6 @@
   <link rel="stylesheet" href="/theme/theme.css">
   <script src="/theme/theme.js"></script>
   <link rel="stylesheet" href="/workbench/workbench.css">
-  <link rel="stylesheet" href="/legacy/editing-tools.css">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -24,15 +23,9 @@
         <div class="menu-root">
           <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">编辑</button>
           <div class="titlebar-dropdown" role="menu">
-            <button type="button" role="menuitem" data-editor-command="undo" data-shortcut="editor.undo"><span>撤销</span><kbd>Ctrl+Z</kbd></button>
-            <button type="button" role="menuitem" data-editor-command="redo" data-shortcut="editor.redo"><span>重做</span><kbd>Ctrl+Shift+Z / Ctrl+Y</kbd></button>
-            <div class="menu-separator" role="separator"></div>
-            <button type="button" role="menuitem" data-editor-command="cut" data-shortcut="editor.cut"><span>剪切</span><kbd>Ctrl+X</kbd></button>
-            <button type="button" role="menuitem" data-editor-command="copy" data-shortcut="editor.copy"><span>复制</span><kbd>Ctrl+C</kbd></button>
-            <button type="button" role="menuitem" data-editor-command="paste" data-shortcut="editor.paste"><span>粘贴</span><kbd>Ctrl+V</kbd></button>
-            <button type="button" role="menuitem" data-editor-command="deleteSelection" data-shortcut="editor.delete"><span>删除所选</span><kbd>Delete</kbd></button>
-            <div class="menu-separator" role="separator"></div>
-            <button type="button" role="menuitem" data-desktop-command="save" data-shortcut="editor.save"><span>保存工作流</span><kbd>Ctrl+S</kbd></button>
+            <button type="button" role="menuitem" data-python-command="new"><span>新建脚本</span></button>
+            <button type="button" role="menuitem" data-python-command="save"><span>保存脚本</span><kbd>Ctrl+S</kbd></button>
+            <button type="button" role="menuitem" data-python-command="check"><span>检查脚本</span><kbd>Ctrl+Enter</kbd></button>
             <div class="menu-separator" role="separator"></div>
             <button type="button" role="menuitem" data-app-command="settings"><span>设置</span></button>
           </div>
@@ -40,28 +33,17 @@
         <div class="menu-root">
           <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">窗口</button>
           <div class="titlebar-dropdown" role="menu">
-            <button type="button" role="menuitemcheckbox" data-workbench-panel="workflow" aria-checked="true" disabled title="固定根模块"><span>工作流编辑器</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-workbench-panel="overview" aria-checked="true"><span>概览</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-workbench-panel="contentBrowser" aria-checked="true"><span>内容浏览器</span><span class="menu-check">✓</span></button>
+            <button type="button" role="menuitemcheckbox" data-workbench-panel="overview" aria-checked="true" disabled><span>Python 脚本</span><span class="menu-check">✓</span></button>
             <button type="button" role="menuitemcheckbox" data-workbench-panel="settings" aria-checked="true"><span>设置</span><span class="menu-check">✓</span></button>
             <button type="button" role="menuitemcheckbox" data-workbench-panel="onmyojiTeamBuilder" aria-checked="false"><span>式神图鉴</span><span class="menu-check">✓</span></button>
             <button type="button" role="menuitemcheckbox" data-workbench-panel="soulCalculator" aria-checked="false"><span>御魂计算</span><span class="menu-check">✓</span></button>
             <button type="button" role="menuitemcheckbox" data-workbench-panel="soulOptimizer" aria-checked="false"><span>御魂配装</span><span class="menu-check">✓</span></button>
             <button type="button" role="menuitemcheckbox" data-workbench-panel="duelPrediction" aria-checked="false"><span>对弈竞猜</span><span class="menu-check">✓</span></button>
             <button type="button" role="menuitemcheckbox" data-workbench-panel="soulCommunityUpload" aria-checked="false"><span>上传御魂方案</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-workbench-panel="referenceViewer" aria-checked="false"><span>引用查看器</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-workbench-panel="variableReferences" aria-checked="false"><span>变量引用</span><span class="menu-check">✓</span></button>
-            <div class="menu-separator" role="separator"></div>
-            <button type="button" role="menuitemcheckbox" data-dock-panel="structure" aria-checked="true"><span>结构</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-dock-panel="palette" aria-checked="true"><span>节点</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-dock-panel="variables" aria-checked="true"><span>输入与状态</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-dock-panel="editor" aria-checked="true"><span>工作流画布</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-dock-panel="details" aria-checked="true"><span>详细信息</span><span class="menu-check">✓</span></button>
             <button type="button" role="menuitemcheckbox" data-workbench-panel="runtime" aria-checked="true"><span>运行日志</span><span class="menu-check">✓</span></button>
             <div class="menu-separator" role="separator"></div>
-            <button type="button" role="menuitem" data-dock-command="popoutActive" data-shortcut="global.popout"><span>当前模块移到独立窗口</span><kbd>Shift+F6</kbd></button>
+            <button type="button" role="menuitem" data-dock-command="popoutActive"><span>当前模块移到独立窗口</span><kbd>Shift+F6</kbd></button>
             <div class="menu-separator" role="separator"></div>
-            <button type="button" role="menuitem" data-editor-command="fitView" data-shortcut="editor.fitView"><span>适应画布</span><kbd>Home</kbd></button>
             <button type="button" role="menuitem" data-layout-command="reset"><span>恢复默认布局</span></button>
             <div class="menu-separator" role="separator"></div>
             <button type="button" role="menuitem" data-window-command="minimize"><span>最小化</span></button>
@@ -71,22 +53,9 @@
         <div class="menu-root">
           <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">工具</button>
           <div class="titlebar-dropdown" role="menu">
-            <button type="button" role="menuitem" data-editor-command="previewArrange"><span>自动排列</span></button>
-            <button type="button" role="menuitem" data-editor-command="exportImage"><span>导出画布图片</span></button>
-            <div class="menu-separator" role="separator"></div>
-            <button type="button" role="menuitem" data-editor-command="workflowSettings"><span>工作流设置</span></button>
-            <div class="menu-separator" role="separator"></div>
-            <button type="button" role="menuitem" data-editor-command="openWorkflowTest"><span>节点试验台</span></button>
             <button type="button" role="menuitem" data-app-command="visionTest"><span>模拟器画面测试工具</span></button>
             <button type="button" role="menuitem" data-app-command="liveView"><span>实时视觉监视</span></button>
             <button type="button" role="menuitem" data-app-command="yoloLiveView"><span>YOLO 实时检测</span></button>
-          </div>
-        </div>
-        <div class="menu-root">
-          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">选择</button>
-          <div class="titlebar-dropdown" role="menu">
-            <button type="button" role="menuitem" data-editor-command="selectAll" data-shortcut="editor.selectAll"><span>全选节点</span><kbd>Ctrl+A</kbd></button>
-            <button type="button" role="menuitem" data-editor-command="clearSelection"><span>取消选择</span></button>
           </div>
         </div>
         <div class="menu-root">
@@ -124,66 +93,9 @@
       <div id="workbench-frame" class="workbench-frame" aria-label="顶层模块工作区"></div>
       <div id="workbench-module-store" class="workbench-module-store">
         <!-- @include: features/overview/template.html -->
-        <section id="module-workbench" class="workbench-module">
-          <div class="tool-strip" aria-label="画布工具">
-            <div class="tool-group">
-              <button class="tool-command" data-editor-command="addTask" title="添加任务节点"><i data-lucide="box"></i><span class="tool-command-label">任务</span></button>
-              <button class="tool-command" data-editor-command="addCondition" title="添加判断节点"><i data-lucide="diamond"></i><span class="tool-command-label">判断</span></button>
-              <details class="tool-overflow"><summary class="tool-menu-trigger">添加节点 <span class="tool-menu-chevron" aria-hidden="true"></span></summary><div class="tool-menu" aria-label="添加节点">
-              <button class="tool-command" data-editor-command="addSequence" title="添加顺序节点"><i data-lucide="list-tree"></i><span class="tool-command-label">顺序</span></button>
-              <button class="tool-command" data-editor-command="addSelector" title="添加选择节点"><i data-lucide="git-branch"></i><span class="tool-command-label">选择</span></button>
-              <button class="tool-command" data-editor-command="addParallel" title="添加并行节点"><i data-lucide="columns-3"></i><span class="tool-command-label">并行</span></button>
-              <button class="tool-command" data-editor-command="addGenericParallel" title="添加通用并发节点"><i data-lucide="split"></i><span class="tool-command-label">并发</span></button>
-              <button class="tool-command" data-editor-command="addRepeatUntil" title="添加循环节点"><i data-lucide="repeat-2"></i><span class="tool-command-label">循环</span></button>
-              <button class="tool-command" data-editor-command="addBranch" title="添加条件分支"><i data-lucide="git-fork"></i><span class="tool-command-label">条件</span></button>
-              <button class="tool-command" data-editor-command="addSwitch" title="添加值分支"><i data-lucide="route"></i><span class="tool-command-label">分支</span></button>
-              <button class="tool-command" data-editor-command="addInstanceParallel" title="添加多实例节点"><i data-lucide="monitor-up"></i><span class="tool-command-label">多实例</span></button>
-              </div></details>
-            </div>
-            <span class="tool-divider"></span>
-            <div class="tool-group">
-              <button class="tool-command" data-editor-command="previewArrange" title="自动排列（先预览，再点画布顶部「应用排列」）"><i data-lucide="wand-sparkles"></i><span class="tool-command-label">排列</span></button>
-              <button class="tool-command" data-editor-command="fitView" title="适应画布"><i data-lucide="maximize"></i><span class="tool-command-label">适应</span></button>
-              <details class="tool-overflow"><summary class="tool-menu-trigger">工具 <span class="tool-menu-chevron" aria-hidden="true"></span></summary><div class="tool-menu" aria-label="画布工具">
-              <button class="tool-command" data-editor-command="exportImage" title="导出画布图片"><i data-lucide="image-down"></i><span class="tool-command-label">导出</span></button>
-              <button class="tool-command" data-editor-command="workflowSettings" title="工作流设置"><i data-lucide="settings-2"></i><span class="tool-command-label">设置</span></button>
-              </div></details>
-            </div>
-            <span class="tool-divider"></span>
-            <div id="instance-picker" class="instance-picker">
-              <button id="instance-select" class="instance-select" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="运行实例">
-                <i class="instance-select-icon" data-lucide="monitor-up"></i>
-                <span id="instance-select-label" class="instance-select-label">未检测到运行实例</span>
-                <i class="instance-picker-chevron" data-lucide="chevron-down" aria-hidden="true"></i>
-              </button>
-              <div id="instance-menu" class="instance-menu" role="listbox" hidden></div>
-            </div>
-            <span class="tool-divider"></span>
-            <div class="tool-group">
-              <button id="run-button" class="tool-command run-command" title="运行当前工作流"><i data-lucide="play"></i><span class="tool-command-label">运行</span></button>
-              <button id="stop-button" class="tool-command" title="停止所有正在运行的工作流" disabled><i data-lucide="square"></i><span class="tool-command-label">停止</span></button>
-              <button id="save-button" class="tool-command" title="保存工作流"><i data-lucide="save"></i><span class="tool-command-label">保存</span></button>
-              <button id="more-button" class="tool-command" title="更多操作" aria-haspopup="menu" aria-expanded="false"><i data-lucide="ellipsis"></i><span class="tool-command-label">更多</span></button>
-            </div>
-            <div id="document-path" class="document-path"></div>
-          </div>
-
-          <div class="dock-workspace-shell">
-            <div id="dock-workspace" class="dock-workspace" aria-label="工作流内部可停靠模块"></div>
-          </div>
-
-          <footer class="status-bar">
-            <span id="status-message">准备就绪</span>
-            <span class="status-spacer"></span>
-            <span id="workflow-count">0 个工作流</span>
-            <span id="instance-count">0 个实例</span>
-          </footer>
+        <section id="module-runtime" class="dock-module runtime-module">
+          <iframe id="runtime-log-frame" title="结构化运行日志" src="./runtime-log/index.html"></iframe>
         </section>
-
-        <!-- @include: features/content-browser/template.html -->
-
-        <section id="module-reference-viewer" class="dock-module reference-viewer-module" aria-label="引用查看器"></section>
-
         <section id="module-soul-optimizer" class="dock-module soul-optimizer-module" aria-label="御魂配装"></section>
         <section id="module-soul-community-upload" class="dock-module soul-community-module" aria-label="上传御魂方案"></section>
 
@@ -193,132 +105,10 @@
 
         <!-- @include: features/shikigami/template.html -->
 
-        <section id="module-variable-references" class="dock-module variable-references-module" aria-label="变量引用"></section>
-
         <!-- @include: features/settings/template.html -->
       </div>
     </main>
 
-    <div id="dock-module-store" class="dock-module-store">
-        <section id="module-structure" class="dock-module structure-module">
-          <div class="module-command-strip">
-            <span class="module-context">工作流层级</span>
-            <div class="structure-toolbar" role="group" aria-label="结构树显示控制">
-              <button id="structure-expand-all" class="panel-action compact-action" title="全部展开" aria-label="全部展开"><i data-lucide="unfold-vertical"></i></button>
-              <button id="structure-collapse-all" class="panel-action compact-action" title="全部收起" aria-label="全部收起"><i data-lucide="fold-vertical"></i></button>
-            </div>
-            <button id="new-workflow-button" class="panel-action" title="新建工作流"><i data-lucide="file-plus-2"></i></button>
-          </div>
-          <div id="structure-view" class="panel-content tree-content"></div>
-        </section>
-
-        <section id="module-palette" class="dock-module palette-module">
-          <div id="palette-view" class="panel-content palette-content">
-            <h3 class="palette-group-heading">基础节点 <span>3</span></h3>
-            <button data-editor-command="addTask" title="添加任务节点"><i data-lucide="box"></i><span>任务</span><small>Task</small></button>
-            <button data-editor-command="addCondition" title="添加判断节点"><i data-lucide="diamond"></i><span>判断</span><small>Condition</small></button>
-            <button data-editor-command="addSequence" title="添加顺序节点"><i data-lucide="list-tree"></i><span>顺序</span><small>Sequence</small></button>
-            <h3 class="palette-group-heading">流程控制 <span>4</span></h3>
-            <button data-editor-command="addSelector" title="添加选择节点"><i data-lucide="git-branch"></i><span>选择</span><small>Selector</small></button>
-            <button data-editor-command="addRepeatUntil" title="添加循环直到节点"><i data-lucide="repeat-2"></i><span>循环直到</span><small>Repeat</small></button>
-            <button data-editor-command="addBranch" title="添加条件分支"><i data-lucide="git-fork"></i><span>条件分支</span><small>Branch</small></button>
-            <button data-editor-command="addSwitch" title="添加值分支"><i data-lucide="route"></i><span>值分支</span><small>Switch</small></button>
-            <h3 class="palette-group-heading">并行执行 <span>3</span></h3>
-            <button data-editor-command="addParallel" title="添加简单并行节点"><i data-lucide="columns-3"></i><span>简单并行</span><small>Parallel</small></button>
-            <button data-editor-command="addGenericParallel" title="添加通用并发节点"><i data-lucide="split"></i><span>通用并发</span><small>Concurrent</small></button>
-            <button data-editor-command="addInstanceParallel" title="添加多实例并行节点"><i data-lucide="monitor-up"></i><span>多实例并行</span><small>Instances</small></button>
-          </div>
-        </section>
-
-        <section id="module-variables" class="dock-module variables-module">
-          <div class="module-command-strip">
-            <span class="module-context">变量</span>
-            <button id="add-variable-button" class="panel-action" type="button" title="添加变量" aria-label="添加变量"><i data-lucide="plus"></i><span>变量</span></button>
-          </div>
-          <div id="variables-view" class="panel-content variables-content"></div>
-        </section>
-
-        <section id="module-details" class="dock-module details-module">
-          <iframe id="details-frame" title="节点详细信息" src="./canvas.html?mode=details"></iframe>
-        </section>
-
-        <section id="module-runtime" class="dock-module runtime-module">
-          <iframe id="runtime-log-frame" title="结构化运行日志" src="./runtime-log/index.html"></iframe>
-        </section>
-
-    </div>
-    <div id="overview-config-modal" class="overview-config-modal hidden" role="presentation" aria-hidden="true">
-      <section class="overview-config-dialog" role="dialog" aria-modal="true" aria-labelledby="overview-config-title">
-        <header class="overview-config-header">
-          <div>
-            <strong id="overview-config-title">脚本配置</strong>
-            <span id="overview-config-path"></span>
-          </div>
-          <button id="overview-config-close" type="button" aria-label="关闭配置"><i data-lucide="x"></i></button>
-        </header>
-        <div id="overview-config-fields" class="overview-config-fields"></div>
-        <footer class="overview-config-footer">
-          <button id="overview-config-defaults" class="overview-config-button secondary" type="button">恢复默认</button>
-          <span>配置仅用于从概览队列启动此脚本</span>
-          <button id="overview-config-cancel" class="overview-config-button secondary" type="button">取消</button>
-          <button id="overview-config-save" class="overview-config-button primary" type="button">保存配置</button>
-        </footer>
-      </section>
-    </div>
-    <div id="roi-picker-modal" class="roi-picker-modal hidden" role="presentation" aria-hidden="true">
-      <section class="roi-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="roi-picker-title">
-        <header class="roi-picker-header">
-          <div>
-            <strong id="roi-picker-title">截取模板</strong>
-            <span id="roi-picker-subtitle">从当前画面框选需要保存的区域</span>
-          </div>
-          <button id="roi-picker-close" class="roi-picker-close" type="button" aria-label="取消截取"><i data-lucide="x"></i></button>
-        </header>
-        <div id="roi-picker-stage" class="roi-picker-stage">
-          <img id="roi-picker-image" alt="当前画面" draggable="false" />
-          <div id="roi-picker-selection" class="roi-picker-selection"></div>
-        </div>
-        <footer class="roi-picker-footer">
-          <span id="roi-picker-hint">拖动鼠标框选区域</span>
-          <div class="roi-picker-actions">
-            <button id="roi-picker-cancel" class="overview-config-button secondary" type="button">取消</button>
-            <button id="roi-picker-confirm" class="overview-config-button primary" type="button">确认</button>
-          </div>
-        </footer>
-      </section>
-    </div>
-    <div id="content-name-modal" class="content-name-modal hidden" role="presentation" aria-hidden="true">
-      <section class="content-name-dialog" role="dialog" aria-modal="true" aria-labelledby="content-name-title">
-        <header class="content-name-header">
-          <strong id="content-name-title">新建文件夹</strong>
-          <button id="content-name-close" type="button" aria-label="关闭"><i data-lucide="x"></i></button>
-        </header>
-        <div class="content-name-body">
-          <label for="content-name-input">名称</label>
-          <input id="content-name-input" class="content-name-input" type="text" autocomplete="off" spellcheck="false" />
-        </div>
-        <footer class="content-name-footer">
-          <button id="content-name-cancel" class="overview-config-button secondary" type="button">取消</button>
-          <button id="content-name-submit" class="overview-config-button primary" type="button">创建</button>
-        </footer>
-      </section>
-    </div>
-    <div id="content-rewrite-modal" class="content-rewrite-modal hidden" role="presentation" aria-hidden="true">
-      <section class="content-rewrite-dialog" role="dialog" aria-modal="true" aria-labelledby="content-rewrite-title">
-        <header class="content-rewrite-header">
-          <div>
-            <strong id="content-rewrite-title">已重定向引用</strong>
-            <span id="content-rewrite-subtitle"></span>
-          </div>
-          <button id="content-rewrite-close" type="button" aria-label="关闭"><i data-lucide="x"></i></button>
-        </header>
-        <div id="content-rewrite-list" class="content-rewrite-list"></div>
-        <footer class="content-rewrite-footer">
-          <span id="content-rewrite-hint"></span>
-          <button id="content-rewrite-confirm" class="overview-config-button primary" type="button">知道了</button>
-        </footer>
-      </section>
-    </div>
     <div id="impact-confirm-modal" class="impact-confirm-modal hidden" role="presentation" aria-hidden="true">
       <section class="impact-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="impact-confirm-title">
         <header class="impact-confirm-header">
@@ -337,16 +127,10 @@
         </footer>
       </section>
     </div>
-    <div id="loading-mask" class="loading-mask hidden">
-      <span class="loading-spinner"></span>
-      <span>正在载入工作流</span>
-    </div>
     <div id="app-toast" class="app-toast hidden"></div>
   </div>
-  <script src="/shortcuts/shortcuts.js"></script>
   <script src="/shared/tooltip.js"></script>
   <script src="/settings/settings.js"></script>
-  <script src="/workbench/workbench.js"></script>
   <script type="module" src="./main.ts"></script>
 </body>
 </html>

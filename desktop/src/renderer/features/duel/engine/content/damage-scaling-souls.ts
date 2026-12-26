@@ -1,7 +1,6 @@
 import type { ContentRegistry } from './registry';
 import type { BattleState } from '../core/types';
 import { soulsEnabled } from '../core/soul-eligibility';
-import { effectiveStats } from '../mechanics/stats';
 
 export const damageScalingSoulIds = {
   reed: 'soul:300055',
@@ -25,11 +24,12 @@ export function registerDamageScalingSouls(registry: ContentRegistry): void {
   registry.registerSoul({ id: damageScalingSoulIds.heartEye, mechanicsCoverage: 'verified',
     modifyOutgoingDamage(attacker, target, amount, kind) {
       if (!soulsEnabled(attacker) || kind !== 'normal') return amount;
-      const lostRatio = Math.max(0, 1 - target.hp / Math.max(1, target.stats.hp));
-      return amount * (1 + Math.floor(lostRatio / .15) * .1);
+      const steps = Math.max(0, Math.floor((target.stats.hp - target.hp) / (Math.max(1, target.stats.hp) * .15)));
+      return amount * (1 + steps * .1);
     } });
 
   registry.registerSoul({ id: damageScalingSoulIds.roofTile, mechanicsCoverage: 'partial',
+    mechanicsCoverageNotes: ['目标带有明确的控制类型时普通伤害增加45%。特殊控制标签和非普通伤害的客户端适用范围仍需核对。'],
     modifyOutgoingDamage(attacker, target, amount, kind) {
       const controlled = target.statuses.some(status => status.values?.controlType !== undefined);
       return soulsEnabled(attacker) && kind === 'normal' && controlled ? amount * 1.45 : amount;
@@ -51,7 +51,7 @@ export function registerDamageScalingSouls(registry: ContentRegistry): void {
       return amount * (1 + ((completedHits % 3) + 1) * .2);
     },
     handlers: {
-      hit: { priority: 145, handle(context, event) {
+      hit: { priority: 145, soulHitRole: 'source', handle(context, event) {
         if (event.type !== 'damage' || event.damageKind !== 'normal' || !event.source.unitId) return;
         const wearer = context.getUnit(event.source.unitId);
         if (!wearer || wearer.hp <= 0 || wearer.soulId !== damageScalingSoulIds.hiddenIntent || !soulsEnabled(wearer)) return;
@@ -70,11 +70,10 @@ export function registerDamageScalingSouls(registry: ContentRegistry): void {
   });
 
   registry.registerSoul({ id: damageScalingSoulIds.netCut, mechanicsCoverage: 'partial',
-    modifyOutgoingDamage(attacker, target, amount, kind, _state, random) {
-      if (!soulsEnabled(attacker) || kind !== 'normal' || !random || random() >= .5) return amount;
-      const defense = effectiveStats(target).defense;
-      const currentFactor = 300 / (300 + defense);
-      const reducedFactor = 300 / (300 + defense * .55);
-      return amount * reducedFactor / Math.max(Number.EPSILON, currentFactor);
+    mechanicsCoverageNotes: ['50%概率在防御公式内无视45%防御，与已有百分比穿透按剩余防御依次应用；多段攻击的客户端随机判定粒度仍待核对。'],
+    beforeCalculateDamage(input, attacker, _target, random) {
+      if (!soulsEnabled(attacker) || input.isIndirectDamage || random() >= .5) return input;
+      const current = input.defenseReduction?.ignoreDefanseRate ?? 0;
+      return { ...input, defenseReduction: { ...input.defenseReduction, ignoreDefanseRate: 1 - (1 - current) * .55 } };
     } });
 }

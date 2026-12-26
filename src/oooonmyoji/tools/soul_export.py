@@ -41,7 +41,7 @@ def main(acquirer=acquire, label="御魂", timeout_seconds=180):
 
     try:
         progress("正在连接所选实例")
-        config = load_config(args.config)
+        config = load_config(args.config, devices_only=True)
         instances = discover_runtime_instances(config)
         instance = next((item for item in instances if item.id == args.instance), None)
         if instance is None: raise ValueError("所选实例已离线，请刷新实例列表")

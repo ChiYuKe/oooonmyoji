@@ -42,9 +42,11 @@ class DueJob:
 
 
 class Scheduler:
-    def __init__(self, jobs: Iterable[JobConfig], state_path: Path | str, *, timezone_name: str = "Asia/Shanghai") -> None:
+    def __init__(self, jobs: Iterable[JobConfig], state_path: Path | str, *, timezone_name: str = "Asia/Shanghai",
+                 revisions: dict[str, str] | None = None) -> None:
         self.jobs = {job.id: job for job in jobs}
         self.timezone_name = timezone_name
+        self.revisions = revisions or {}
         self.state_store = AtomicJsonStore(state_path)
         raw = self.state_store.read(default={})
         self.state: dict[str, dict[str, Any]] = raw if isinstance(raw, dict) else {}
@@ -54,10 +56,13 @@ class Scheduler:
         changed = False
         current = ensure_timezone(datetime.now(), self.timezone_name)
         for job in self.jobs.values():
-            if job.id in self.state:
+            revision = self.revisions.get(job.id)
+            if job.id in self.state and self.state[job.id].get("config_revision") == revision:
                 continue
             schedule_type = job.schedule.get("type", "manual")
             item: dict[str, Any] = {"running": False, "consumed": False, "last_finished": None, "next_due": None}
+            if revision is not None:
+                item["config_revision"] = revision
             if schedule_type == "once" and isinstance(job.schedule.get("at"), str):
                 item["next_due"] = parse_schedule_time(job.schedule["at"], self.timezone_name).isoformat()
             elif schedule_type == "interval":
@@ -154,7 +159,7 @@ class Scheduler:
         return interrupted
 
     def status(self) -> dict[str, dict[str, Any]]:
-        return {key: dict(value) for key, value in self.state.items()}
+        return {key: dict(value) for key, value in self.state.items() if key in self.jobs}
 
 
 __all__ = ["DueJob", "ScheduleCalculator", "Scheduler", "ensure_timezone", "parse_schedule_time"]

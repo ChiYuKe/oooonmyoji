@@ -317,3 +317,122 @@ def test_desktop_protocol_runs_offline_with_breakpoint_commands(offline_project)
         if process.poll() is None:
             process.kill()
         process.communicate(timeout=5)
+
+
+def test_mcp_node_test_can_pause_and_resume_offline(offline_project) -> None:
+    from src.oooonmyoji.mcp.workflow_tests import WorkflowTests
+
+    config, request, root = offline_project
+    tests = WorkflowTests()
+    try:
+        run = tests.start(config.config_path, root, {**request, "rounds": 1, "singleStep": True}, 30)
+        test_id = run["test_id"]
+
+        def wait_until(status: str):
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                state = tests.status(test_id, 0)
+                if state["status"] in {status, "failed", "timed_out"}:
+                    assert state["status"] == status, state
+                    return state
+                time.sleep(0.03)
+            pytest.fail(f"test did not reach {status}: {tests.status(test_id, 0)}")
+
+        paused = wait_until("paused")
+        assert any(event.get("step", {}).get("step_id") == "find" for event in paused["events"])
+        tests.command(test_id, "continue")
+        finished = wait_until("finished")
+        assert finished["result"]["summary"]["passed"] == 1
+        assert Path(finished["result"]["report"]).is_file()
+    finally:
+        tests.close()
+
+
+def test_mcp_workflow_edit_previews_and_rejects_stale_revision(offline_project) -> None:
+    from src.oooonmyoji.mcp.files import FileError
+    from src.oooonmyoji.mcp.maintenance import Maintenance
+    from src.oooonmyoji.mcp.service import ProjectContextService
+
+    config, request, root = offline_project
+    path = root / "workflows" / "edit.owf"
+    original = request["text"]
+    path.write_text(original, encoding="utf-8")
+    maintenance = Maintenance(ProjectContextService(config.config_path))
+    changes = {"params": {"threshold": 0.90}}
+    preview = maintenance.edit_workflow("edit.owf", "find", changes, None)
+    assert preview["ok"], preview
+    assert not preview["saved"] and "0.9" in preview["diff"]
+    assert path.read_text(encoding="utf-8") == original
+
+    updated = maintenance.edit_workflow("edit.owf", "find", changes, preview["revision"])
+    assert updated["saved"] and updated["backup"]
+    assert maintenance.service.validate_owf(path.read_text(encoding="utf-8"))["ok"]
+    with pytest.raises(FileError) as stale:
+        maintenance.edit_workflow("edit.owf", "find", changes, preview["revision"])
+    assert stale.value.code == "file_changed"
+    entries = maintenance.workflow_history("edit.owf", None)["versions"]
+    backup = root / updated["backup"]
+    assert maintenance.workflow_history("edit.owf", entries[0]["id"])["version"]["text"].encode() == backup.read_bytes()
+
+
+def test_mcp_diagnostics_return_matching_steps_and_image(offline_project) -> None:
+    from src.oooonmyoji.mcp.maintenance import Maintenance
+    from src.oooonmyoji.mcp.service import ProjectContextService
+    from src.oooonmyoji.runtime.artifact_paths import run_artifact_dir
+    from src.oooonmyoji.runtime.records import AtomicJsonStore
+
+    config, request, _ = offline_project
+    folder = run_artifact_dir(config.artifact_dir, "mumu-0", "example")
+    folder.mkdir(parents=True)
+    (folder / "failure-last-frame.png").write_bytes(Path(request["images"][0]).read_bytes())
+    AtomicJsonStore(config.artifact_dir / "runs" / "example.json").write({
+        "instance_id": "mumu-0", "status": "failed", "failed_node_id": "find",
+        "step_history": [{"step_id": "other"}, {"step_id": "find"}],
+    })
+    maintenance = Maintenance(ProjectContextService(config.config_path))
+    assert maintenance.list_runs(10, None, "mumu-0")["runs"][0]["run_id"] == "example"
+    result = maintenance.run_details("example", None, True)
+    assert result["steps"] == [{"step_id": "find"}]
+    assert result["image_mime_type"] == "image/png"
+    assert result["image_path"].endswith("failure-last-frame.png")
+
+
+def test_mcp_schedule_edits_reset_only_changed_schedule_state(offline_project, monkeypatch) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from src.oooonmyoji.mcp.maintenance import Maintenance
+    from src.oooonmyoji.mcp.service import ProjectContextService
+    from src.oooonmyoji.runtime.scheduler import Scheduler
+
+    config, request, root = offline_project
+    (root / "workflows" / "test.owf").write_bytes(request["text"].encode())
+    maintenance = Maintenance(ProjectContextService(config.config_path))
+    monkeypatch.setattr(maintenance, "supervisor_status", lambda: {"ok": True, "running": False})
+    now = datetime.now(timezone.utc)
+    start = (now - timedelta(minutes=1)).isoformat()
+    task = {"workflow": "test", "instance": config.instances[0].id, "schedule": {"type": "once", "at": start}}
+    preview = maintenance.edit_schedule("once", task, None)
+    assert not preview["saved"]
+    assert not load_config(config.config_path).jobs
+    assert maintenance.edit_schedule("once", task, preview["revision"])["saved"]
+
+    def restart():
+        latest = load_config(config.config_path)
+        return Scheduler(latest.jobs, latest.artifact_dir / "scheduler-state.json",
+                         revisions=latest.scheduler["task_revisions"])
+
+    scheduler = restart()
+    assert [due.job.id for due in scheduler.tick(now)] == ["once"]
+    scheduler.mark_finished("once", now)
+    preview = maintenance.edit_schedule("once", {"enabled": False}, None)
+    maintenance.edit_schedule("once", {"enabled": False}, preview["revision"])
+    assert restart().status()["once"]["consumed"] is True
+    later = (now + timedelta(hours=1)).isoformat()
+    changes = {"enabled": True, "schedule": {"type": "once", "at": later}}
+    preview = maintenance.edit_schedule("once", changes, None)
+    maintenance.edit_schedule("once", changes, preview["revision"])
+    assert maintenance.schedules()["tasks"][0]["pending_reload"] is True
+    assert datetime.fromisoformat(restart().status()["once"]["next_due"]) == datetime.fromisoformat(later)
+    preview = maintenance.edit_schedule("once", None, None)
+    assert maintenance.edit_schedule("once", None, preview["revision"])["saved"]
+    assert restart().status() == {}

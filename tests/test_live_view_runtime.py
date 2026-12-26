@@ -16,7 +16,7 @@ from src.oooonmyoji.config import load_config
 from src.oooonmyoji.config.model import JobConfig
 from src.oooonmyoji.runtime import runner as runner_module
 from src.oooonmyoji.runtime.live_view import REQUEST_FILENAME
-from src.oooonmyoji.runtime.runner import TaskRunner
+from src.oooonmyoji.workflows.runner import WorkflowRunner
 
 from .test_subworkflow import StubDevice, _write_config, _write_workflow
 
@@ -41,7 +41,7 @@ def _run_tapping_workflow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, live_
         enabled=True,
         retry_enabled=False,
     )
-    TaskRunner(load_config(config_path)).execute(job, load_config(config_path).instance("fake"))
+    WorkflowRunner(load_config(config_path)).execute(job, load_config(config_path).instance("fake"))
 
 
 def _request(directory: Path) -> None:

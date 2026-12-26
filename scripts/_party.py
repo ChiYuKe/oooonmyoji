@@ -1,0 +1,85 @@
+"""御魂和觉醒共用的房间、邀请和结算操作。"""
+
+from src.oooonmyoji.sdk import Game, ScreenTimeout
+
+
+def 回到房间(game: Game, 奖励: str, 可建队: bool) -> None:
+    入口 = ("create_confirm", "create_team", "courtyard") if 可建队 else ()
+    while True:
+        画面 = game.wait(奖励, "reinvite", *入口, "room", timeout=30).target
+        if 画面 == "room":
+            return
+        if 画面 == "reinvite":
+            game.click("checkbox", optional=True)
+        game.click(画面, optional=True, page=画面 == 奖励)
+
+
+def 邀请(game: Game, 空位: str, 昵称: str) -> None:
+    if not game.click(空位, optional=True):
+        return
+    好友 = game.text(昵称, (476, 121, 962, 817), timeout=4)
+    if not 好友:
+        raise ScreenTimeout(f"邀请列表中未找到唯一好友 {昵称}")
+    game.tap(*好友)
+    game.click("invite_button", timeout=8)
+
+
+def 等待满队(game: Game, 人数: int, 昵称: list[str]) -> None:
+    空位 = "duo_slot" if 人数 == 2 else "trio_slot"
+    昵称区域 = (175, 145, 1680, 87)
+    自动邀请 = all(昵称) and len(set(昵称)) == 人数 - 1
+    if 自动邀请 and game.visible(空位):
+        game.sleep(2)
+        for 名字 in 昵称:
+            game.wait("room")
+            if not game.visible(空位):
+                break
+            if 人数 == 3 and game.text(名字, 昵称区域):
+                continue
+            邀请(game, 空位, 名字)
+            if 人数 == 3 and not game.text(名字, 昵称区域, timeout=12):
+                raise ScreenTimeout(f"未确认 {名字} 入队")
+    with game.step("确认房间和空位", timeout=40):
+        while True:
+            帧 = game.frame()
+            if 帧.find("room") and not 帧.find(空位):
+                return
+            game.sleep(0.3)
+
+
+def 队长(game: Game, 轮数: int, 奖励: str, 人数: int, 昵称: list[str], 可建队: bool) -> int:
+    for 次数 in range(1, 轮数 + 1):
+        with game.step(f"第 {次数} 轮 · 组队", timeout=150):
+            回到房间(game, 奖励, 可建队)
+            等待满队(game, 人数, 昵称)
+        with game.step(f"第 {次数} 轮 · 挑战"):
+            game.click("challenge", until="battle", timeout=20)
+            game.wait(奖励, timeout=180, interval=0.5)
+        with game.step(f"第 {次数} 轮 · 结算", timeout=150):
+            回到房间(game, 奖励, False)
+    return 轮数
+
+
+def 队员(game: Game, 轮数: int, 奖励: str) -> int:
+    邀请按钮 = ("auto_accept", "accept")
+    下一场 = ("room", "courtyard", "ready", "battle")
+    with game.step("清理上次奖励", timeout=150):
+        while game.wait(奖励, *邀请按钮, *下一场, timeout=30).target == 奖励:
+            game.click(奖励, optional=True, page=True)
+    for 次数 in range(1, 轮数 + 1):
+        with game.step(f"第 {次数} 轮 · 接受邀请并准备"):
+            while True:
+                画面 = game.wait(奖励, *邀请按钮, "ready", "battle", timeout=180).target
+                if 画面 == 奖励:
+                    break
+                if 画面 == "battle":
+                    game.sleep(0.5)
+                else:
+                    game.click(画面, optional=True)
+        with game.step(f"第 {次数} 轮 · 结算", timeout=150):
+            while True:
+                画面 = game.wait(奖励, *邀请按钮, *下一场, timeout=30).target
+                if 画面 in 下一场:
+                    break
+                game.click(画面, optional=True, page=画面 == 奖励)
+    return 轮数

@@ -559,34 +559,34 @@ test('蚌精开局护盾会吸收伤害，地藏像只在暴击后触发护盾',
     red: [{ heroId: 251, fourSuit: '', skillLevel: 5, panel: judgePanel(120) }],
   }, 1);
 
-  const shell = simulate('300034');
-  assert.ok(shell.sampleLog.some(line => line.includes('限时护盾吸收')));
+  const shell = simulate('蚌精');
+  assert.ok(shell.sampleResult.events.some(event => event.type === 'status-added' && event.instance.source.id === 'soul:300034'));
+  assert.ok(shell.sampleResult.events.some(event => event.type === 'damage' && event.shieldConsumed > 0));
   const amulet = simulate('300003');
-  assert.ok(amulet.sampleLog.some(line => line.includes('地藏像护盾')));
+  const shield = amulet.sampleResult.events.find(event => event.type === 'status-added' && event.instance.source.id === 'soul:300003');
+  assert.ok(shield);
+  const hit = amulet.sampleResult.events.find(event => event.eventId === shield.parentEventId);
+  assert.equal(hit?.type, 'damage');
+  assert.equal(hit.isCritical, true);
 });
 
-test('般若嫉恨之心封印御魂和被动，辉夜姬开局幻境与火鼠裘正常触发', () => {
+test('般若嫉恨之心封印已施放龙首之玉的辉夜姬及其镜姬', () => {
   const panel = (hp, attack, speed, crit = 0) => ({ hp, attack, defense: 300, speed, crit, critDamage: 1.5, hit: 0, resist: 0 });
   const state = {
-    blue: [{ ...fighter(271, panel(100000, 1000, 300)), fourSuit: '' }],
-    red: [{ ...fighter(280, panel(100000, 100, 100)), fourSuit: '300014' }],
+    blue: [{ ...fighter(271, { ...panel(100000, 1000, 250), hit: 5 }), awakeFilter: 1 }],
+    red: [{ ...fighter(280, panel(100000, 100, 300)), fourSuit: '300014' }],
   };
-  let battle;
-  for (let sample = 0; sample < 128 && !battle; sample++) {
-    const result = simulateBattle(state, sample + 1, sample);
-    const mask = result.sampleLog.findIndex(line => line.includes('嫉恨之心触发') && line.includes('红方·辉夜姬'));
-    if (mask >= 0) battle = { result, mask };
-  }
-  assert.ok(battle, '般若攻击时应有确定性样例触发40%鬼面');
-  assert.ok(battle.result.sampleLog.some(line => line.includes('先机｜红方·辉夜姬无消耗施放「龙首之玉」')),
-    '辉夜姬开局先机应先建立幻境');
-  assert.ok(battle.result.sampleLog.some(line => line.includes('辉夜姬「火鼠裘」触发')),
-    '辉夜姬幻境中受击或友方回合开始时应能触发供火');
-  const laterLines = battle.result.sampleLog.slice(battle.mask + 1);
-  const secondHimeAction = laterLines.findIndex(line => line.startsWith('行动 ') && line.includes('红方·辉夜姬'));
-  const maskDurationLines = laterLines.slice(0, secondHimeAction < 0 ? undefined : secondHimeAction);
-  assert.ok(!maskDurationLines.some(line => line.includes('镜姬触发')),
-    '鬼面持续期间应封印携带者的镜姬四件套效果');
+  const { events } = simulateBattle(state, 1).sampleResult;
+  const realm = events.findIndex(event => event.type === 'status-added' && event.instance.statusId === 'status.hero.280.realm');
+  const mask = events.findIndex(event => event.type === 'status-added' && event.instance.statusId === 'status.hero.271.seal'
+    && event.targetId === 'red:1:280' && event.instance.values.sealSouls && event.instance.values.sealPassives);
+  assert.ok(realm >= 0 && mask > realm);
+  const later = events.slice(mask + 1);
+  const expiry = later.findIndex(event => event.type === 'status-removed' && event.statusId === 'status.hero.271.seal');
+  const sealed = later.slice(0, expiry < 0 ? undefined : expiry);
+  assert.ok(sealed.some(event => event.type === 'damage' && event.targetId === 'red:1:280'));
+  assert.ok(sealed.every(event => event.source.id !== 'soul:300014'));
+  assert.ok(sealed.every(event => event.type !== 'resource-changed' || event.source.id !== '2802'));
 });
 
 test('饭笥先机储备粮计入攻击并解锁胃口大开，攻击后消耗4层', () => {
@@ -1051,16 +1051,18 @@ test('初翎山风在自动战斗中按鬼火施放岚并在低迅风时使用�
 test('珍珠和树妖按基础治疗量生成护盾并提高治疗', () => {
   const panel = (hp, attack, speed, defense = 300) => ({ hp, attack, defense, speed, crit: 0, critDamage: 1.5, hit: 0, resist: 0 });
   const pearlBattle = simulateBattle({
-    blue: [{ ...fighter(576, panel(20000, 1000, 50)), fourSuit: '300032' }],
-    red: [fighter(251, panel(20000, 10000, 200))],
+    blue: [{ ...fighter(247, panel(20000, 2000, 100)), fourSuit: '300032' }],
+    red: [fighter(251, panel(20000, 2000, 150))],
   }, 1);
   const treeBattle = simulateBattle({
-    blue: [{ ...fighter(576, panel(20000, 1000, 50)), fourSuit: '300024' }],
-    red: [fighter(251, panel(20000, 10000, 200))],
+    blue: [{ ...fighter(247, panel(20000, 2000, 100)), fourSuit: '300024' }],
+    red: [fighter(251, panel(20000, 2000, 150))],
   }, 1);
 
-  assert.ok(pearlBattle.sampleLog.some(line => line.includes('珍珠为') && line.includes('持续2回合')));
-  assert.ok(treeBattle.sampleLog.some(line => line.includes('恢复 595 点生命')));
+  assert.ok(pearlBattle.sampleResult.events.some(event => event.type === 'status-added'
+    && event.instance.source.id === 'soul:300032' && event.instance.duration.remaining === 2));
+  assert.ok(treeBattle.sampleResult.events.some(event => event.type === 'healing' && event.source.unitId === 'blue:1:247'
+    && event.amount > event.requestedAmount));
 });
 
 test('钓瓶火回合结束额外推进鬼火行动条并按防御治疗', () => {
@@ -1070,10 +1072,13 @@ test('钓瓶火回合结束额外推进鬼火行动条并按防御治疗', () =>
     red: [fighter(559, panel(100000, 1, 1))],
   }, 1);
 
-  assert.ok(battle.sampleLog.some(line => line.includes('钓瓶火触发') && line.includes('额外推进1格')));
-  assert.ok(battle.sampleLog.some(line => line.includes('鬼火行动条：1/5')),
-    '钓瓶火应在本回合常规推进前额外推进一格');
-  assert.ok(battle.sampleLog.some(line => line.includes('携带者防御700%')));
+  const { events } = battle.sampleResult;
+  const step = events.find(event => event.type === 'resource-meter-advanced' && event.source.id === 'soul:300090');
+  assert.ok(step);
+  assert.equal(step.progressAfter - step.progressBefore, 1);
+  assert.equal(events.find(event => event.eventId === step.parentEventId)?.type, 'turn-ended');
+  const heal = events.find(event => event.type === 'healing' && event.source.id === 'soul:300090');
+  assert.equal(heal?.requestedAmount, 500 * 7);
 });
 
 test('10点场阵容的部分覆盖和未迁移机制都保留在结果诊断中', () => {
@@ -1145,8 +1150,9 @@ test('日女巳时击退行动条，轮入道有机会追加回合', () => {
     red: [{ ...fighter(295, panel(100000, 1000, 90)), fourSuit: '300012' }],
   }, 1);
 
-  assert.ok(battle.sampleLog.some(line => line.includes('日女巳时触发')));
-  assert.ok(battle.sampleLog.some(line => line.includes('轮入道触发')));
+  assert.ok(battle.sampleResult.events.some(event => event.type === 'action-gauge-changed'
+    && event.source.id === 'soul:300013' && event.requestedAmount === -30));
+  assert.ok(battle.sampleResult.events.some(event => event.type === 'turn-scheduled' && event.source.id === 'soul:300012'));
 });
 
 test('纺愿缘结神施加尘缘与庇护，守缘刃缔结缘分并推进双方行动条', () => {
@@ -1187,9 +1193,14 @@ test('木魅受击扣火；阴摩罗击杀回火并触发伤魂鸟治疗和增�
     red: [fighter(251, panel(1000, 100, 30)), fighter(251, panel(100000, 100, 20))],
   }, 1);
 
-  assert.ok(wood.sampleLog.some(line => line.includes('木魅触发') && line.includes('削减')));
-  assert.ok(kills.sampleLog.some(line => line.includes('阴摩罗击败目标')));
-  assert.ok(kills.sampleLog.some(line => line.includes('伤魂鸟因') && line.includes('永久增伤20%')));
+  const lostFire = wood.sampleResult.events.find(event => event.type === 'resource-changed' && event.source.id === 'soul:300023');
+  assert.equal(lostFire?.side, 'red');
+  assert.equal(lostFire.before - lostFire.after, 1);
+  assert.ok(kills.sampleResult.events.some(event => event.type === 'resource-changed' && event.source.id === 'soul:300027'
+    && event.after > event.before));
+  assert.ok(kills.sampleResult.events.some(event => event.type === 'healing' && event.source.id === 'soul:300029'));
+  const damageStacks = event => event.type === 'status-added' && event.instance.statusId === 'status.soul.300029.damage-stacks';
+  assert.equal(kills.sampleResult.events.find(damageStacks)?.instance.stacks, 1);
 
   const deadWearer = simulateBattle({
     blue: [fighter(251, panel(100000, 20000, 220))],
@@ -1198,9 +1209,8 @@ test('木魅受击扣火；阴摩罗击杀回火并触发伤魂鸟治疗和增�
       { ...fighter(559, panel(100000, 100, 20)), fourSuit: '300029' },
     ],
   }, 1);
-  const birdProcs = deadWearer.sampleLog.filter(line => line.includes('伤魂鸟因') && line.includes('永久增伤20%'));
-  assert.equal(birdProcs.length, 1, '死亡的伤魂鸟佩戴者不能触发自身被动');
-  assert.ok(birdProcs[0].includes('本真三尾狐'));
+  const birdProcs = deadWearer.sampleResult.events.filter(damageStacks);
+  assert.deepEqual(birdProcs.map(event => event.targetId), ['red:2:559'], '死亡的伤魂鸟佩戴者不能触发自身被动');
 });
 
 test('骰子鬼抵抗反击并推条，幽谷响可将抵抗的控制反弹', () => {
@@ -1214,24 +1224,26 @@ test('骰子鬼抵抗反击并推条，幽谷响可将抵抗的控制反弹', ()
     red: [{ ...fighter(251, panel(1000000, 1000, 120, 0)), fourSuit: '300035' }],
   }, 1);
 
-  assert.ok(dice.sampleLog.some(line => line.includes('骰子鬼抵抗反击')));
-  assert.ok(dice.sampleLog.some(line => line.includes('骰子鬼触发') && line.includes('推进25%')));
-  assert.ok(valley.sampleLog.some(line => line.includes('幽谷响触发')));
+  const counter = dice.sampleResult.events.find(event => event.type === 'action-scheduled' && event.source.id === 'soul:300033');
+  assert.equal(counter?.scheduling, 'counter');
+  assert.equal(counter.intent.skillId, '2511');
+  assert.equal(counter.damageMultiplier, 1.5);
+  assert.ok(dice.sampleResult.events.some(event => event.type === 'action-gauge-changed'
+    && event.source.id === 'soul:300033' && event.requestedAmount === 25));
+  const reflected = valley.sampleResult.events.find(event => event.type === 'control-applied' && event.source.id === 'soul:300049');
+  assert.equal(reflected?.targetId, 'red:1:251');
+  assert.equal(valley.sampleResult.events.find(event => event.eventId === reflected.parentEventId)?.type, 'control-resisted');
 });
 
-test('返魂香按25%基础概率眩晕伤害者，嘲讽时降低触发概率', () => {
-  const panel = (hp, attack, speed, defense = 5000) => ({ hp, attack, defense, speed, crit: 0, critDamage: 1.5, hit: 0, resist: 0 });
-  let battle;
-  for (let seed = 1; seed <= 64 && !battle; seed++) {
-    const sample = simulateBattle({
-      blue: [fighter(251, panel(1000000, 1000, 200))],
-      red: [{ ...fighter(251, panel(1000000, 100, 100)), fourSuit: '300039' }],
-    }, seed, seed - 1);
-    if (sample.sampleLog.some(line => line.includes('返魂香触发'))) battle = sample;
-  }
-
-  assert.ok(battle, '应能观察到返魂香触发');
-  assert.ok(battle.sampleLog.some(line => line.includes('返魂香触发') && line.includes('基础概率25%')));
+test('返魂香可以在完整对弈中眩晕造成伤害的单位', () => {
+  const panel = speed => ({ hp: 15000, attack: 1000, defense: 300, speed, crit: 0, critDamage: 1.5, hit: 0, resist: 0 });
+  const battle = simulateBattle({
+    blue: [fighter(251, panel(200))],
+    red: [{ ...fighter(251, { ...panel(100), hit: 3 }), fourSuit: '300039' }],
+  }, 1);
+  const stun = battle.sampleResult.events.find(event => event.type === 'control-applied' && event.source.id === 'soul:300039');
+  assert.equal(stun?.targetId, 'blue:1:251');
+  assert.equal(stun.controlType, '眩晕');
 });
 
 test('涂佛在普攻或未能行动的回合结束时强化全队', () => {
@@ -1241,8 +1253,12 @@ test('涂佛在普攻或未能行动的回合结束时强化全队', () => {
     red: [fighter(251, panel(100000, 100, 30))],
   }, 1);
 
-  assert.ok(battle.sampleLog.some(line => line.includes('涂佛触发') && line.includes('自身提升30%')));
-  assert.ok(battle.sampleLog.some(line => line.includes('伤害提高')));
+  const effects = battle.sampleResult.events.filter(event => event.type === 'status-added'
+    && event.instance.statusId === 'status.soul.300076.blessing');
+  for (const [targetId, bonus] of [['blue:1:251', .3], ['blue:2:295', .15]]) {
+    assert.ok(effects.some(event => event.targetId === targetId
+      && event.instance.modifiers.some(modifier => modifier.stat === 'damage' && modifier.amount === bonus)));
+  }
 });
 
 test('薙魂对单体多段攻击只判定一次并分担整次攻击伤害', () => {
@@ -1253,11 +1269,12 @@ test('薙魂对单体多段攻击只判定一次并分担整次攻击伤害', ()
       blue: [fighter(251, panel(100000, 500, 60)), { ...fighter(251, panel(100000, 500, 55)), fourSuit: '300021' }],
       red: [fighter(559, panel(100000, attack, 150))],
     }, 1);
-    if (sample.sampleLog.some(line => line.includes('薙魂触发'))) battle = sample;
+    if (sample.sampleResult.events.some(event => event.type === 'damage' && event.source.id === 'soul:300021')) battle = sample;
   }
 
   assert.ok(battle, '至少一个确定性种子应触发薙魂守护');
-  assert.ok(battle.sampleLog.some(line => line.includes('薙魂分担')));
+  assert.ok(battle.sampleResult.events.some(event => event.type === 'status-added'
+    && event.instance.statusId === 'status.soul.300021.attack-guard'));
 });
 
 test('尘冢按存活人数加伤，隐念连击增伤，兵主部与无刀取随回合成长', () => {
@@ -1275,10 +1292,14 @@ test('尘冢按存活人数加伤，隐念连击增伤，兵主部与无刀取�
     red: [fighter(251, panel(100000, 100, 30))],
   }, 1);
 
-  assert.ok(mound.sampleLog.some(line => line.includes('尘冢：') && line.includes('伤害提高29%')));
-  assert.ok(hidden.sampleLog.some(line => line.includes('隐念：') && line.includes('第2次连续命中')));
-  assert.ok(stacks.sampleLog.some(line => line.includes('兵主部：') && line.includes('获得1层兵刃')));
-  assert.ok(stacks.sampleLog.some(line => line.includes('无刀取：') && line.includes('永久伤害提高15%')));
+  assert.ok(mound.sampleResult.events.some(event => event.type === 'status-added'
+    && event.instance.statusId === 'status.soul.300056.damage' && event.instance.modifiers[0].amount === .29));
+  assert.ok(hidden.sampleResult.events.some(event => event.type === 'status-added'
+    && event.instance.statusId === 'status.soul.300086.counter' && event.instance.values.completedHits === 2));
+  assert.ok(stacks.sampleResult.events.some(event => event.type === 'status-added'
+    && event.instance.statusId === 'status.soul.300074.blade-stacks' && event.instance.stacks === 1));
+  assert.ok(stacks.sampleResult.events.some(event => event.type === 'status-added'
+    && event.instance.statusId === 'status.soul.300092.damage' && event.instance.modifiers[0].amount === .15));
 });
 
 test('铃彦姬满级五山火祭累计攻击后会逐层无视防御', () => {

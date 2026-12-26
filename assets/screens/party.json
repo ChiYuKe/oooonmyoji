@@ -1,0 +1,190 @@
+{
+  "accept": {
+    "name": "accept",
+    "template": "assets/templates/souls/party/invite-accept-button.png",
+    "roi": [
+      0,
+      296,
+      783,
+      186
+    ],
+    "threshold": 0.8
+  },
+  "auto_accept": {
+    "name": "auto_accept",
+    "template": "assets/templates/tap_empty_party_slot_1-disappeared_states.png",
+    "roi": [
+      6,
+      301,
+      863,
+      175
+    ],
+    "threshold": 0.8
+  },
+  "ready": {
+    "name": "ready",
+    "template": "assets/templates/wait_for_floor_team_button-template.png",
+    "roi": [
+      1609,
+      743,
+      311,
+      337
+    ],
+    "threshold": 0.8
+  },
+  "souls_reward": {
+    "name": "reward",
+    "roi": [
+      590,
+      50,
+      940,
+      1030
+    ],
+    "threshold": 0.8,
+    "templates": [
+      "assets/templates/wait_for_empty_party_slot_1-templates.png",
+      "assets/templates/generated/souls-party-reward-continue-v2.png",
+      "assets/templates/generated/souls-party-reward-bag-v2.png",
+      "assets/templates/souls/party/awakening-victory.png",
+      "assets/templates/souls/party/souls-settlement-bonus.png"
+    ]
+  },
+  "room": {
+    "name": "room",
+    "template": "assets/templates/souls/party/floor-team-button.png",
+    "roi": [
+      0,
+      0,
+      500,
+      120
+    ],
+    "threshold": 0.8
+  },
+  "courtyard": {
+    "name": "courtyard",
+    "template": "assets/templates/souls/party/courtyard-team-button.png",
+    "roi": [
+      430,
+      940,
+      350,
+      140
+    ],
+    "threshold": 0.8
+  },
+  "battle": {
+    "name": "battle",
+    "template": "assets/templates/tap_challenge_button_1-disappeared_states.png",
+    "roi": [
+      8,
+      547,
+      196,
+      171
+    ],
+    "threshold": 0.8
+  },
+  "checkbox": {
+    "name": "checkbox",
+    "template": "assets/templates/souls/party/reinvite-default-checkbox.png",
+    "roi": [
+      780,
+      480,
+      220,
+      120
+    ],
+    "threshold": 0.8
+  },
+  "reinvite": {
+    "name": "reinvite",
+    "template": "assets/templates/wait_for_empty_party_slot_4-template.png",
+    "roi": [
+      946,
+      561,
+      371,
+      164
+    ],
+    "threshold": 0.8
+  },
+  "create_confirm": {
+    "name": "create_confirm",
+    "template": "assets/templates/souls/party/create-confirm-button.png",
+    "roi": [
+      1050,
+      700,
+      500,
+      350
+    ],
+    "threshold": 0.8
+  },
+  "create_team": {
+    "name": "create_team",
+    "template": "assets/templates/souls/party/create-team-button.png",
+    "roi": [
+      1400,
+      800,
+      520,
+      280
+    ],
+    "threshold": 0.8
+  },
+  "duo_slot": {
+    "name": "duo_slot",
+    "template": "assets/templates/task_1-templates.png",
+    "roi": [
+      638,
+      6,
+      668,
+      910
+    ],
+    "threshold": 0.75
+  },
+  "invite_button": {
+    "name": "invite_button",
+    "template": "assets/templates/task_6-template.png",
+    "roi": [
+      522,
+      756,
+      888,
+      175
+    ],
+    "threshold": 0.8
+  },
+  "challenge": {
+    "name": "challenge",
+    "template": "assets/templates/wait_floor_from_map_1-template.png",
+    "roi": [
+      1669,
+      832,
+      251,
+      248
+    ],
+    "threshold": 0.8
+  },
+  "trio_slot": {
+    "name": "trio_slot",
+    "template": "assets/templates/souls/party/empty-slot-plus.png",
+    "roi": [
+      790,
+      250,
+      990,
+      270
+    ],
+    "threshold": 0.8
+  },
+  "awakening_reward": {
+    "name": "reward",
+    "roi": [
+      590,
+      50,
+      940,
+      1030
+    ],
+    "threshold": 0.8,
+    "templates": [
+      "assets/templates/souls/party/awakening-rift-eye.png",
+      "assets/templates/generated/souls-party-reward-bag-v2.png",
+      "assets/templates/generated/souls-party-reward-continue-v2.png",
+      "assets/templates/wait_for_empty_party_slot_1-templates.png",
+      "assets/templates/souls/party/awakening-victory.png"
+    ]
+  }
+}

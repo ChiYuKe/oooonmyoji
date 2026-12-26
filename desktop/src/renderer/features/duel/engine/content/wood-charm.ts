@@ -1,12 +1,12 @@
 import type { ContentRegistry } from './registry';
-import { soulsEnabled } from '../core/soul-eligibility';
+import { defensiveSoulTriggersAllowed, isSoulProcTaunted, soulsEnabled } from '../core/soul-eligibility';
 
 export const woodCharmIds = {
   soul: 'soul:300023',
   triggerStatus: 'status.soul.300023.trigger-limit',
 } as const;
 
-/** 木魅: one successful fire reduction per attacker's action, with taunt-adjusted odds. */
+/** 木魅按每次攻击记录一次成功扣火，嘲讽时降低概率。 */
 export function registerWoodCharm(registry: ContentRegistry): void {
   registry.registerStatus({ id: woodCharmIds.triggerStatus, mechanicsCoverage: 'verified', category: 'other',
     dispellable: false, sealable: false, durationOwner: 'permanent', refreshPolicy: 'replace' });
@@ -15,16 +15,18 @@ export function registerWoodCharm(registry: ContentRegistry): void {
     mechanicsCoverage: 'verified',
     handlers: {
       hit: { priority: 40, handle(context, event) {
-        if (event.type !== 'damage' || event.amount <= 0 || event.actionId === undefined || !event.source.unitId) return;
+        if (event.type !== 'damage' || !defensiveSoulTriggersAllowed(event) || event.amount <= 0
+          || event.actionId === undefined || !event.source.unitId) return;
         const attacker = context.getUnit(event.source.unitId);
         const target = context.getUnit(event.targetId);
-        if (!attacker || !target || (context.state.resources[attacker.side]?.fire ?? 0) <= 0) return;
-        const alreadyTriggered = attacker.statuses.some(status => status.statusId === woodCharmIds.triggerStatus
-          && Number(status.values?.actionId) === event.actionId);
-        if (alreadyTriggered) return;
+        if (!attacker || !target || attacker.side === target.side || (context.state.resources[attacker.side]?.fire ?? 0) <= 0) return;
+        const marker = attacker.statuses.find(status => status.statusId === woodCharmIds.triggerStatus);
+        const scope = event.attackId === undefined ? 'action' : String(event.attackId);
+        const triggered = marker?.values?.actionId === event.actionId
+          ? String(marker.values.scopes ?? scope).split(',') : [];
+        if (triggered.includes(scope)) return;
 
-        const taunted = target.statuses.some(status => context.getStatusCategory(status.statusId) === 'control'
-          && status.values?.controlType === '嘲讽');
+        const taunted = isSoulProcTaunted(target);
         for (const wearer of context.getLivingUnits(target.side)) {
           if (wearer.soulId !== woodCharmIds.soul || !soulsEnabled(wearer)) continue;
           if (context.random() >= (taunted ? .1 : .25)) continue;
@@ -33,8 +35,10 @@ export function registerWoodCharm(registry: ContentRegistry): void {
             { type: 'change-resource' as const, source, side: attacker.side, resourceId: 'fire', amount: -1, parentEventId: event.eventId },
             { type: 'add-status' as const, source, targetId: attacker.unitId, parentEventId: event.eventId,
               instance: { instanceId: `${woodCharmIds.triggerStatus}:${attacker.unitId}:${event.actionId}`,
-                statusId: woodCharmIds.triggerStatus, source, stacks: 1, duration: { kind: 'permanent' as const },
-                values: { actionId: event.actionId } } },
+                statusId: woodCharmIds.triggerStatus,
+                source: { kind: 'system' as const, id: woodCharmIds.triggerStatus, unitId: attacker.unitId },
+                stacks: 1, duration: { kind: 'permanent' as const },
+                values: { actionId: event.actionId, scopes: [...triggered, scope].join(',') } } },
           ];
         }
       } },

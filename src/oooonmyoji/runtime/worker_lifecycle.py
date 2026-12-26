@@ -35,7 +35,9 @@ class WorkerLifecycle:
         lock: threading.RLock,
         event_queue: Callable[[], Any | None],
         context_factory: Callable[[], Any] | None = None,
+        worker_target: Callable[..., None] = _instance_worker,
     ) -> None:
+        self.worker_target = worker_target
         self.config = config
         self.logger = logger
         # workers/runs 与 Supervisor 共用同一份字典，双方的增删互相可见。
@@ -53,8 +55,8 @@ class WorkerLifecycle:
         control_queue = context.Queue()
         response_queue = context.Queue()
         process = context.Process(
-            target=_instance_worker,
-            args=(str(self.config.config_path), instance, command_queue, control_queue, self._event_queue(), response_queue),
+            target=self.worker_target,
+            args=(self.config, instance, command_queue, control_queue, self._event_queue(), response_queue),
             name=f"oooonmyoji-instance-{instance.id}",
         )
         process.start()

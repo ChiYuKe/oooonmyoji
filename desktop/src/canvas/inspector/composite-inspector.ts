@@ -205,7 +205,7 @@ export function createCompositeInspector(deps: CompositeInspectorDeps): Composit
       }
     }
     if (node.type === 'state_machine') {
-      body.appendChild(el('div', 'description', '每轮识别当前画面状态，运行该状态的处理子图，然后重新识别并切换；命中终止状态即成功结束，处理子图失败即整机失败。'));
+      body.appendChild(el('div', 'description', '每轮识别画面并执行对应子图。设置终止状态后，必须命中终点才算成功，耗尽轮数会报错。未设置终点时按指定轮数完成。'));
       section(body, '判断当前画面');
       const classifyRow = field(body, '识别用的动作');
       const catalogNames = ((state.catalog || []) as Array<{ name: string }>).map((item) => item.name);

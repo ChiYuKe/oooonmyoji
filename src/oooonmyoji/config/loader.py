@@ -229,7 +229,7 @@ def _project_child(path: Path, root: Path, field: str) -> Path:
     return path
 
 
-def load_config(path: Path | str) -> AppConfig:
+def load_config(path: Path | str, *, devices_only: bool = False) -> AppConfig:
     config_path = Path(path).resolve()
     if not config_path.is_file():
         raise ConfigError(f"configuration file does not exist: {config_path}")
@@ -237,7 +237,16 @@ def load_config(path: Path | str) -> AppConfig:
         raw_value = json.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ConfigError(f"unable to read JSON config {config_path}: {exc}", cause=exc) from exc
+    return parse_config(raw_value, config_path, devices_only=devices_only)
+
+
+def parse_config(raw_value: Any, config_path: Path, *, devices_only: bool = False) -> AppConfig:
+    """Validate an in-memory configuration using its eventual file location."""
+    config_path = config_path.resolve()
     raw = _object(raw_value, "config")
+    if devices_only:
+        # Native Python runs never load the graph catalog, plugins or scheduled jobs.
+        raw = {**raw, "tasks": [], "workflow_dir": "workflows", "action_dir": "plugins/actions"}
     version = raw.get("schema_version")
     if version == 1:
         raise ConfigError("schema_version 1 is no longer supported; migrate tasks.plugin/params to tasks.workflow/inputs and set schema_version to 2")
@@ -250,8 +259,8 @@ def load_config(path: Path | str) -> AppConfig:
         raise ConfigError(f"timezone is not available: {timezone}") from exc
     mumu_path = _path(raw.get("mumu_path"), "mumu_path", root_dir, must_exist=True, directory=True)
     adb_path = _path(raw.get("adb_path"), "adb_path", root_dir, must_exist=True, file=True)
-    workflow_dir = _path(raw.get("workflow_dir", "workflows"), "workflow_dir", root_dir, must_exist=True, directory=True)
-    action_dir = _path(raw.get("action_dir", "plugins/actions"), "action_dir", root_dir, must_exist=True, directory=True)
+    workflow_dir = _path(raw.get("workflow_dir", "workflows"), "workflow_dir", root_dir, must_exist=not devices_only, directory=True)
+    action_dir = _path(raw.get("action_dir", "plugins/actions"), "action_dir", root_dir, must_exist=not devices_only, directory=True)
     assert workflow_dir is not None and action_dir is not None
     workflow_dir = _project_child(workflow_dir, root_dir, "workflow_dir")
     action_dir = _project_child(action_dir, root_dir, "action_dir")

@@ -18,6 +18,7 @@ class ErrorCategory(StrEnum):
     NOT_MATCHED = "not_matched"
     CANCELLED = "cancelled"
     INTERNAL = "internal"
+    SCRIPT_TIMEOUT = "script_timeout"
     WORKFLOW_TIMEOUT = "workflow_timeout"
     ACTION_TIMEOUT = "action_timeout"
 
@@ -34,6 +35,10 @@ class AutomationError(RuntimeError):
 
 class ConfigError(AutomationError):
     category = ErrorCategory.CONFIG
+
+
+class ScriptTimeoutError(AutomationError):
+    category = ErrorCategory.SCRIPT_TIMEOUT
 
 
 class WorkflowError(AutomationError):
@@ -89,5 +94,6 @@ __all__ = [
     "OcrError",
     "WorkflowError",
     "WorkflowTimeoutError",
+    "ScriptTimeoutError",
     "VisionError",
 ]

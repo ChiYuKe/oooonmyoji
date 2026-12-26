@@ -72,7 +72,7 @@ test('没有明细（或明细字段缺失/非法）时不产生副标题，调�
   ]);
 });
 
-test('内容浏览器在两个入口都用同一个报告函数，且弹窗、样式、浅色主题都已接上', () => {
+test('内容浏览器在两个入口都用同一个报告函数，独立脚本窗口不包含该弹窗', () => {
   const root = path.join(__dirname, '..');
   const read = file => { const filename = path.join(root, file); if (file.startsWith('src/renderer/') && file.endsWith('.html')) return readExpandedHtml(filename); if (file === 'src/renderer/styles/workbench.css') return readExpandedCss(filename); return fs.readFileSync(filename, 'utf8'); };
   const source = read('src/renderer/features/content-browser/index.ts');
@@ -83,7 +83,7 @@ test('内容浏览器在两个入口都用同一个报告函数，且弹窗、�
 
   const html = read('src/renderer/index.html');
   for (const id of ['content-rewrite-modal', 'content-rewrite-title', 'content-rewrite-subtitle', 'content-rewrite-list', 'content-rewrite-hint', 'content-rewrite-confirm', 'content-rewrite-close']) {
-    assert.equal((html.match(new RegExp(`id="${id}"`, 'g')) || []).length, 1, `${id} 在 index.html 里应唯一`);
+    assert.equal(html.includes('id="' + id + '"'), false, id);
   }
 
   // 明细列表要能滚动（长引用列表不撑破弹窗），并且浅色主题由生成器派生而不是手写。

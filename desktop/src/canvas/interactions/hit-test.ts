@@ -88,7 +88,10 @@ export function createCanvasHitTest(deps: HitTestDeps): CanvasHitTest {
     const maxDistance = Math.max(portRadius + 6, 24 / state.zoom);
     let best: string | null = null;
     let bestDistance = maxDistance;
+    const detachedSource = state.connect.direction === 'from-input'
+      && Object.hasOwn(state.raw?._detachedInstanceRuns || {}, state.connect.child);
     for (const node of nodes()) {
+      if (detachedSource && node.type !== 'instance_parallel') continue;
       const wantsOutput = state.connect.direction === 'from-input';
       // Task / 值卡片（布尔判断、拆分）都是叶子：没有执行流输出口，不能作为别人的父节点被命中。
       if (wantsOutput && (node.type === 'task' || isValueCardNode(node))) continue;
@@ -115,6 +118,18 @@ export function createCanvasHitTest(deps: HitTestDeps): CanvasHitTest {
         const distance = Math.hypot(point.x - (pos.x + offset), point.y - y);
         if (distance <= bestDistance) {
           best = node.id;
+          bestDistance = distance;
+        }
+      }
+    }
+    if (state.connect.direction === 'from-output' && nodeById(state.connect.parent)?.type === 'instance_parallel') {
+      best = null;
+      bestDistance = maxDistance;
+      for (const card of instanceRunCards()) {
+        if (!card.detached) continue;
+        const distance = Math.hypot(point.x - card.x - runCardWidth / 2, point.y - card.y);
+        if (distance <= bestDistance) {
+          best = card.node.id;
           bestDistance = distance;
         }
       }

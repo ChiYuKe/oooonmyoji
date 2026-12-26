@@ -6,7 +6,7 @@
   `default` 编译成 `default_child`；图形态里不保留 `cases`；
 - **校验**：非终止状态必须有处理子图、终止状态不许接线、状态名/终止名自洽；
 - **运行时**：识别 → 分发到对应处理子图 → 重新识别（隐式切换），命中终止状态成功结束，
-  处理子图失败即整机失败，轮数用尽按 `workflow_limit` 失败。
+  处理子图失败即整机失败，声明终点后轮数用尽按 `iteration_limit` 失败。
 """
 
 from __future__ import annotations
@@ -727,8 +727,8 @@ def test_validator_requires_the_classifier_to_accept_declared_states() -> None:
         validate(state_machine_doc(state_action="test.set_state"), actions())
 
 
-def test_runtime_treats_a_spent_round_budget_as_normal_completion() -> None:
-    """轮数用尽 = 正常收工（`运行轮数` 语义）；提前结束只由终止状态表达。"""
+def test_runtime_fails_if_budget_runs_out_before_terminal() -> None:
+    """指定终点后，耗尽预算不得冒充到达终点。"""
 
     raw = state_machine_doc(
         states=[
@@ -744,7 +744,8 @@ def test_runtime_treats_a_spent_round_budget_as_normal_completion() -> None:
     context = ScreenContext("home")
     result = run(raw, context, actions())
 
-    assert result.status.value == "succeeded"
+    assert result.status.value == "failed"
+    assert result.error_category == "iteration_limit"
     assert result.output["sm"] == {
         "state": "home",
         "source": "template",
@@ -760,9 +761,8 @@ def test_runtime_resolves_the_round_budget_from_an_input() -> None:
     raw = state_machine_doc(
         states=[
             {"name": "home", "template": "home.png"},
-            {"name": "done", "template": "done.png"},
         ],
-        terminal_states=["done"],
+        terminal_states=[],
         cases=[{"value": "home", "child": "handle_stay"}],
         children=["handle_stay"],
         max_iterations={"ref": "inputs.运行轮数"},

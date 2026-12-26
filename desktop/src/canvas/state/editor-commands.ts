@@ -5,6 +5,7 @@
  * 命令通过 mutate 提交历史，不直接改视图。
  */
 import type { CanvasState } from '../state/canvas-state';
+import { detachedInstanceRuns } from '../model/instance-runs';
 import { BOOL_JUDGE_COMPARISON_OPERATORS, boolJudgeShape } from '../model/exec-ports';
 import { parameterLiteralCache, parameterLiteralCacheKey } from './literal-cache';
 import { isStandardNodeId, remapNodeIdentifiers } from '../../shared/workflow/node-identifiers';
@@ -147,6 +148,17 @@ export function createEditorCommands(deps: EditorCommandsDeps) {
     let unbound = 0;
     mutate(() => {
       for (const id of targets) delete variableCards()[id];
+      for (const {run, links} of Object.values(detachedInstanceRuns(state.raw))) {
+        for (const [param, value] of Object.entries(run.inputs || {})) {
+          if (isOrphanRef(value, orphanedRefs)) {
+            delete run.inputs![param];
+            delete links[param];
+            unbound += 1;
+          } else if (targetSet.has(links[param])) {
+            delete links[param];
+          }
+        }
+      }
       for (const [key, cardId] of Object.entries(variableLinks())) if (targetSet.has(cardId)) delete variableLinks()[key];
       for (const item of released) {
         const survivor = survivors.find((card) => card.scope === item.scope && card.name === item.name);

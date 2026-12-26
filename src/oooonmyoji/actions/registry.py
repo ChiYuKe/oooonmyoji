@@ -59,12 +59,14 @@ def _read_manifest(path: Path) -> dict[str, Any]:
     return _validate_manifest(value, ACTION_MANIFEST_SCHEMA, str(path))
 
 
-def _load_builtin_instance(class_name: str) -> Action:
+def _load_builtin_instance(class_name: str, registry: ActionRegistry) -> Action:
     from . import builtin as builtin_module
 
     candidate = getattr(builtin_module, class_name, None)
     if not isinstance(candidate, type) or not issubclass(candidate, Action):
         raise ActionError(f"builtin Action entry is not an Action subclass: {class_name}")
+    if issubclass(candidate, builtin_module.CompositeAction):
+        return candidate(registry)
     return candidate()
 
 
@@ -103,10 +105,10 @@ def _load_plugin_instance(directory: Path, entry: str) -> Action:
     return candidate()
 
 
-def _load_entry(directory: Path, definition: ActionDefinition) -> Action:
+def _load_entry(directory: Path, definition: ActionDefinition, registry: ActionRegistry) -> Action:
     entry = definition.entry
     if entry.startswith("builtin:"):
-        return _load_builtin_instance(entry.split(":", 1)[1])
+        return _load_builtin_instance(entry.split(":", 1)[1], registry)
     return _load_plugin_instance(directory, entry)
 
 
@@ -135,7 +137,7 @@ def build_action_registry(
     for manifest_path in sorted(manifests_root.glob("*.json")):
         manifest = _read_manifest(manifest_path)
         definition = ActionDefinition.parse(manifest)
-        registry.register(ActionSpec(definition, _load_entry(manifests_root, definition), source=str(manifest_path)))
+        registry.register(ActionSpec(definition, _load_entry(manifests_root, definition, registry), source=str(manifest_path)))
 
     # Plugin manifests use the same v2 format, resolved below plugins/actions.
     for directory in sorted(path for path in root.iterdir() if path.is_dir()):
@@ -144,7 +146,7 @@ def build_action_registry(
             continue
         manifest = _read_manifest(manifest_path)
         definition = ActionDefinition.parse(manifest)
-        registry.register(ActionSpec(definition, _load_entry(directory, definition), source=str(manifest_path)))
+        registry.register(ActionSpec(definition, _load_entry(directory, definition, registry), source=str(manifest_path)))
 
     return registry
 

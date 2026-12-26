@@ -14,7 +14,7 @@ export function registerSoulDiver(registry: ContentRegistry): void {
     dispellable: false, sealable: false, durationOwner: 'event', refreshPolicy: 'keep' });
   registry.registerSoul({ id: soulDiverIds.soul, mechanicsCoverage: 'verified',
     handlers: {
-    hit: { priority: 120, handle(context, event) {
+    hit: { priority: 120, soulHitRole: 'source', handle(context, event) {
       if (event.type !== 'damage' || event.amount <= 0 || !(event.hpLost > 0 || (event.shieldConsumed ?? 0) > 0
         || (event.extHpConsumed ?? 0) > 0)
         || !event.source.unitId) return;

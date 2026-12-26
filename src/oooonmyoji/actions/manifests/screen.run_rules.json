@@ -1,0 +1,93 @@
+{
+  "schema_version": 2,
+  "name": "screen.run_rules",
+  "version": "1.0.0",
+  "entry": "builtin:RunRulesAction",
+  "description": "按表中顺序匹配画面，执行操作并重新观察，直到满足终点条件。",
+  "parameters": {
+    "catalog": {
+      "type": "string",
+      "default": "party"
+    },
+    "rules": {
+      "type": "array",
+      "required": true,
+      "min_items": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string",
+            "required": true,
+            "min_length": 1
+          },
+          "operation": {
+            "type": "enum",
+            "required": true,
+            "enum": [
+              "tap",
+              "page",
+              "wait",
+              "done"
+            ]
+          },
+          "optional_before": {
+            "type": "string",
+            "default": ""
+          }
+        }
+      }
+    },
+    "require_seen": {
+      "type": "string",
+      "default": ""
+    },
+    "max_iterations": {
+      "type": "integer",
+      "default": 48,
+      "min": 1
+    },
+    "state_timeout_seconds": {
+      "type": "number",
+      "default": 30,
+      "min": 0
+    }
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string"
+      },
+      "iterations": {
+        "type": "integer"
+      }
+    },
+    "additionalProperties": false
+  },
+  "effects": {
+    "side_effect": true,
+    "retry": "unsafe"
+  },
+  "card": {
+    "rows": [
+      {
+        "param": "rules",
+        "label": "画面规则",
+        "control": "inspector"
+      },
+      {
+        "param": "require_seen",
+        "label": "必须先见到"
+      },
+      {
+        "param": "state_timeout_seconds",
+        "label": "等待秒数"
+      },
+      {
+        "param": "max_iterations",
+        "label": "迭代上限"
+      }
+    ]
+  }
+}

@@ -12,6 +12,8 @@ Module._load = function (request, ...rest) {
 };
 const { ProjectService } = require('../dist-electron/main/projectService.js');
 Module._load = originalLoad;
+const { emitDocument, parseDocument } = require('../dist-electron/shared/workflow/graph-dsl.js');
+const { workflowTemplate } = require('../dist-electron/main/core/workflowTemplate.js');
 
 test('batch runs sequentially, continues after failure and preserves per-file results', async () => {
   let running = false;
@@ -58,4 +60,23 @@ test('copy rejects invalid roots, traversal, folders and missing source without 
     { sourcePath: 'assets/missing.png', targetFolder: 'assets/target' },
   ]) await assert.rejects(service.copyContent(request));
   assert.deepEqual(fs.readdirSync(path.join(root, 'assets', 'target')), []);
+});
+
+test('workflow copies in other folders preserve the graph and have distinct names and IDs', async (t) => {
+  const { root, service } = fixture(t);
+  const sourcePath = 'workflows/source/run.owf';
+  fs.mkdirSync(path.join(root, 'workflows', 'source'));
+  fs.mkdirSync(path.join(root, 'workflows', 'target'));
+  const text = emitDocument(workflowTemplate('run'));
+  fs.writeFileSync(path.join(root, sourcePath), text);
+  const [first, second] = await Promise.all([
+    service.copyContent({ sourcePath, targetFolder: 'workflows/target' }),
+    service.copyContent({ sourcePath, targetFolder: 'workflows/source' }),
+  ]);
+  const paths = [sourcePath, first, second];
+  assert.equal(new Set(paths.map((relative) => path.basename(relative))).size, 3);
+  const documents = paths.map((relative) => parseDocument(fs.readFileSync(path.join(root, relative), 'utf8')));
+  assert.equal(new Set(documents.map((document) => document.id)).size, 3);
+  for (const copy of documents.slice(1)) assert.deepEqual({ ...copy, id: 'run' }, documents[0]);
+  assert.equal(fs.readFileSync(path.join(root, sourcePath), 'utf8'), text);
 });

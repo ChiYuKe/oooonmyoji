@@ -6,6 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createCanvasState } = require('../dist-test-renderer/canvas/state/canvas-state.js');
 const { createCanvasEdges, dataEdgeTone } = require('../dist-test-renderer/canvas/canvas/edges.js');
+const { attachInstanceRun, detachInstanceRun } = require('../dist-test-renderer/canvas/model/instance-runs.js');
+const { documentText } = require('../dist-test-renderer/canvas/state/document-text.js');
+const { parseDocument } = require('../dist-test-renderer/shared/workflow/graph-dsl.js');
 
 function fakeNode(tag, attrs = {}) {
   return {
@@ -43,6 +46,7 @@ function harness(nodes, options = {}) {
     nodeVariablePins: (node) => node.pins || [],
     variablePinPosition: (node, index) => ({x: 10, y: 96 + index * 24 + 12}),
     disconnect: (parent, child) => calls.disconnected.push([parent, child]),
+    detachInstanceRun: (card) => detachInstanceRun(state.raw, card.node, card.index, 'detached', {x: card.x, y: card.y}),
     disconnectVariableFromPin: (nodeId, param) => calls.disconnectedPins.push([nodeId, param]),
     disconnectVariableFromInstanceInput: (nodeId, runIndex, param) => calls.disconnectedInstance.push([nodeId, runIndex, param]),
     disconnectReferenceFromPin: (nodeId, param) => calls.disconnectedReferences.push([nodeId, param]),
@@ -299,6 +303,38 @@ test('renderInstanceRunEdge 标注运行序号与卡片连线', () => {
   assert.equal(group.attrs.class, 'instance-run-edge');
   assert.equal(group.attrs['data-run-key'], 'p:1');
   assert.equal(group.children.find((child) => child.attrs.class === 'edge-order').textContent, '2');
+});
+
+test('Alt-click keeps the instance run as a movable card that can be saved and reattached', () => {
+  const run = {instance: 'test', workflow: 'b', inputs: {rounds: 30}};
+  const node = {id: 'p', type: 'instance_parallel', runs: [{workflow: 'a'}, run]};
+  const card = {node, index: 1, key: 'p:1', x: 100, y: 400, variables: []};
+  const h = harness([{id: 'root', type: 'root', children: ['p']}, node], {runCards: [card]});
+  h.edges.renderInstanceRunEdge(h.layer, card);
+  const group = h.layer.children[0];
+  const [hit] = group.querySelectorAll('.instance-run-edge-hit');
+  const [line] = group.querySelectorAll('.instance-run-edge-line');
+  h.edges.patchInstanceRunEdge({...card, x: 200});
+  assert.equal(hit.attrs.d, line.attrs.d);
+  const press = {clientX: 100, clientY: 200};
+  hit.fire('pointerdown', press);
+  hit.fire('pointerup', press);
+  hit.fire('pointerdown', {...press, altKey: true});
+  hit.fire('pointerup', {...press, clientX: 110, altKey: true});
+  assert.equal(node.runs.length, 2);
+  hit.fire('pointerdown', {...press, altKey: true});
+  hit.fire('pointerup', {...press, altKey: true});
+  assert.deepEqual(node.runs, [{workflow: 'a'}]);
+  const detached = h.state.raw._detachedInstanceRuns.detached;
+  assert.deepEqual(detached.run, run);
+  assert.deepEqual(detached.at, {x: 100, y: 400});
+  detached.at = {x: 200, y: 420};
+  Object.assign(h.state.raw, {id: 'test', version: 1, resolution: [1280, 720]});
+  const reopened = parseDocument(documentText(h.state));
+  assert.deepEqual(reopened._detachedInstanceRuns.detached, structuredClone(detached));
+  assert.equal(attachInstanceRun(h.state.raw, 'detached', node), true);
+  assert.deepEqual(node.runs, [{workflow: 'a'}, run]);
+  assert.equal(h.state.raw._detachedInstanceRuns, undefined);
 });
 
 test('renderConnection 覆盖 from-output 与 from-input 预览与吸附', () => {

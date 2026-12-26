@@ -110,7 +110,7 @@ def _capture_settings(args: argparse.Namespace) -> dict[str, Any]:
     package = args.package or DEFAULT_PACKAGE
     if args.config is not None:
         config = ensure_runtime_instance(
-            expand_runtime_instances(load_config(args.config)),
+            expand_runtime_instances(load_config(args.config, devices_only=True)),
             args.instance,
         )
         try:
@@ -492,7 +492,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.config is not None:
         try:
-            project_root = load_config(args.config).root_dir.resolve()
+            project_root = load_config(args.config, devices_only=True).root_dir.resolve()
         except (AutomationError, OSError, ValueError):
             project_root = Path.cwd().resolve()
 

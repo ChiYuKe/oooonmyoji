@@ -5,6 +5,7 @@
  * 运行事件只更新状态与卡片；删除通过命令入口提交历史。
  */
 import type { CanvasState } from '../state/canvas-state';
+import { instanceRunAt } from '../model/instance-runs';
 
 export interface RunEventsDeps {
   state: Omit<CanvasState, 'raw'> & { raw: any };
@@ -114,7 +115,7 @@ export function createRunEvents(deps: RunEventsDeps) {
     if (state.selectedRun) {
       const selection = state.selectedRun;
       const node = nodeById(selection.nodeId);
-      if (node && Array.isArray(node.runs) && node.runs[selection.index]) removeInstanceRun(node, selection.index);
+      if (instanceRunAt(state.raw, node, selection.nodeId, selection.index)) removeInstanceRun(node || { id: selection.nodeId }, selection.index);
       else { state.selectedRun = null; render(); }
       return;
     }

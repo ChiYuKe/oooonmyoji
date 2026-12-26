@@ -13,6 +13,7 @@
         "type": "object",
         "properties": {
           "name": { "type": "string", "required": true, "min_length": 1 },
+          "priority": { "type": "integer", "default": 0 },
           "template": { "type": "asset" },
           "templates": { "type": "array", "items": { "type": "asset", "min_length": 1 }, "min_items": 1, "description": "该状态的多个模板（亮标/灰标这种同一页面的不同外观），任一命中即算这个状态" },
           "roi": { "type": "rect" },

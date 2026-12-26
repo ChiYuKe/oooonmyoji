@@ -19,7 +19,7 @@ workflow 寮突破
   node root_1 root 入口
     at: [600, -136]
   node sequence_1 sequence 等待星形徽章并点击
-    at: [296, 232]
+    at: [264, 312]
   node task_1 task 点击匹配到的星形徽章
     at: [-112, 544]
     action: input.tap_match
@@ -34,7 +34,7 @@ workflow 寮突破
           threshold: 0.85
       disappeared_state_timeout_seconds: 3
   node task_2 task 等待星形徽章出现
-    at: [-488, 560]
+    at: [-496, 568]
     action: vision.wait_any
     params:
       templates: [assets/templates/task_2-template.png, assets/templates/task_2-templates.png]

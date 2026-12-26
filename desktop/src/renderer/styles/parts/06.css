@@ -258,9 +258,10 @@
   text-align: left;
   cursor: default;
 }
-.content-context-menu button:hover { background: #094771; color: #fff; }
+.content-context-menu button:enabled:hover { background: #094771; color: #fff; }
+.content-context-menu button:disabled { opacity: 0.45; cursor: default; }
 .content-context-menu button svg { width: 13px; height: 13px; color: var(--blue); flex: 0 0 13px; }
-.content-context-menu button:hover svg { color: #fff; }
+.content-context-menu button:enabled:hover svg { color: #fff; }
 .content-context-menu.shikigami-atlas-context-menu { inset: auto; margin: 0; max-width: calc(100vw - 12px); }
 .shikigami-atlas-context-menu button:hover, .shikigami-atlas-context-menu button:focus-visible { outline: none; background: var(--ui-selected, var(--surface-hover)); color: var(--content-selection-text, var(--text)); }
 .content-context-separator { height: 1px; margin: 4px 1px; background: var(--border-soft); }

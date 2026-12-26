@@ -11,7 +11,7 @@ from src.oooonmyoji.config import load_config
 from src.oooonmyoji.config.model import JobConfig
 from src.oooonmyoji.devices.protocol import DeviceFrame
 from src.oooonmyoji.runtime import runner as runner_module
-from src.oooonmyoji.runtime.runner import TaskRunner
+from src.oooonmyoji.workflows.runner import WorkflowRunner
 from tests.workflow_files import write_workflow
 
 TINY_PNG = base64.b64decode(
@@ -89,7 +89,7 @@ def test_run_events_file_omits_screenshot_artifacts_by_default(tmp_path: Path, m
         retry_enabled=False,
     )
     events_path = tmp_path / "artifacts" / "runs" / "events-latest.jsonl"
-    record = TaskRunner(config).execute(job, config.instance("fake"), events_file=events_path)
+    record = WorkflowRunner(config).execute(job, config.instance("fake"), events_file=events_path)
 
     assert record.status.value == "succeeded"
     assert events_path.is_file()
@@ -123,7 +123,7 @@ def test_run_events_file_can_keep_screenshot_artifacts_when_enabled(tmp_path: Pa
         retry_enabled=False,
     )
     events_path = tmp_path / "artifacts" / "runs" / "events-latest.jsonl"
-    record = TaskRunner(config).execute(job, config.instance("fake"), events_file=events_path)
+    record = WorkflowRunner(config).execute(job, config.instance("fake"), events_file=events_path)
 
     lines = [json.loads(line) for line in events_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     done = [line for line in lines if line["type"] == "step" and line["step_id"] == "cap" and line["step"]["status"] == "succeeded"][-1]
@@ -152,7 +152,7 @@ def test_debug_mode_saves_annotated_task_screenshot(tmp_path: Path, monkeypatch:
     )
     events_path = tmp_path / "artifacts" / "runs" / "events-debug.jsonl"
 
-    record = TaskRunner(config).execute(job, config.instance("fake"), run_id="run-debug", events_file=events_path)
+    record = WorkflowRunner(config).execute(job, config.instance("fake"), run_id="run-debug", events_file=events_path)
 
     assert record.status.value == "succeeded"
     screenshots = list((tmp_path / "artifacts" / "fake" / "run-debug" / "debug").glob("*.png"))
@@ -175,7 +175,7 @@ def test_screenshots_are_grouped_by_instance(tmp_path: Path, monkeypatch: pytest
             schedule={"type": "manual"}, enabled=True, retry_enabled=False,
         )
         run_id = f"run-{instance_id}"
-        record = TaskRunner(config).execute(job, instance, run_id=run_id)
+        record = WorkflowRunner(config).execute(job, instance, run_id=run_id)
         output = tmp_path / "artifacts" / instance_id / run_id
         assert record.status.value == "succeeded"
         assert Path(record.details["last_frame"]) == output / "last-frame.png"
@@ -201,7 +201,7 @@ def test_step_screenshots_only_cover_steps_that_touch_the_screen(tmp_path: Path,
     )
     events_path = tmp_path / "artifacts" / "runs" / "events-shots.jsonl"
 
-    TaskRunner(config).execute(job, config.instance("fake"), events_file=events_path)
+    WorkflowRunner(config).execute(job, config.instance("fake"), events_file=events_path)
 
     # 工作流是 root → cap：root 是容器，不该有自己的截图。
     names = sorted(path.name for path in (tmp_path / "artifacts").rglob("step-*.png"))
@@ -229,7 +229,7 @@ def test_screenshot_switches_write_different_files(tmp_path: Path, monkeypatch: 
             schedule={"type": "manual"}, enabled=True, retry_enabled=False,
         )
         artifact_root = root / "artifacts"
-        TaskRunner(config).execute(job, config.instance("fake"), events_file=artifact_root / "runs" / "events.jsonl")
+        WorkflowRunner(config).execute(job, config.instance("fake"), events_file=artifact_root / "runs" / "events.jsonl")
         return artifact_root
 
     only_step_frames = run("steps", save_screenshots=True, debug={"enabled": False, "annotate_screenshots": False})
@@ -256,7 +256,7 @@ def test_run_events_file_truncates_on_new_run(tmp_path: Path, monkeypatch: pytes
         retry_enabled=False,
     )
     events_path = tmp_path / "artifacts" / "runs" / "events-latest.jsonl"
-    runner = TaskRunner(config)
+    runner = WorkflowRunner(config)
     runner.execute(job, config.instance("fake"), events_file=events_path)
     first_run_id = json.loads(events_path.read_text(encoding="utf-8").splitlines()[0])["run_id"]
     runner.execute(job, config.instance("fake"), events_file=events_path)
@@ -279,7 +279,7 @@ def test_run_uses_run_specific_events_file_by_default(tmp_path: Path, monkeypatc
         retry_enabled=False,
     )
 
-    record = TaskRunner(config).execute(job, config.instance("fake"), run_id="run-default-events")
+    record = WorkflowRunner(config).execute(job, config.instance("fake"), run_id="run-default-events")
 
     events_path = tmp_path / "artifacts" / "runs" / "events-run-default-events.jsonl"
     assert record.details["events_file"] == str(events_path)
@@ -330,7 +330,7 @@ def test_run_record_checkpoints_are_batched(tmp_path: Path, monkeypatch: pytest.
         retry_enabled=False,
     )
 
-    record = TaskRunner(config).execute(job, config.instance("fake"), run_id="run-batched")
+    record = WorkflowRunner(config).execute(job, config.instance("fake"), run_id="run-batched")
 
     assert record.status.value == "succeeded"
     assert record.step_history_total == 32
@@ -371,7 +371,7 @@ def test_recovered_selector_branch_does_not_save_failure_frames(
         retry_enabled=False,
     )
 
-    record = TaskRunner(config).execute(job, config.instance("fake"), run_id="run-recovered")
+    record = WorkflowRunner(config).execute(job, config.instance("fake"), run_id="run-recovered")
 
     assert record.status.value == "succeeded"
     assert not list((tmp_path / "artifacts" / "fake" / "run-recovered").glob("failure-*.png"))
@@ -409,7 +409,7 @@ def test_failed_run_saves_one_final_failure_frame(
         retry_enabled=False,
     )
 
-    record = TaskRunner(config).execute(job, config.instance("fake"), run_id="run-failed")
+    record = WorkflowRunner(config).execute(job, config.instance("fake"), run_id="run-failed")
 
     failure_frames = list((tmp_path / "artifacts" / "fake" / "run-failed").glob("failure-*.png"))
     assert record.status.value == "failed"

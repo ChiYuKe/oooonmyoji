@@ -3,6 +3,8 @@
  * 迁移期间 main.ts 以 window.VariableSystem 暴露给旧编辑器。
  */
 
+import { detachedInstanceRuns } from './instance-runs';
+
 export type VariableScope = 'inputs' | 'variables';
 
 export interface VariableDefinition {
@@ -117,6 +119,7 @@ function references(raw: WorkflowDocument, scope: VariableScope, id: string): Va
     for (const [key, child] of Object.entries(value)) walk(child, path + '.' + key, nodeId);
   }
   for (const node of raw.nodes || []) walk(node, 'nodes.' + node.id, node.id);
+  for (const [id, {run}] of Object.entries(detachedInstanceRuns(raw))) walk(run, `_detachedInstanceRuns.${id}.run`, undefined);
   for (const [key, definition] of Object.entries(raw.variables || {})) {
     if (definition.initial_from === id && scope === 'inputs') found.push({ path: `variables.${key}.initial_from`, initializer: true });
   }

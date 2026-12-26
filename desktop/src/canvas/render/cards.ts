@@ -38,6 +38,7 @@ export interface CardsRunCard {
   y: number;
   height: number;
   run: CardsInstanceRun;
+  detached?: boolean;
   variables: Array<{ name: string; definition: Record<string, any> }>;
 }
 
@@ -70,6 +71,9 @@ export interface CardsDeps {
   render(): void;
   contextMenuSuppressedByPan(): boolean;
   removeInstanceRun(node: any, index: number): void;
+  startDetachedRunDrag?(event: any, id: string): void;
+  startDetachedRunConnection?(event: any, id: string): void;
+  attachRunItems?(id: string): any[];
   removeVariableCard(id: string): void;
   setVariableCardSelection(ids: unknown): void;
   /** 变量卡片的输出口是否已经连出去（有没有端点或实例卡输入引用这个变量）。 */
@@ -199,9 +203,13 @@ export function createCanvasCards(deps: CardsDeps): CanvasCards {
     const input = svgEl('circle', { class: 'port port-in instance-run-port', cx: runCardWidth / 2, cy: 0, r: portRadius }, group);
     input.style.pointerEvents = 'none';
     svgEl('path', { class: 'port-glyph port-glyph-exec', d: execPinArrow(runCardWidth / 2, 0, portRadius) }, group);
-    group.addEventListener('mousedown', (event: any) => {
+    if (card.detached) {
+      const hit = svgEl('circle', { class: 'variable-port-hit', cx: runCardWidth / 2, cy: 0, r: 10 }, group);
+      hit.addEventListener('pointerdown', (event: any) => deps.startDetachedRunConnection?.(event, card.key));
+    }
+    group.addEventListener(card.detached ? 'pointerdown' : 'mousedown', (event: any) => {
       if (!event.target.closest('.card-body, .card-head, text')) return;
-      if (event.button !== 0) return;
+      if (event.button !== 0 || event.altKey) return;
       event.preventDefault();
       event.stopPropagation();
       const isDouble = registerCardPress(`run:${card.key}`, event);
@@ -211,6 +219,7 @@ export function createCanvasCards(deps: CardsDeps): CanvasCards {
       state.inspector = 'node';
       requestInspector({ kind: 'run', nodeId: card.node.id, index: card.index });
       if (isDouble && card.run.workflow) requestOpenWorkflowReference(card.run.workflow);
+      else if (card.detached) deps.startDetachedRunDrag?.(event, card.key);
       else render();
     });
     group.addEventListener('contextmenu', (event: any) => {
@@ -222,6 +231,7 @@ export function createCanvasCards(deps: CardsDeps): CanvasCards {
       state.selectedRun = { nodeId: card.node.id, index: card.index };
       render();
       const items: any[] = [];
+      if (card.detached) items.push(...(deps.attachRunItems?.(card.key) || []));
       if (card.run.workflow) items.push({ label: '进入子工作流视图', run: () => requestOpenWorkflowReference(card.run.workflow!) }, 'separator');
       items.push({ label: '删除实例运行项', danger: true, run: () => removeInstanceRun(card.node, card.index) });
       showMenu(event.clientX, event.clientY, items);

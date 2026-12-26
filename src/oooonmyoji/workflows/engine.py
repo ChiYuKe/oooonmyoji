@@ -750,10 +750,15 @@ class WorkflowEngine:
                     category=outcome.category,
                     fatal=outcome.fatal,
                 )
-        # 轮数预算用完 = 正常收工（`运行轮数` 的语义），不是错误：终止状态才是「提前结束」。
+        # 声明了终点时，预算只是保护上限。无终点的定长轮询按次数完成。
         output = self._state_machine_output(last, iterations, False, started)
         with self._lock:
             self.outputs[node.id] = output
+        if terminal:
+            return _Outcome(
+                ActionStatus.FAILED, output=output, category="iteration_limit",
+                error=f"state_machine {node.id} exhausted {iterations} iterations before reaching {sorted(terminal)}",
+            )
         return _Outcome(ActionStatus.SUCCEEDED, output=output)
 
     def _detect_state(

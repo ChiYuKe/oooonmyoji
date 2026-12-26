@@ -118,12 +118,12 @@
     const run = activeRun();
     const source = run.source || {};
     const multi = state.sources.length > 1;
-    $('workflow-name').textContent = state.descriptor
-      ? (multi ? `${state.descriptor.workflow} · ${source.label || source.instance}` : state.descriptor.workflow)
+    $('script-name').textContent = state.descriptor
+      ? (multi ? `${state.descriptor.script} · ${source.label || source.instance}` : state.descriptor.script)
       : run.rows.length > 0 ? '最近一次运行' : '尚未运行';
     $('run-meta').textContent = state.descriptor
       ? [source.label || source.instance || state.descriptor.instance, run.runId || '等待运行事件'].filter(Boolean).join(' · ')
-      : '等待工作流';
+      : '等待脚本';
   }
 
   function renderSourceTabs() {
@@ -174,7 +174,7 @@
     state.sources = descriptor && Array.isArray(descriptor.sources) && descriptor.sources.length > 0
       ? descriptor.sources.map((source) => ({ ...source, id: String(source.id) }))
       : [{
-          id: 'default', label: '', workflow: descriptor && descriptor.workflow || '',
+          id: 'default', label: '', script: descriptor && descriptor.script || '',
           instance: descriptor && descriptor.instance || '', startedAt: descriptor && descriptor.startedAt,
           status: descriptor && descriptor.status || 'idle',
         }];
@@ -198,12 +198,21 @@
       && state.engineOutput.trim()) state.view = 'engine';
   }
 
-  function eventKey(event) {
-    const step = event.step || {};
-    const workflow = Array.isArray(step.workflow_path)
-      ? step.workflow_path.map(String).join('>')
-      : String(step.workflow_id || '');
-    return `${String(event.run_id || '')}:${workflow}:${String(event.step_id || '')}:${String(step.execution_index ?? '')}`;
+  function stepIdentity(event) {
+    const step = event.step;
+    // 旧记录的调用路径与节点路径分开存储，两个子流程可能有相同的节点 ID。
+    const legacy = !Array.isArray(step.step_path);
+    const path = legacy ? step.node_path : step.step_path;
+    const stepPath = Array.isArray(path) ? path.map(String) : [];
+    const workflowPath = legacy && Array.isArray(step.workflow_path) ? step.workflow_path.map(String) : [];
+    const stepId = String(step.step_id ?? event.step_id ?? stepPath.at(-1) ?? '');
+    const scope = workflowPath.length ? workflowPath : legacy ? step.workflow_id : null;
+    const eventKey = JSON.stringify([event.run_id, scope, stepPath, stepId, step.execution_index]);
+    return { eventKey, stepId, stepPath, workflowPath };
+  }
+
+  function stepTitle(row) {
+    return row.name || row.stepId || row.action || '未命名步骤';
   }
 
   function semanticStepStatus(step) {
@@ -363,13 +372,10 @@
         : `按顺序运行子工作流${workflows.length ? `：共 ${workflows.length} 个` : ''}`;
       if (Array.isArray(outputObject.attempts)) facts.push(`已执行 ${outputObject.attempts.length} 个`);
       if (outputObject.workflow) facts.push(`${row.action === 'workflow.select' ? '选中' : '最后执行'} ${fileLabel(outputObject.workflow).replace(/\.json$/i, '')}`);
-    } else if (!row.action && row.nodeKind) {
-      operation = ({
-        root: '启动工作流', selector: '按顺序选择可用分支', sequence: '按顺序执行子节点',
-        simple_parallel: '并行执行主任务和后台任务',
-      })[row.nodeKind] || `执行 ${row.nodeKind} 节点`;
+    } else if (row.action === 'python') {
+      operation = '执行 Python 步骤';
     } else {
-      operation = row.action ? `执行动作：${row.action}` : '执行节点';
+      operation = row.action ? `执行动作：${row.action}` : '执行步骤';
     }
 
     if (row.attempts > 1) facts.push(`尝试 ${row.attempts} 次`);
@@ -398,7 +404,7 @@
 
   function localizedErrorCategory(category) {
     return ({
-      workflow: '工作流校验', vision: '视觉识别', not_matched: '未匹配',
+      script: 'Python 脚本', script_timeout: '脚本超时', vision: '视觉识别', not_matched: '未匹配',
       ocr: '文字识别', recovery: '状态恢复', action: '动作执行',
       internal: '内部错误', workflow_timeout: '工作流超时',
       node_timeout: '节点超时', action_timeout: '动作超时',
@@ -442,6 +448,7 @@
     if (row.status === 'branch_miss') return branchReason(row);
     if (row.status === 'not_matched') return '模板未达到匹配阈值';
     if (row.errorCategory === 'condition') return '节点条件不满足';
+    if (row.errorCategory === 'script_timeout') return '脚本执行超时';
     if (row.errorCategory === 'workflow_timeout') return '工作流执行超时';
     if (row.errorCategory === 'node_timeout' || row.errorCategory === 'action_timeout') return '节点执行超时';
     return localizedErrorMessage(row.error);
@@ -481,7 +488,6 @@
       if (referenceId && path[parentPath.length] !== referenceId) continue;
       if (candidate.startedAt < parentStarted || candidate.startedAt > parentFinished) continue;
       candidate.status = 'branch_miss';
-      candidate.recoveredBy = String(step.recovered_by || '');
       candidate.recoveredByName = String(step.recovered_by_name || '');
       candidate.recoveredVia = String(step.step_id || parentRow.stepId || '');
     }
@@ -523,7 +529,6 @@
         eventKey: `reward:${battleIndex}:${layer}`,
         stepId: battleIndex > 0 ? `第 ${battleIndex} 局奖励${layer > 1 ? ` · 第 ${layer} 页` : ''}` : '奖励统计',
         action: 'reward_stats',
-        nodeKind: 'reward',
         kind: 'reward',
         status: String(event.status || 'succeeded'),
         startedAt: Number(event.ts),
@@ -534,98 +539,41 @@
       });
     } else if (event.type === 'step' && event.step && typeof event.step === 'object') {
       const step = event.step;
-      const key = eventKey(event);
-      if (step.status === 'running') {
-        const row = {
-          key: `${key}:${run.rows.length}`,
-          eventKey: key,
-          stepId: String(event.step_id || ''),
-          name: step.name ? String(step.name) : '',
-          action: step.action ? String(step.action) : '',
-          nodeKind: String(step.node_kind || step.node_type || ''),
-          status: 'running',
-          workflowPath: Array.isArray(step.workflow_path) ? step.workflow_path.map(String) : [],
-          workflowDepth: Number(step.workflow_depth) || 0,
-          startedAt: Number(step.ts || event.ts),
-          duration: null,
-          error: '',
-          errorCategory: '',
-          params: hasOwn(step, 'params') ? step.params : null,
-          output: hasOwn(step, 'output') ? step.output : null,
-          attempts: Number(step.attempts) || 0,
-          repeats: Number(step.repeats) || 0,
-          decorator: String(step.decorator || ''),
-          forcedSuccess: step.forced_success === true,
-          originalError: String(step.original_error || ''),
-          originalStatus: String(step.original_status || ''),
-          recoveredBy: String(step.recovered_by || ''),
-          recoveredByName: String(step.recovered_by_name || ''),
-          recoveredVia: String(step.recovered_via || ''),
-          thumbnail: event.thumbnail || event.screenshot || '',
-        };
+      const identity = stepIdentity(event);
+      const key = identity.eventKey;
+      let row = run.openRows.get(key);
+      const startedAt = Number(step.started_at);
+      if (!row && step.status === 'branch_miss') {
+        row = [...run.rows].reverse().find((candidate) => (
+          candidate.eventKey === key
+          && ['failed', 'not_matched', 'branch_miss'].includes(candidate.status)
+          && (!Number.isFinite(startedAt) || Math.abs(candidate.startedAt - startedAt) < 0.001)
+        ));
+      }
+      if (!row) {
+        row = { ...identity, key: `${key}:${run.rows.length}`, startedAt: Number(step.ts ?? event.ts) };
         run.rows.push(row);
-        run.openRows.set(key, row);
-      } else {
-        let row = run.openRows.get(key);
-        const startedAt = Number(step.started_at);
-        if (!row && step.status === 'branch_miss') {
-          row = [...run.rows].reverse().find((candidate) => (
-            candidate.eventKey === key
-            && (candidate.status === 'failed' || candidate.status === 'not_matched' || candidate.status === 'branch_miss')
-            && (!Number.isFinite(startedAt) || Math.abs(candidate.startedAt - startedAt) < 0.001)
-          ));
-        }
-        if (!row) {
-          row = {
-            key: `${key}:${run.rows.length}`,
-            eventKey: key,
-            stepId: String(event.step_id || ''),
-            name: step.name ? String(step.name) : '',
-            action: step.action ? String(step.action) : '',
-            nodeKind: String(step.node_kind || step.node_type || ''),
-            status: semanticStepStatus(step),
-            workflowPath: Array.isArray(step.workflow_path) ? step.workflow_path.map(String) : [],
-            workflowDepth: Number(step.workflow_depth) || 0,
-            startedAt: Number(step.started_at || event.ts),
-            duration: null,
-            error: '',
-            errorCategory: '',
-            params: null,
-            output: null,
-            attempts: 0,
-            repeats: 0,
-            decorator: '',
-            forcedSuccess: false,
-            originalError: '',
-            originalStatus: '',
-            recoveredBy: '',
-            recoveredByName: '',
-            recoveredVia: '',
-            thumbnail: '',
-          };
-          run.rows.push(row);
-        }
-        row.status = semanticStepStatus(step);
-        row.name = step.name ? String(step.name) : row.name;
-        row.action = step.action ? String(step.action) : row.action;
-        row.workflowPath = Array.isArray(step.workflow_path) ? step.workflow_path.map(String) : row.workflowPath;
-        row.workflowDepth = Number(step.workflow_depth) || row.workflowDepth || 0;
-        if (Number.isFinite(startedAt)) row.startedAt = startedAt;
-        row.duration = Number.isFinite(Number(step.duration_ms)) ? Number(step.duration_ms) : null;
-        row.error = step.error ? String(step.error) : '';
-        row.errorCategory = step.error_category ? String(step.error_category) : '';
-        if (hasOwn(step, 'params')) row.params = step.params;
-        if (hasOwn(step, 'output')) row.output = step.output;
-        row.attempts = Number(step.attempts) || row.attempts || 0;
-        row.repeats = Number(step.repeats) || row.repeats || 0;
-        row.decorator = step.decorator ? String(step.decorator) : row.decorator || '';
-        if (hasOwn(step, 'forced_success')) row.forcedSuccess = step.forced_success === true;
-        row.originalError = step.original_error ? String(step.original_error) : row.originalError || '';
-        row.originalStatus = step.original_status ? String(step.original_status) : row.originalStatus || '';
-        row.recoveredBy = step.recovered_by ? String(step.recovered_by) : '';
-        row.recoveredByName = step.recovered_by_name ? String(step.recovered_by_name) : row.recoveredByName || '';
-        row.recoveredVia = step.recovered_via ? String(step.recovered_via) : row.recoveredVia || '';
-        row.thumbnail = event.thumbnail || event.screenshot || row.thumbnail || '';
+      }
+      row.status = semanticStepStatus(step);
+      row.name = String(step.name || row.name || step.node_name || '');
+      row.action = String(step.action || row.action || '');
+      row.breadcrumb = String(step.error_breadcrumb || step.breadcrumb || row.breadcrumb || '');
+      if (Number.isFinite(startedAt)) row.startedAt = startedAt;
+      row.duration = Number.isFinite(Number(step.duration_ms)) ? Number(step.duration_ms) : null;
+      row.error = String(step.error || '');
+      row.errorCategory = String(step.error_category || '');
+      if (hasOwn(step, 'params')) row.params = step.params;
+      if (hasOwn(step, 'output')) row.output = step.output;
+      row.attempts = Number(step.attempts ?? step.attempt) || row.attempts || 0;
+      row.repeats = Number(step.repeats) || row.repeats || 0;
+      row.decorator = String(step.decorator || row.decorator || '');
+      if (hasOwn(step, 'forced_success')) row.forcedSuccess = step.forced_success === true;
+      row.originalError = String(step.original_error || row.originalError || '');
+      row.recoveredByName = String(step.recovered_by_name || row.recoveredByName || '');
+      row.recoveredVia = String(step.recovered_via || row.recoveredVia || '');
+      row.thumbnail = event.thumbnail || event.screenshot || row.thumbnail || '';
+      if (step.status === 'running') run.openRows.set(key, row);
+      else {
         recoverNestedWorkflowRows(run, row, step);
         run.openRows.delete(key);
       }
@@ -653,9 +601,9 @@
     $('completed-count').textContent = String(completed);
     $('failed-count').textContent = String(failed);
     $('failed-count').parentElement.classList.toggle('has-failures', failed > 0);
-    $('current-step').textContent = current ? (current.name || '未命名任务') : '-';
+    $('current-step').textContent = current ? stepTitle(current) : '-';
     $('current-step').parentElement.classList.toggle('hidden', !current);
-    $('current-step').title = current ? (current.name || '未命名任务') : '';
+    $('current-step').title = current ? current.breadcrumb || stepTitle(current) : '';
     $('btn-stop').disabled = !['running', 'starting', 'queued', 'retrying'].includes(run.status);
     const end = run.runFinishedAt || Date.now();
     $('elapsed').textContent = run.runStartedAt ? formatElapsed(end - run.runStartedAt) : '00:00.0';
@@ -700,8 +648,10 @@
     const relative = formatRelative(row.startedAt, activeRun());
     if (relative) entries.push(['开始时间', relative]);
     if (row.params !== null && row.params !== undefined) entries.push(['实际参数', row.params]);
-    if (row.output !== null && row.output !== undefined) entries.push(['节点输出', row.output]);
-    if (row.workflowDepth > 0 && row.workflowPath.length > 0) entries.push(['调用路径', row.workflowPath.join(' > ')]);
+    if (row.output !== null && row.output !== undefined) entries.push(['步骤输出', row.output]);
+    const path = row.breadcrumb || row.stepPath?.join(' → ');
+    if (path) entries.push(['步骤路径', path]);
+    if (row.workflowPath?.length) entries.push(['调用路径', row.workflowPath.join(' > ')]);
     if (row.errorCategory) entries.push(['错误分类', localizedErrorCategory(row.errorCategory)]);
     if (row.recoveredByName) entries.push(['恢复来源', row.recoveredByName]);
     if (row.error) entries.push([row.status === 'branch_miss' ? '原始未完成原因' : '原始错误', localizedErrorMessage(row.error)]);
@@ -776,7 +726,7 @@
       const overview = document.createElement('summary'); overview.className = 'step-overview';
       const dot = document.createElement('span'); dot.className = 'step-dot'; dot.setAttribute('aria-hidden', 'true');
       const title = document.createElement('strong'); title.className = 'step-title';
-      title.textContent = row.name || (row.kind === 'reward' ? row.stepId : '未命名任务'); title.title = title.textContent;
+      title.textContent = stepTitle(row); title.title = row.breadcrumb || title.textContent;
       overview.append(dot, title);
       const description = describeStep(row);
       const context = document.createElement('span'); context.className = 'step-context';
@@ -818,7 +768,7 @@
       }
       const side = document.createElement('span'); side.className = 'step-side';
       const rowStatus = document.createElement('span'); rowStatus.className = 'row-status'; rowStatus.textContent = rowStatusLabel(row); side.appendChild(rowStatus);
-      const duration = document.createElement('span'); duration.className = 'duration'; duration.textContent = formatDuration(currentRowDuration(row)); duration.title = '节点耗时'; side.appendChild(duration);
+      const duration = document.createElement('span'); duration.className = 'duration'; duration.textContent = formatDuration(currentRowDuration(row)); duration.title = '步骤耗时'; side.appendChild(duration);
       if (row.status === 'running') state.runningDurationNodes.push({ node: duration, row });
       const chevron = document.createElement('span'); chevron.className = 'step-chevron'; chevron.textContent = '›'; chevron.setAttribute('aria-hidden', 'true');
       overview.append(side, chevron);
@@ -882,7 +832,7 @@
   });
   $('btn-stop').addEventListener('click', () => {
     if (!$('btn-stop').disabled) {
-      desktopHost.postMessage({ type: 'stopWorkflowInstance', sourceId: state.activeSource });
+      desktopHost.postMessage({ type: 'stopScriptInstance', sourceId: state.activeSource });
     }
   });
   $('btn-clear').addEventListener('click', () => desktopHost.postMessage({ type: 'clear' }));

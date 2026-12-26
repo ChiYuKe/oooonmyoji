@@ -14,9 +14,10 @@ export function registerDreamPillow(registry: ContentRegistry): void {
   registry.registerSoul({
     id: dreamPillowIds.soul,
     mechanicsCoverage: 'partial',
+    mechanicsCoverageNotes: ['23%基础概率施加一回合睡眠，沿用通用命中、抵抗与受击唤醒规则。特殊免控和不唤醒的伤害仍需逐项核对。'],
     handlers: {
-      hit: { priority: 48, handle(context, event) {
-        if (event.type !== 'damage' || !event.source.unitId) return;
+      hit: { priority: 48, soulHitRole: 'source', handle(context, event) {
+        if (event.type !== 'damage' || event.amount <= 0 || !event.source.unitId) return;
         const attacker = context.getUnit(event.source.unitId);
         const target = context.getUnit(event.targetId);
         if (!attacker || attacker.soulId !== dreamPillowIds.soul || !soulsEnabled(attacker) || !target || target.hp <= 0) return;

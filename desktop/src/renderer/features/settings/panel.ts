@@ -1,19 +1,8 @@
-/**
- * 设置面板：内容视图、实例自动刷新、启动行为与 Debug 截图的读写与事件绑定。
- *
- * 原来这些 DOM 引用、localStorage 读写、轮询定时器与 change 监听散在 main.ts；
- * 现在状态由本模块自己持有，入口只负责把各面板句柄注入进来。
- * 元素在构造时查询（不在模块顶层），模块可以脱离真实窗口被实例化。
- */
+/** Python 工作台的设备发现、调试截图和 OCR 运行环境设置。 */
 
 import type { RuntimeResourceProgress, RuntimeResourceStatus, RuntimeResourceVariantId } from '../../../shared/contracts';
-import { createAiSettings } from './ai-settings';
-
 export interface SettingsPanelDeps {
   api: {
-    getAiSettings: import('../../../shared/contracts').OnmyojiDesktopApi['getAiSettings'];
-    saveAiSettings: import('../../../shared/contracts').OnmyojiDesktopApi['saveAiSettings'];
-    testAiConnection: import('../../../shared/contracts').OnmyojiDesktopApi['testAiConnection'];
     getDebugSettings(): Promise<{ enabled: boolean; annotateScreenshots: boolean }>;
     updateDebugSettings(settings: { enabled: boolean; annotateScreenshots: boolean }): Promise<{ enabled: boolean; annotateScreenshots: boolean }>;
     getRuntimeResourceStatus(): Promise<RuntimeResourceStatus>;
@@ -22,7 +11,6 @@ export interface SettingsPanelDeps {
     removeRuntimeResources(variant: RuntimeResourceVariantId): Promise<RuntimeResourceStatus>;
     onRuntimeResourceProgress(listener: (event: RuntimeResourceProgress) => void): () => void;
   };
-  contentBrowser: { getView(): string; setView(view: 'grid' | 'list'): void };
   showToast(message: string, error?: boolean): void;
   /** 把工作台切到设置面板（没有工作台时为空操作）。 */
   showPanel(): void;
@@ -32,14 +20,10 @@ export interface SettingsPanelDeps {
 }
 
 export interface SettingsPanelController {
-  /** 从 localStorage 读回启动行为（自动刷新 / 默认工作流 / 恢复会话）。 */
   readSettings(): void;
   autoRefreshInstances(): boolean;
-  loadDefaultWorkflowOnStart(): boolean;
-  restoreSessionOnStart(): boolean;
   /** 打开设置面板：同步控件状态并按需刷新 Debug 设置。 */
   openSettingsPanel(): void;
-  openAiSettingsPanel(): void;
   /**
    * 面板已经显示着时同步控件与各分类页数据（重启后由工作台布局直接还原出来的
    * 设置面板走的就是这条路），不改变面板显隐也不抢焦点。
@@ -55,15 +39,10 @@ export interface SettingsPanelController {
 }
 
 export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelController {
-  const { api, contentBrowser, showToast, showPanel, refreshInstances } = deps;
-  const aiSettings = createAiSettings(api);
-  const aiTab = document.querySelector<HTMLButtonElement>('#settings-tab-ai');
+  const { api, showToast, showPanel, refreshInstances } = deps;
   const settingsNav = document.querySelector<HTMLElement>('#module-settings .settings-nav');
   const refreshIntervalMs = deps.refreshIntervalMs ?? 5000;
-  const contentView = document.querySelector<HTMLSelectElement>('#settings-content-view')!;
   const autoRefresh = document.querySelector<HTMLInputElement>('#settings-auto-refresh')!;
-  const defaultWorkflow = document.querySelector<HTMLInputElement>('#settings-default-workflow')!;
-  const restoreSession = document.querySelector<HTMLInputElement>('#settings-restore-session')!;
   const debugEnabled = document.querySelector<HTMLInputElement>('#settings-debug-enabled')!;
   const debugAnnotate = document.querySelector<HTMLInputElement>('#settings-debug-annotate')!;
   const debugStatus = document.querySelector<HTMLElement>('#settings-debug-status')!;
@@ -71,8 +50,6 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelContr
   const runtimeProgress = document.querySelector<HTMLElement>('#settings-runtime-progress')!;
 
   let autoRefreshInstances = true;
-  let loadDefaultWorkflowOnStart = true;
-  let restoreSessionOnStart = true;
   let instanceRefreshTimer: number | undefined;
   let resourceBusy = false;
 
@@ -159,23 +136,16 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelContr
    *
    * 设置面板的显隐归工作台布局（重启会直接还原成打开状态），分类页的切换归
    * public/settings/settings.js。这两条路径都不读配置，所以面板显示出来之后必须有人
-   * 读一次；否则页面停在 DOM 初始值上——AI 设置、启动行为与调试开关看着都像没保存。
    */
   function loadPanelData(): void {
-    contentView.value = contentBrowser.getView();
     autoRefresh.checked = autoRefreshInstances;
-    defaultWorkflow.checked = loadDefaultWorkflowOnStart;
-    restoreSession.checked = restoreSessionOnStart;
-    void aiSettings.refresh();
     void refreshDebugSettings().catch((error) => showToast(`读取 Debug 设置失败：${String(error)}`));
     void refreshRuntimeResources().catch((error) => showToast(`读取运行环境失败：${String(error)}`, true));
   }
 
   /** 单个分类页的数据：切到哪一页就读哪一页，不做没人看的请求。 */
   function refreshPage(page: string | undefined): void {
-    if (page === 'ai') void aiSettings.refresh();
-    else if (page === 'interface') contentView.value = contentBrowser.getView();
-    else if (page === 'runtime') {
+    if (page === 'runtime') {
       void refreshDebugSettings().catch((error) => showToast(`读取 Debug 设置失败：${String(error)}`));
       void refreshRuntimeResources().catch((error) => showToast(`读取运行环境失败：${String(error)}`, true));
     }
@@ -204,8 +174,6 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelContr
 
   function readSettings(): void {
     autoRefreshInstances = window.localStorage.getItem('onmyoji-studio.settings.auto-refresh') !== 'false';
-    loadDefaultWorkflowOnStart = window.localStorage.getItem('onmyoji-studio.settings.default-workflow') !== 'false';
-    restoreSessionOnStart = window.localStorage.getItem('onmyoji-studio.settings.restore-session') !== 'false';
   }
 
   function restartInstanceRefresh(): void {
@@ -219,19 +187,10 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelContr
   }
 
   function bind(): void {
-    contentView.addEventListener('change', () => contentBrowser.setView(contentView.value === 'list' ? 'list' : 'grid'));
     autoRefresh.addEventListener('change', () => {
       autoRefreshInstances = autoRefresh.checked;
       window.localStorage.setItem('onmyoji-studio.settings.auto-refresh', String(autoRefreshInstances));
       restartInstanceRefresh();
-    });
-    defaultWorkflow.addEventListener('change', () => {
-      loadDefaultWorkflowOnStart = defaultWorkflow.checked;
-      window.localStorage.setItem('onmyoji-studio.settings.default-workflow', String(loadDefaultWorkflowOnStart));
-    });
-    restoreSession.addEventListener('change', () => {
-      restoreSessionOnStart = restoreSession.checked;
-      window.localStorage.setItem('onmyoji-studio.settings.restore-session', String(restoreSessionOnStart));
     });
     const saveDebugSettings = async (): Promise<void> => {
       debugEnabled.disabled = true;
@@ -300,10 +259,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelContr
   return {
     readSettings,
     autoRefreshInstances: () => autoRefreshInstances,
-    loadDefaultWorkflowOnStart: () => loadDefaultWorkflowOnStart,
-    restoreSessionOnStart: () => restoreSessionOnStart,
     openSettingsPanel,
-    openAiSettingsPanel: () => { openSettingsPanel(); aiTab?.click(); },
     refreshPanelData: loadPanelData,
     refreshDebugSettings,
     restartInstanceRefresh,

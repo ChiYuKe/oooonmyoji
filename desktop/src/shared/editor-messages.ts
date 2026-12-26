@@ -118,6 +118,7 @@ export interface RunWorkflowMessage {
   text?: unknown;
   instanceId?: unknown;
   instanceRunIndex?: unknown;
+  detachedInstanceRunId?: unknown;
 }
 
 export interface OpenWorkflowTestMessage {

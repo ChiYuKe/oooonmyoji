@@ -1,11 +1,9 @@
 import type { BattleContext, BattleEvent, BattlePhase } from './types';
-import type { RuleHandler } from './definitions';
+import type { PhaseRuleDefinition } from './definitions';
 
-export interface PhaseHandler {
+export interface PhaseHandler extends PhaseRuleDefinition {
   id: string;
   phase: BattlePhase;
-  priority: number;
-  handle: RuleHandler;
 }
 
 export class EventDispatcher {

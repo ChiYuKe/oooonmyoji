@@ -5,6 +5,7 @@
  * 只读文档与模型，不做文档修改；布局常量由调用方传入。
  */
 import type { CanvasState } from '../state/canvas-state';
+import { detachedInstanceRuns } from './instance-runs';
 import { nodeDisplayTitle } from './node-title';
 import { cardRowLabel, cardRowOf, cardRowParams, hasCardLayout } from '../render/card-layout';
 import { nodeOutputSchema } from '../../shared/workflow/graph';
@@ -683,6 +684,13 @@ export function createCanvasWorkflowModel(deps: CanvasWorkflowModelDeps) {
           y: parent.y + nodeHeight(node) + RUN_CARD_GAP_Y,
           height: RUN_CARD_BASE_H + variables.length * RUN_VARIABLE_H,
         });
+      });
+    }
+    for (const [id, {run, at, links}] of Object.entries(detachedInstanceRuns(state.raw))) {
+      const variables = workflowInputs(run.workflow);
+      cards.push({
+        key: id, node: { id }, run, index: 0, detached: true, links, at,
+        ...at, variables, height: RUN_CARD_BASE_H + variables.length * RUN_VARIABLE_H,
       });
     }
     return cards;

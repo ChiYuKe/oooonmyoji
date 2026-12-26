@@ -89,13 +89,15 @@ test('curated light surfaces have readable contrast and all dock tab states are 
   assert.match(source,/stroke-width: 1; filter: none/);
   assert.doesNotMatch(source,/filter:\s*(invert|brightness)/);
 });
-test('settings keeps original controls and separates all categories',()=>{
+test('settings exposes the Python SDK and separates all categories',()=>{
   const html=readExpandedHtml(path.join(root,'src/renderer/index.html'));
   for(const category of ['appearance','interface','runtime','shortcuts','about']) {
     assert.equal((html.match(new RegExp(`id="settings-page-${category}"`,'g')) || []).length,1);
     assert.match(html,new RegExp(`aria-controls="settings-page-${category}"`));
   }
-  for(const id of ['settings-content-view','settings-auto-refresh','settings-default-workflow','settings-runtime-resources','settings-runtime-progress','settings-debug-enabled','settings-debug-annotate','settings-debug-status','settings-project-root']) {
+  assert.match(html, /get_script_sdk/);
+  assert.doesNotMatch(html, /id="settings-(content-view|default-workflow|restore-session|ai-key)"/);
+  for(const id of ['settings-auto-refresh','settings-runtime-resources','settings-runtime-progress','settings-debug-enabled','settings-debug-annotate','settings-debug-status','settings-project-root']) {
     assert.equal((html.match(new RegExp(`id="${id}"`,'g')) || []).length,1);
   }
   const css=fs.readFileSync(path.join(root,'public/settings/settings.css'),'utf8');

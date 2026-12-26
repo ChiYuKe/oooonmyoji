@@ -6,6 +6,7 @@
  */
 import type { Ui } from '../ui/elements';
 import type { CanvasState } from '../state/canvas-state';
+import { detachedInstanceRuns } from '../model/instance-runs';
 import {
   COLOR_PATTERN, KEY_NAMES, KEY_PATTERN, NUMERIC_TYPES, PARAMETER_TYPES, STRING_TYPES,
   keyOptionLabel, parameterTypeLabel,
@@ -496,6 +497,7 @@ export function createVariableInspectors(deps: VariableInspectorsDeps) {
         for (const child of Object.values(value)) rewrite(child);
       };
       for (const node of state.raw.nodes || []) rewrite(node);
+      for (const {run} of Object.values(detachedInstanceRuns(state.raw))) rewrite(run);
       for (const card of Object.values(variableCards())) {
         if (card && typeof card === 'object' && card.scope !== 'variables' && card.name === name) { card.scope = 'variables'; card.name = newId; }
       }
@@ -652,6 +654,13 @@ export function createVariableInspectors(deps: VariableInspectorsDeps) {
       && !Array.isArray(value)
       && typeof value.ref === 'string'
       && (value.ref === prefix || value.ref.startsWith(`${prefix}.`));
+    for (const {run, links} of Object.values(detachedInstanceRuns(state.raw))) {
+      for (const [key, value] of Object.entries(run.inputs || {})) {
+        if (!matches(value)) continue;
+        delete run.inputs![key];
+        delete links[key];
+      }
+    }
     for (const node of state.raw.nodes || []) {
       if (!node) continue;
       const params = node.params;

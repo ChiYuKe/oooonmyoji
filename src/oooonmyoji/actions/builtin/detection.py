@@ -121,7 +121,11 @@ def _ocr_match(item: Any) -> dict[str, Any]:
 
 def _detect_state_current(context: Any, candidates: list[dict[str, Any]], *, allow_ocr: bool) -> dict[str, Any] | None:
     template_hits: list[dict[str, Any]] = []
-    for candidate in candidates:
+    # Higher priorities win. Equal priorities retain the highest-confidence match.
+    ordered = sorted(candidates, key=lambda s: s.get("priority", 0), reverse=True)
+    for candidate in ordered:
+        if template_hits and candidate.get("priority", 0) < template_hits[0]["priority"]:
+            break
         # 一个状态可以有多个模板（亮标 / 灰标这种同一页面的不同外观）：任一命中即为该状态。
         for template in _candidate_templates(candidate):
             matches = context.find_template(
@@ -152,6 +156,7 @@ def _detect_state_current(context: Any, candidates: list[dict[str, Any]], *, all
             if candidate.get("roi") is not None:
                 match["roi"] = list(candidate["roi"])
             template_hits.append({
+                "priority": candidate.get("priority", 0),
                 "state": candidate["name"],
                 "source": "template",
                 "confidence": float(match.get("confidence", 0.0)),
@@ -159,12 +164,14 @@ def _detect_state_current(context: Any, candidates: list[dict[str, Any]], *, all
             })
             break
     if template_hits:
-        return max(template_hits, key=lambda item: item["confidence"])
+        winner = max(template_hits, key=lambda item: item["confidence"])
+        del winner["priority"]
+        return winner
     if not allow_ocr:
         return None
 
     ocr_cache: dict[tuple[int, ...] | None, list[Any]] = {}
-    for candidate in candidates:
+    for candidate in ordered:
         texts = candidate.get("texts", [])
         if not texts:
             continue

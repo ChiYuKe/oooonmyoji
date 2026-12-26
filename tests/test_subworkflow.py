@@ -12,7 +12,7 @@ from src.oooonmyoji.config import load_config
 from src.oooonmyoji.config.model import JobConfig
 from src.oooonmyoji.devices.protocol import DeviceFrame
 from src.oooonmyoji.runtime import runner as runner_module
-from src.oooonmyoji.runtime.runner import TaskRunner
+from src.oooonmyoji.workflows.runner import WorkflowRunner
 
 from .workflow_files import write_workflow
 
@@ -116,7 +116,7 @@ def _run(config: object, workflow_id: str) -> object:
         enabled=True,
         retry_enabled=False,
     )
-    return TaskRunner(config).execute(job, config.instance("fake"))
+    return WorkflowRunner(config).execute(job, config.instance("fake"))
 
 
 def _step(record: object, step_id: str) -> dict[str, object] | None:
@@ -366,7 +366,7 @@ def test_subworkflow_cancellation_reaches_parent_with_receipt(tmp_path: Path, mo
         retry_enabled=False,
     )
 
-    record = TaskRunner(config).execute(job, config.instance("fake"), cancel_event=cancel_event)
+    record = WorkflowRunner(config).execute(job, config.instance("fake"), cancel_event=cancel_event)
 
     assert record.status.value == "cancelled"
     parent_step = _step(record, "exec_sub")
@@ -423,7 +423,7 @@ def test_subworkflow_screenshot_thumbnail_in_parent_events(tmp_path: Path, monke
         id="run-snap", workflow="parent_snap", instance="fake", inputs={},
         schedule={"type": "manual"}, enabled=True, retry_enabled=False,
     )
-    TaskRunner(config).execute(job, config.instance("fake"), events_file=events_path)
+    WorkflowRunner(config).execute(job, config.instance("fake"), events_file=events_path)
     lines = [json.loads(line) for line in events_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     parent_steps = [line for line in lines if line["type"] == "step" and line["step_id"] == "exec_sub"]
     parent_step = parent_steps[-1]  # 最后一条是完成态（之前有 running 事件）

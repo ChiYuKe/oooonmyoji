@@ -1134,11 +1134,11 @@
 :root[data-theme="light"] .content-context-menu {
     background: #ededed
 }
-:root[data-theme="light"] .content-context-menu button:hover {
+:root[data-theme="light"] .content-context-menu button:enabled:hover {
     background: #dde5eb;
     color: #232323
 }
-:root[data-theme="light"] .content-context-menu button:hover svg {
+:root[data-theme="light"] .content-context-menu button:enabled:hover svg {
     color: #232323
 }
 :root[data-theme="light"] .sidebar-context-menu {

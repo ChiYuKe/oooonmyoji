@@ -33,7 +33,7 @@ from .context import TaskContextImpl
 from .debug import DebugStepRecorder
 from .instances import ensure_runtime_instance
 from .logging import EventLogger
-from .runner import _failed_node_event
+from ..workflows.task import _failed_node_event
 
 
 class TestDebugger:

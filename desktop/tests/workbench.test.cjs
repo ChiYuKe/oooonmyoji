@@ -137,13 +137,13 @@ test('toolbar menus support initial up/down, wrapping, escape and outside dismis
   menu.open = true; docEvents.pointerdown({target: {}}); assert.equal(menu.open, false);
 });
 
-test('toolbar keeps existing commands and shared compositions parse', () => {
+test('native shell exposes script commands and shared compositions parse', () => {
   const html = read('src/renderer/index.html');
-  const strip = html.slice(html.indexOf('<div class="tool-strip"'), html.indexOf('<div class="dock-workspace-shell"'));
-  for (const command of ['addTask','addSequence','addSelector','addParallel','addGenericParallel','addRepeatUntil','addBranch','addSwitch','addInstanceParallel','previewArrange','fitView','exportImage','workflowSettings']) {
-    assert.equal(strip.split(`data-editor-command="${command}"`).length - 1, 1, command);
+  assert.match(html, /class="python-workspace"/);
+  for (const command of ['new', 'save', 'check']) {
+    assert.equal(html.split('data-python-command="' + command + '"').length - 1, 1, command);
   }
-  for (const id of ['run-button','stop-button','save-button','more-button','instance-select']) assert(strip.includes(`id="${id}"`));
+  assert.doesNotMatch(html, /data-editor-command=|class="tool-strip"/);
   for (const file of ['public/workbench/workbench.css', 'public/legacy/inspector.css']) require('postcss').parse(read(file));
   const palette = read('public/legacy/ui.css') + read('public/theme/theme.css');
   for (const [, token] of read('public/workbench/workbench.css').matchAll(/var\((--ui-[\w-]+)\)/g)) assert(palette.includes(`${token}:`), token);

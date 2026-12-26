@@ -98,8 +98,13 @@ def _write_bgr(path: Path, image: Any) -> None:
     path.write_bytes(encoded.tobytes())
 
 
+def is_screen_step(event: dict[str, Any]) -> bool:
+    """Python steps and historical task events can have screenshots."""
+    return event.get("action") == "python" or (event.get("node_kind") or event.get("node_type")) == "task"
+
+
 class DebugStepRecorder:
-    """Save one uniquely named image for every completed task-node execution."""
+    """Save one uniquely named image for every completed action."""
 
     def __init__(self, context: Any, *, annotate: bool = True, sequence: Iterator[int] | None = None) -> None:
         self.context = context
@@ -110,11 +115,11 @@ class DebugStepRecorder:
         self._lock = threading.Lock()
 
     def record(self, event: dict[str, Any]) -> Path | None:
-        if event.get("node_kind") != "task":
+        if not is_screen_step(event):
             return None
-        workflow_path_value = event.get("workflow_path")
-        workflow_path = tuple(str(item) for item in workflow_path_value) if isinstance(workflow_path_value, list) else ()
-        identity = (workflow_path, str(event.get("step_id") or "unknown"), float(event.get("started_at") or 0.0))
+        path = event.get("step_path") or event.get("workflow_path") or event.get("node_path")
+        step_path = tuple(map(str, path)) if isinstance(path, (list, tuple)) else ()
+        identity = (step_path, str(event.get("step_id") or "unknown"), float(event.get("started_at") or 0.0))
         with self._lock:
             existing = self._saved.get(identity)
             if existing is not None:
@@ -136,7 +141,7 @@ class DebugStepRecorder:
             self._counter = next(self._sequence) if self._sequence is not None else self._counter + 1
             name = (
                 f"{self._counter:06d}-"
-                f"{safe_name(event.get('workflow_id'))}-"
+                f"{safe_name(event.get('workflow_id') or event.get('action'))}-"
                 f"{safe_name(event.get('step_id'))}-"
                 f"{safe_name(event.get('status'))}.png"
             )
@@ -234,4 +239,4 @@ class DebugStepRecorder:
         cv2.putText(image, legend, (10, min(47, height - 1)), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (205, 210, 218), 1, cv2.LINE_AA)
 
 
-__all__ = ["DebugStepRecorder"]
+__all__ = ["DebugStepRecorder", "is_screen_step"]

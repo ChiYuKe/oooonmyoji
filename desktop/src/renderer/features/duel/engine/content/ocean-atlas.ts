@@ -27,8 +27,12 @@ export function registerOceanAtlas(registry: ContentRegistry): void {
     id: oceanAtlasIds.soul,
     mechanicsCoverage: 'partial',
     mechanicsCoverageNotes: ['客户端御魂表记载唯一效果：友方受攻击获得1回合海图守护；每次攻击伤害降低30%，单次减伤不超过携带者生命上限35%，并记录该减伤值；海图守护消失时失去等同记录值的生命。当前按每次命中削减并累计记录，状态刷新时保留已有记录，状态过期/驱散/消耗时以直接生命损失结算；多段攻击持续时间刷新、携带者阵亡与封印边界仍待帧核'],
-    interceptIncomingDamage(state, attacker, target, amount): DamageInterception | undefined {
-      if (!attacker || attacker.side === target.side || amount <= 0) return undefined;
+    interceptIncomingDamage(state, attacker, target, amount, kind): DamageInterception | undefined {
+      if (!attacker || attacker.side === target.side || kind === 'indirect' || amount <= 0) return undefined;
+      if (target.statuses.some(status => {
+        const definition = registry.getStatus(status.statusId);
+        return definition?.preventsStatusApplications || definition?.preventsBuffApplications || definition?.blocksNextDispellableBuff;
+      })) return undefined;
       const carrier = state.sides[target.side].map(unitId => state.units[unitId])
         .find(unit => unit && unit.hp > 0 && unit.soulId === oceanAtlasIds.soul && soulsEnabled(unit));
       if (!carrier) return undefined;

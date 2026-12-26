@@ -20,65 +20,52 @@ from jsonschema import Draft202012Validator
 from ..actions import build_action_registry
 from ..config.loader import load_config
 from ..devices.factory import connect_at_task_boundary
-from ..exceptions import ConfigError
+from ..exceptions import ConfigError, WorkflowError
 from ..runtime.instances import discover_runtime_instances, ensure_runtime_instance, expand_runtime_instances
 from ..runtime.one_shot import ActionRunResult, run_single_action
 from ..vision.image import frame_to_bgr
-from ..workflows.dsl import WORKFLOW_SUFFIX, emit_runtime_document
+from ..workflows.dsl import WORKFLOW_SUFFIX, DslError, emit_runtime_document, parse_document
+from ..workflows.graph_compile import compile_graph
+from ..workflows.graph_schema import GRAPH_SCHEMA
 from ..workflows.loader import WorkflowLoader
 from ..workflows.validator import WORKFLOW_SCHEMA, validate_workflow
 from .runs import RunManager, terminate_process_tree
 
 
-PROJECT_GUIDE = """# AutoFlow Studio MCP 模板工厂
+PROJECT_GUIDE = """# AutoFlow Studio MCP
 
-本服务提供项目上下文、只读设备截图、ROI 图片模板生成、工作流校验与受控保存，
-并在**用户当场批准**的前提下执行设备操作、读取项目文件与改写项目文件。
+新任务默认编写 scripts/ 下的 Python 入口。先用 get_script_sdk 查询已安装的 SDK 签名。
+用 list_python_scripts、read_python_script 查看现有脚本，调用 check_python_script 检查源码和参数。
+调用 save_python_script 保存，覆盖时必须提供读到的 expected_hash。不得在未授权时运行脚本。
 
-工作流必须使用 Behavior Tree schema v4。生成工作流前应先查询 Action 清单、
-已有工作流和图片资源；需要新图片时先调用 capture_screen，再用 select_roi 打开项目
-自带的框选窗口（或直接提供 ROI），然后用 create_template_asset 按截图实际像素 ROI
-生成 PNG，最后使用 validate_workflow 校验完整 JSON。
+仅在维护旧图时使用 list_actions、list_workflows、list_assets 查询项目上下文。
+工作流源文件采用 v6 .owf 文本，可用 validate_owf 校验、save_owf_template 保存到
+workflows/generated/。validate_workflow 和 save_workflow_template 继续接收 v4 运行时 JSON。
+图片模板可通过 capture_screen、select_roi 和 create_template_asset 保存到
+assets/templates/generated/。
 
-工作流目录：workflows/
-图片模板目录：assets/templates/
-生成模板的目标目录：workflows/generated/
-新增图片模板的目标目录：assets/templates/generated/
+修改现有流程时，先调用 edit_workflow_node 预览差异，再携带返回的 revision 与
+相同改动申请保存。get_workflow_history 支持读取桌面端和 MCP 记录的版本。
 
-## 需要用户批准的操作
+start_workflow_test 接受节点 ID、临时参数和截图，可用之前的截图离线复测视觉节点。
+不提供截图时使用设备。用 get_workflow_test_status 查事件，用 control_workflow_test
+暂停、单步、继续或停止。测试 ID 仅在当前 MCP 服务内有效。
 
-以下工具会先在用户本机弹出确认窗口，窗口只有用户能回答，批准前不会执行任何动作：
+整条运行使用 run_workflow。wait=false 返回会话管理 ID，用 get_run_status 和
+cancel_run 查询或停止。持久运行 ID 用于 list_run_history、get_run_details 和
+cancel_supervised_run。后者只对同一配置的常驻 CLI 监督器生效。
+get_run_details 可返回步骤、识别结果和截图；get_live_workflow_frame 请求并读取
+运行时预览，首次调用可能尚无画面。read_project_image 可读取其他项目截图。
 
-- 执行类（execute）：run_action、tap、swipe、press_key、type_text、run_workflow、cancel_run
-- 读取类（read）：read_project_file、list_artifacts、tail_log、get_run_status
-- 写入类（write）：write_project_file
-- 删除类（delete）：delete_project_file
+用 list_schedules 查询任务，用 edit_schedule 预览及保存增删改。已运行的 CLI
+监督器需要重启才会采用修改后的配置。
 
-规则：
-1. 未获批准时工具返回 `{"ok": false, "code": "approval_required"}`；不要反复重试，
-   应当把「需要用户在弹窗里确认」这件事告诉用户，等用户明确同意后再调用一次。
-2. 用户可以选择「本会话都允许此类」，此后同一工具+同一风险等级不再弹窗。
-3. 超时、关闭窗口、无法弹出窗口都按拒绝处理（失败即关闭）。
-4. 写入与删除前会把原文件复制到 artifacts/mcp-backups/；`.git/`、`.venv/` 与
-   artifacts/mcp-approvals/ 一律拒绝写入，因此在受控范围内出错都可以回退。
-5. 每次批准与拒绝都会记入 artifacts/mcp-approvals/audit.jsonl。
-
-## 验证工作流
-
-run_action 只能执行单个 Action，且不支持依赖 OCR 的 Action（vision.ocr、
-vision.wait_text、vision.wait_any_text）与 workflow.run。要验证整条工作流是否能跑通，
-请用 run_workflow：它走项目自己的 CLI（监督器 + 工作进程 + OCR 池），会写运行记录与
-事件文件，并返回失败节点、失败路径与最后几步事件。
-
-长任务使用 run_workflow(wait=false)，立即返回 mcp_run_id；随后用 get_run_status
-查询进度，或经批准后用 cancel_run 停止该任务及子进程。管理 ID 仅在当前 MCP
-服务会话有效，不能用于取消其他客户端启动的任务。默认 wait=true 保留等待结果的行为。
-list_instances 列出可用实例；doctor 检查环境，不会启动工作流或发送设备输入。
-
-当前可用能力：读取项目说明、Action manifest、工作流 JSON、图片资源清单与项目文件，
-读取指定实例截图，按 ROI 保存图片模板，校验并保存工作流，在用户批准后执行单个 Action、
-运行完整工作流、以及受控地读写删除项目文件。
+默认 ask 模式下，项目文件、诊断和测试数据读取、设备执行、测试控制、编辑保存、
+任务取消及删除走本机审批。内置目录查询、设备截图、工作流校验以及受控的模板
+生成无需弹窗。被拒绝或超时的调用返回 approval_required。可用 server_info
+查看实际审批策略、会话授权和审计路径。覆盖及删除项目文件前会备份。
 """
+
 
 MAX_WORKFLOW_BYTES = 512 * 1024
 WORKFLOW_NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}\Z")
@@ -177,7 +164,7 @@ class ProjectContextService:
             "write_scope": "workflows/generated/ and assets/templates/generated/",
             "device_read_tools_enabled": True,
             "execution_tools_enabled": True,
-            "phase": "template-capture-and-generation",
+            "phase": "workflow-authoring-and-diagnostics",
         }
 
     def list_instances(self) -> dict[str, Any]:
@@ -718,7 +705,29 @@ class ProjectContextService:
             )
         return result
 
-    def validate_workflow(self, raw: Any) -> dict[str, Any]:
+    def validate_owf(self, text: str, *, path: Path | None = None) -> dict[str, Any]:
+        name = path.name if path else "draft.owf"
+        if len(text.encode("utf-8")) > MAX_WORKFLOW_BYTES:
+            return {"ok": False, "errors": [{"path": name, "code": "workflow_too_large",
+                                           "message": "workflow document exceeds 512 KiB"}]}
+        try:
+            graph = parse_document(text, path=name)
+        except DslError as exc:
+            return {"ok": False, "errors": [{"path": name, "code": "dsl_error",
+                                           "line": exc.line, "column": exc.column, "message": str(exc)}]}
+        errors = [
+            {"path": self._schema_path(error.absolute_path), "code": "schema_error", "message": error.message}
+            for error in Draft202012Validator(GRAPH_SCHEMA).iter_errors(graph)
+        ]
+        if errors:
+            return {"ok": False, "errors": errors}
+        try:
+            raw = compile_graph(graph)
+        except WorkflowError as exc:
+            return {"ok": False, "errors": [self._semantic_error(exc)]}
+        return self.validate_workflow(raw, path=path)
+
+    def validate_workflow(self, raw: Any, *, path: Path | None = None) -> dict[str, Any]:
         """Validate a workflow using the runtime's schema and semantic checks."""
 
         if not isinstance(raw, dict):
@@ -753,7 +762,7 @@ class ProjectContextService:
                 "referenced_assets": referenced_assets,
             }
 
-        validation_path = self.config.workflow_dir / f"__mcp_validation__{WORKFLOW_SUFFIX}"
+        validation_path = path or self.config.workflow_dir / f"__mcp_validation__{WORKFLOW_SUFFIX}"
         try:
             spec = validate_workflow(
                 raw,
@@ -796,6 +805,8 @@ class ProjectContextService:
         name: str,
         description: str | None = None,
         overwrite: bool = False,
+        *,
+        owf_text: str | None = None,
     ) -> dict[str, Any]:
         """Validate and atomically save a generated workflow template."""
 
@@ -832,20 +843,24 @@ class ProjectContextService:
                 }],
                 "warnings": [],
             }
-        if not isinstance(raw, dict):
+        if owf_text is not None:
+            validation = self.validate_owf(owf_text)
+            payload = owf_text
+        elif not isinstance(raw, dict):
             validation = self.validate_workflow(raw)
             validation["saved"] = False
             return validation
+        else:
+            candidate = deepcopy(raw)
+            if description is not None:
+                candidate["description"] = description
+            validation = self.validate_workflow(candidate)
+            payload = emit_runtime_document(candidate) if validation.get("ok", False) else ""
 
-        candidate = deepcopy(raw)
-        if description is not None:
-            candidate["description"] = description
-        validation = self.validate_workflow(candidate)
         if not validation.get("ok", False):
             validation["saved"] = False
             return validation
 
-        payload = emit_runtime_document(candidate)
         payload_bytes = payload.encode("utf-8")
         if len(payload_bytes) > MAX_WORKFLOW_BYTES:
             return {

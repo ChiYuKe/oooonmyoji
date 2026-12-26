@@ -155,7 +155,7 @@ test('empty variable list skips the redundant heading and explains the single ad
   assert(empty[0].textContent.includes('＋ 变量'));
   const html = readExpandedHtml(path.join(__dirname, '../src/renderer/index.html'));
   assert(new RegExp('id="add-input-button"').test(html) === false);
-  assert(/id="add-variable-button"[^>]*>[\s\S]*?<span>变量<\/span><\/button>/.test(html));
+  assert.doesNotMatch(html, /id="add-variable-button"/);
 });
 
 test('eye toggles public state for both variables and inputs', () => {

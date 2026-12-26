@@ -253,8 +253,23 @@ export class RuntimeResourceManager {
       for (const [index, artifact] of manifest.artifacts.entries()) {
         const archive = archives[index];
         notify({ variant: id, phase: 'downloading', receivedBytes: completedBytes, totalBytes, message: `正在下载${manifest.label}（${index + 1}/${manifest.artifacts.length}）…` });
-        const response = await fetcher(artifact.url);
-        if (!response.ok || !response.body) throw new Error(`下载失败（HTTP ${response.status}）`);
+        let response: Response | undefined;
+        let lastError: unknown;
+        for (let attempt = 1; attempt <= 3; attempt += 1) {
+          try {
+            response = await fetcher(artifact.url);
+            break;
+          } catch (error) {
+            lastError = error;
+          }
+        }
+        if (!response) {
+          const detail = lastError instanceof Error ? lastError.message : String(lastError);
+          throw new Error(`资源请求失败：${artifact.url}（${detail}，已重试 3 次）`, { cause: lastError });
+        }
+        if (!response.ok || !response.body) {
+          throw new Error(`下载失败（HTTP ${response.status}）：${artifact.url}`);
+        }
         const hash = createHash('sha256');
         let received = 0;
         let lastUpdate = 0;

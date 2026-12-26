@@ -6,6 +6,7 @@
  */
 import type { Ui } from '../ui/elements';
 import type { CanvasState } from '../state/canvas-state';
+import { detachedInstanceRuns, instanceRunAt } from '../model/instance-runs';
 import { KEY_NAMES, keyOptionLabel } from '../../shared/parameter-types';
 import { paramColorSwatch, paramPointParts } from '../render/param-rows';
 
@@ -85,7 +86,11 @@ export function createDetailInspectors(deps: DetailInspectorsDeps) {
 
   function removeInstanceRun(node: any, index: number): void {
     mutate(() => {
-      if (Array.isArray(node.runs)) node.runs.splice(index, 1);
+      const detached = detachedInstanceRuns(state.raw);
+      if (Object.hasOwn(detached, node.id)) {
+        delete detached[node.id];
+        if (!Object.keys(detached).length) delete state.raw!._detachedInstanceRuns;
+      } else if (Array.isArray(node.runs)) node.runs.splice(index, 1);
       state.selectedRun = null;
     });
   }
@@ -280,8 +285,8 @@ export function createDetailInspectors(deps: DetailInspectorsDeps) {
   function renderInstanceRunInspector(): void {
     const selection = state.selectedRun;
     const node = selection && nodeById(selection.nodeId);
-    const run = node && Array.isArray(node.runs) ? node.runs[selection.index] : null;
-    if (!node || !run) { state.selectedRun = null; renderInspector(); return; }
+    const run = selection && instanceRunAt(state.raw, node, selection.nodeId, selection.index);
+    if (!selection || !run) { state.selectedRun = null; renderInspector(); return; }
     if (!run.inputs || typeof run.inputs !== 'object' || Array.isArray(run.inputs)) run.inputs = {};
     const body = clearInspector(runtimeInstanceLabel(run.instance, `运行 ${selection.index + 1}`));
     section(body, '子工作流');
@@ -299,7 +304,7 @@ export function createDetailInspectors(deps: DetailInspectorsDeps) {
     }
     renderPublicWorkflowInputs(body, run, run.workflow, true, `${selection.nodeId}:${selection.index}:inputs:`);
     const remove = el('button', 'danger full-command', '删除实例运行项');
-    remove.addEventListener('click', () => removeInstanceRun(node, selection.index));
+    remove.addEventListener('click', () => removeInstanceRun(node || { id: selection.nodeId }, selection.index));
     body.appendChild(remove);
   }
 

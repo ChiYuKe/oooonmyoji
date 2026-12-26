@@ -113,7 +113,7 @@ export function createEditorHistory(deps: HistoryDeps): EditorHistory {
     }
     if (state.selectedRun) {
       const node = nodeById(state.selectedRun.nodeId);
-      if (!node || !Array.isArray(node.runs) || !node.runs[state.selectedRun.index]) state.selectedRun = null;
+      if (!node?.runs?.[state.selectedRun.index] && !state.raw?._detachedInstanceRuns?.[state.selectedRun.nodeId]) state.selectedRun = null;
     }
     if (state.inspector === 'variables' && !Object.prototype.hasOwnProperty.call(state.raw?.[state.selectedVariableScope] || {}, state.selectedVariable)) {
       state.selectedVariable = '';

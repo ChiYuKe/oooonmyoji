@@ -176,15 +176,12 @@ test('打开时若上一个弹窗还挂着，先按取消结算掉', async () =>
   assert.equal(await second, true);
 });
 
-test('四个入口共用同一个弹窗组件与样式', () => {
+test('MCP 审批使用带有对比正文的确认弹窗', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const root = path.join(__dirname, '..');
   const main = fs.readFileSync(path.join(root, 'src/renderer/app/bootstrap.ts'), 'utf8');
-  // 改名影响范围 / 保存被拦下 → editor-host 经 showImpactConfirm；恢复与外部变化 → main 直接调。
-  assert.match(main, /showImpactConfirm: async \(request\) => \(await impactConfirm\.open\(request\)\) === true/);
-  assert.match(main, /resolveRecoveryDraft[\s\S]*?impactConfirm\.open\(\{/);
-  assert.match(main, /resolveExternalChangeDraft[\s\S]*?impactConfirm\.open\(\{/);
+  assert.match(main, /registerMcpApproval\(api, impactConfirm\)/);
   const host = fs.readFileSync(path.join(root, 'src/renderer/app/editor-host.ts'), 'utf8');
   assert.match(host, /showImpactConfirm\?\.\(\{/, '改名与保存都走同一个弹窗');
   const html = readExpandedHtml(path.join(root, 'src/renderer/index.html'));

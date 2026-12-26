@@ -10,7 +10,7 @@ const { createBattleContext } = require(path + 'core/context.js');
 const { scheduleNextActor } = require(path + 'core/action-scheduler.js');
 const { EventDispatcher } = require(path + 'core/event-dispatcher.js');
 const { settleEvents } = require(path + 'core/settlement.js');
-const { captureStatusExpirySnapshot, advanceStatusDurations } = require(path + 'core/status-lifecycle.js');
+const { captureStatusExpirySnapshot, advanceStatusDurations, removeStatusesOnDeath } = require(path + 'core/status-lifecycle.js');
 const { registerPvpRules } = require(path + 'mechanics/pvp-rules.js');
 const { ContentRegistry } = require(path + 'content/registry.js');
 const { executeAction } = require(path + 'core/action-runner.js');
@@ -948,6 +948,18 @@ test('薙魂先减伤20%再均分余下伤害，守护只覆盖该次单体攻�
   const trueHit = definition.interceptIncomingDamage(guarded, guarded.units.r, guarded.units.b, 1000, 'true');
   assert.equal(trueHit.amount, 400);
   assert.equal(trueHit.effects[0].amount, 400);
+
+  const nestedStart = { ...attackStart, eventId: 'guard-nested-start', attackId: 43 };
+  const nestedMarker = definition.handlers['attack-start'].handle(createBattleContext(guarded, () => 0), nestedStart);
+  const nested = applyEffectCommands({ ...guarded, activeAttackId: 43, counters: { ...guarded.counters, attack: 43 } },
+    nestedMarker ?? [], 'effect-resolution', 'guard-nested-marker', id => registry.getStatus(id)).state;
+  assert.equal(nested.units.r.statuses.filter(status => status.statusId === guardAttackStatusId).length, 2);
+  const cleanup = definition.handlers['attack-end'].handle(createBattleContext(nested),
+    { ...nestedStart, eventId: 'guard-nested-end', type: 'attack-ended', phase: 'attack-end', hitCount: 1 });
+  const resumed = applyEffectCommands({ ...nested, activeAttackId: 42 }, cleanup ?? [],
+    'effect-resolution', 'guard-nested-cleanup', id => registry.getStatus(id)).state;
+  assert.deepEqual(resumed.units.r.statuses.map(status => status.values?.attackId), [42]);
+  assert.equal(definition.interceptIncomingDamage(resumed, resumed.units.r, resumed.units.b, 1000, 'normal').amount, 400);
 });
 
 test('P0: engine entry uses K=300 and zero fluctuation across varying random samples', () => {
@@ -2217,9 +2229,12 @@ test('出世螺开战与行动前获得螺壳，大伤害封顶并按每次伤�
 test('恶楼开战获得封禁计数，携带者完成8回合后激活80%增减伤', () => {
   const initial = state();
   initial.units.b = { ...initial.units.b, soulId: evilFloorIds.soul };
+  initial.units.c = { ...initial.units.b, unitId: 'c' };
+  initial.sides.blue.push('c');
   const registry = new ContentRegistry(); registerEvilFloor(registry);
   const definition = registry.getSoul(evilFloorIds.soul), resolveStatus = id => registry.getStatus(id);
-  let battle = applyEffectCommands(initial, definition.initialize(createBattleContext(initial), 'b'),
+  const opening = ['b', 'c'].flatMap(unitId => definition.initialize(createBattleContext(initial), unitId));
+  let battle = applyEffectCommands(initial, opening,
     'effect-resolution', 'evil-floor-opening', resolveStatus).state;
   assert.equal(battle.units.b.statuses.find(status => status.statusId === evilFloorIds.sealed).stacks, 8);
   assert.equal(definition.modifyOutgoingDamage(battle.units.b, battle.units.r, 100, 'normal', battle), 100);
@@ -2237,6 +2252,7 @@ test('恶楼开战获得封禁计数，携带者完成8回合后激活80%增减�
   assert.equal(battle.units.b.statuses.some(status => status.statusId === evilFloorIds.sealed), false);
   assert.equal(definition.modifyOutgoingDamage(battle.units.b, battle.units.r, 100, 'normal', battle), 180);
   assert.equal(definition.modifyIncomingDamage(battle.units.r, battle.units.b, 100, 'normal'), 20);
+  assert.equal(battle.units.c.statuses.find(status => status.statusId === evilFloorIds.sealed).stacks, 8);
 });
 
 test('夜送犬每回合首次受到敌方控制时叠加80%抵抗，能行动时清除夜行', () => {
@@ -2256,12 +2272,15 @@ test('夜送犬每回合首次受到敌方控制时叠加80%抵抗，能行动�
     if (turn === 1) {
       assert.equal(definition.handlers['control-application'].handle(createBattleContext(battle, () => .5),
         { ...enemyControl(turn), eventId: 'night-send-dog-second-control' }), undefined,
-      '同一携带者回合内只触发首次控制');
+      '同一战斗回合内只触发首次控制');
     }
     const reset = definition.handlers['turn-start'].handle(createBattleContext(battle, () => .5, undefined, undefined, () => true),
-      { eventId: `night-send-dog-turn-start-${turn}`, phase: 'turn-start', source, type: 'turn-started', unitId: 'b' });
+      { eventId: `night-send-dog-turn-start-${turn}`, phase: 'turn-start', source, type: 'turn-started', unitId: 'r' });
     battle = applyEffectCommands(battle, reset ?? [], 'effect-resolution', `night-send-dog-reset-${turn}`, resolveStatus).state;
   }
+  const unable = definition.handlers['turn-start'].handle(createBattleContext(battle, () => .5, undefined, undefined, () => true),
+    { eventId: 'night-send-dog-unable-turn-start', phase: 'turn-start', source, type: 'turn-started', unitId: 'b' });
+  battle = applyEffectCommands(battle, unable ?? [], 'effect-resolution', 'night-send-dog-unable', resolveStatus).state;
   assert.equal(battle.units.b.statuses.some(status => status.statusId === nightSendDogIds.nightWalk), true,
     '被控制而不能行动时保留夜行');
   const able = definition.handlers['turn-start'].handle(createBattleContext(battle, () => .5),
@@ -2284,6 +2303,8 @@ test('夜啼石只从非召唤友方阵亡获得属性，封顶5层与初始属�
   }
   const registry = new ContentRegistry(); registerNightTearStone(registry);
   const definition = registry.getSoul(nightTearStoneIds.soul), resolveStatus = id => registry.getStatus(id);
+  const dispatcher = new EventDispatcher();
+  for (const [phase, rule] of Object.entries(definition.handlers)) dispatcher.register({ id: `soul:${nightTearStoneIds.soul}:${phase}`, phase, ...rule });
   let battle = applyEffectCommands(initial, definition.initialize(createBattleContext(initial), 'b'),
     'effect-resolution', 'night-tear-initial-stats', resolveStatus).state;
   for (let index = 1; index <= 5; index += 1) {
@@ -2291,7 +2312,8 @@ test('夜啼石只从非召唤友方阵亡获得属性，封顶5层与初始属�
     battle = { ...battle, units: { ...battle.units, [deadId]: { ...battle.units[deadId], hp: 0 } } };
     const commands = definition.handlers['unit-defeated'].handle(createBattleContext(battle),
       { eventId: `night-tear-death-${index}`, phase: 'unit-defeated', source, type: 'unit-defeated', unitId: deadId });
-    battle = applyEffectCommands(battle, commands ?? [], 'effect-resolution', `night-tear-growth-${index}`, resolveStatus).state;
+    const applied = applyEffectCommands(battle, commands ?? [], 'effect-resolution', `night-tear-growth-${index}`, resolveStatus);
+    battle = settleEvents(applied.state, applied.events, dispatcher, () => .5, undefined, resolveStatus).state;
   }
   const growth = battle.units.b.statuses.find(status => status.statusId === nightTearStoneIds.growth);
   assert.equal(growth.stacks, 5);
@@ -2317,6 +2339,18 @@ test('夜啼石只从非召唤友方阵亡获得属性，封顶5层与初始属�
   }
   assert.equal(battle.units.b.statuses.some(status => status.statusId === nightTearStoneIds.growth), false);
   assert.equal(battle.units.b.stats.hp, 10000);
+  const pending = { ...battle, units: { ...battle.units, d1: { ...battle.units.d1, deathCleanupPending: true } } };
+  const cleaned = removeStatusesOnDeath(pending, 'd1', resolveStatus, 'night-tear-death-cleanup').state;
+  assert.ok(cleaned.units.d1.statuses.some(status => status.statusId === nightTearStoneIds.initialStats));
+
+  registry.registerStatus({ id: 'test.block-night-tear', category: 'debuff', dispellable: false, sealable: false,
+    durationOwner: 'permanent', refreshPolicy: 'replace', preventsBuffApplications: true });
+  const blocked = { ...battle, units: { ...battle.units, b: { ...battle.units.b, statuses: [...battle.units.b.statuses,
+    { instanceId: 'test.block', statusId: 'test.block-night-tear', source, stacks: 1, duration: { kind: 'permanent' } }] } } };
+  const denied = settleEvents(blocked, [{ type: 'unit-defeated', phase: 'unit-defeated', eventId: 'night-tear-blocked',
+    unitId: 'd1', source }], dispatcher, () => .5, undefined, resolveStatus);
+  assert.ok(denied.events.some(event => event.type === 'status-application-blocked'));
+  assert.equal(denied.state.units.b.stats.hp, 10000, '增益被阻挡时生命上限不会单独增加');
 });
 
 test('雨降首次低于30%生命后将上限降为1，每层雨露吸收一次完整行动的多段伤害', () => {
@@ -2340,7 +2374,8 @@ test('雨降首次低于30%生命后将上限降为1，每层雨露吸收一次�
   const intercept = (current, attacker, target, amount, kind, attackId, hitIndex) => definition.interceptIncomingDamage(
     current, attacker, target, amount, kind, { attackId, hitIndex, targetIds: [target.unitId], battle: createBattleContext(current),
       isUnitUnableToAct: () => false });
-  const hit = (current, actionId, label) => applyEffectCommands({ ...current,
+  const hit = (current, actionId, label, attackId) => applyEffectCommands({ ...current, activeAttackId: attackId,
+    activeAttackShape: attackId === undefined ? undefined : 'single',
     counters: { ...current.counters, action: actionId } }, [{ type: 'deal-damage', source: { kind: 'skill', id: label, unitId: 'r' },
       targetId: 'b', amount: 100 }], 'effect-resolution', label, resolveStatus, undefined, intercept);
   let soaked = hit(triggered.state, 10, 'rainfall-action-10-hit-1');
@@ -2353,8 +2388,17 @@ test('雨降首次低于30%生命后将上限降为1，每层雨露吸收一次�
   soaked = hit(soaked.state, 11, 'rainfall-action-11');
   soaked = hit(soaked.state, 12, 'rainfall-action-12');
   assert.equal(soaked.state.units.b.statuses.some(status => status.statusId === rainfallStoneIds.rainDew), false);
+  soaked = hit(soaked.state, 12, 'rainfall-action-12-hit-2');
+  assert.equal(soaked.state.units.b.hp, 1, '最后一层也吸收该行动余下的所有伤害');
   const unprotected = hit(soaked.state, 13, 'rainfall-action-13');
   assert.equal(unprotected.state.units.b.hp, 0);
+
+  let nested = hit(triggered.state, 10, 'parent-hit', 20);
+  nested = hit(nested.state, 10, 'counter-hit', 21);
+  nested = hit(nested.state, 10, 'parent-resumed', 20);
+  assert.equal(nested.state.units.b.hp, 1);
+  assert.equal(nested.state.units.b.statuses.find(status => status.statusId === rainfallStoneIds.rainDew).stacks, 1,
+    '嵌套反击另消耗一层，返回原攻击时复用原有吸收');
 });
 
 test('遗念火回合开始叠抵抗，施放技能时按层数替代鬼火且不足时不白耗念火', () => {
@@ -2439,6 +2483,29 @@ test('油女开战获得灵元并提供全队防御；友方缺火施放妖术�
   assert.equal(failed.accepted, false);
   assert.equal(failed.state.units.b.statuses.find(status => status.statusId === oilChildIds.spiritOrigin).stacks, 1,
     '灵元和鬼火仍不足以支付时，不扣除灵元');
+
+  const twoCarriers = { ...insufficientCredit, units: { ...insufficientCredit.units,
+    c: { ...insufficientCredit.units.c, soulId: oilChildIds.soul } } };
+  const duplicate = executeAction(twoCarriers, { actorId: 'c', skillId: 'test.oil-child-skill', targetIds: ['r'],
+    shape: 'single', targetRelation: 'enemy' }, registry, () => .5, { resolveStatus });
+  assert.equal(duplicate.failure, 'insufficient-resource', '同一份灵元只能抵扣一次');
+
+  const dispatcher = new EventDispatcher();
+  for (const [phase, rule] of Object.entries(definition.handlers)) dispatcher.register({ id: `soul:${oilChildIds.soul}:${phase}`, phase, ...rule });
+  const settle = (current, commands, prefix) => {
+    const applied = applyEffectCommands(current, commands, 'effect-resolution', prefix, resolveStatus);
+    return settleEvents(applied.state, applied.events, dispatcher, () => .5, undefined, resolveStatus).state;
+  };
+  const seal = { instanceId: 'oil-seal', statusId: 'core.soul-suppression', source, stacks: 1,
+    duration: { kind: 'permanent' } };
+  const sealed = settle(initial, [{ type: 'add-status', source, targetId: 'b', instance: seal }], 'oil-sealed');
+  assert.equal(effectiveStats(sealed.units.c).defense, 1000);
+  assert.equal(sealed.units.b.statuses.find(status => status.statusId === oilChildIds.spiritOrigin).stacks, 2);
+  const unsealed = settle(sealed, [{ type: 'remove-status-instances', source, targetId: 'b',
+    instanceIds: [seal.instanceId] }], 'oil-unsealed');
+  assert.equal(effectiveStats(unsealed.units.c).defense, 1160);
+  const defeated = settle(unsealed, [{ type: 'lose-life', source, targetId: 'b', amount: unsealed.units.b.hp }], 'oil-defeated');
+  assert.equal(effectiveStats(defeated.units.c).defense, 1000);
 });
 
 test('奉海图为受攻击友方延后30%伤害并封顶，守护消失时结算记录生命损失', () => {
@@ -2484,6 +2551,7 @@ test('贝吹坊回合开始获得贝甲，贝甲挡一次伤害并提供25%增�
   const bestowed = applyEffectCommands(initial, start, 'effect-resolution', 'beichuifang-start', resolveStatus);
   const wearer = bestowed.state.units.b;
   assert.ok(wearer.statuses.some(status => status.statusId === beichuifangIds.shell));
+  assert.equal(definition.interceptIncomingDamage(bestowed.state, bestowed.state.units.r, wearer, 0, 'normal'), undefined);
   assert.equal(definition.modifyOutgoingDamage(wearer, bestowed.state.units.r, 100, 'normal', bestowed.state), 125);
 
   const block = definition.interceptIncomingDamage(bestowed.state, bestowed.state.units.r, wearer, 800, 'normal');

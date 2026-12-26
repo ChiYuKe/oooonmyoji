@@ -21,7 +21,11 @@ async function main() {
   if (!icon) throw new Error(`无法从图标资源生成 ICO：${iconSource}`);
 
   const rcedit = path.join(desktopRoot, 'node_modules', 'electron-winstaller', 'vendor', 'rcedit.exe');
-  const result = spawnSync(rcedit, [executable, '--set-icon', icon], { stdio: 'inherit' });
+  // The bundled rcedit cannot open non-ASCII absolute paths. Keep both arguments
+  // relative to the output directory when the workspace has a localized name.
+  const cwd = path.dirname(path.resolve(executable));
+  const result = spawnSync(rcedit, [path.basename(executable), '--set-icon', path.relative(cwd, icon)],
+    { cwd, stdio: 'inherit', windowsHide: true });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`写入 Windows 图标失败，退出码：${result.status ?? 'unknown'}`);
 }

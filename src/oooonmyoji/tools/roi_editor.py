@@ -972,7 +972,7 @@ def _capture_settings(args: argparse.Namespace) -> dict[str, Any] | None:
     package = args.package or DEFAULT_PACKAGE
     if args.config is not None:
         config = ensure_runtime_instance(
-            expand_runtime_instances(load_config(args.config)),
+            expand_runtime_instances(load_config(args.config, devices_only=True)),
             args.instance,
         )
         instance = config.instance(args.instance)

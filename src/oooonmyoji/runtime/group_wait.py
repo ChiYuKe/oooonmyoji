@@ -48,6 +48,7 @@ class GroupWaiter:
         record_terminal_run: Callable[[_Group, str, dict[str, Any]], None] | None = None,
         check_workers: Callable[[], None],
         poll_interval: float = 0.1,
+        wait_for_progress: Callable[[float], None] | None = None,
     ) -> None:
         self._lock = lock
         self._is_stopping = is_stopping
@@ -59,6 +60,7 @@ class GroupWaiter:
         self.record_terminal_run = record_terminal_run or (lambda _group, _run_id, _record: None)
         self.check_workers = check_workers
         self._poll_interval = poll_interval
+        self.wait_for_progress = wait_for_progress or time.sleep
 
     def _locked(self) -> AbstractContextManager[Any]:
         return self._lock if self._lock is not None else nullcontext()
@@ -90,17 +92,17 @@ class GroupWaiter:
                     record.get("status") for run_id, record in zip(group.run_ids, current_records)
                     if isinstance(record, dict) and run_id not in group.manually_cancelled
                 ]
-            if group.node.wait_for == "any" and RunStatus.SUCCEEDED.value in statuses:
-                if group.node.cancel_on_failure:
+            if group.policy.wait_for == "any" and RunStatus.SUCCEEDED.value in statuses:
+                if group.policy.cancel_on_failure:
                     self.cancel_group_runs(group)
                 self.finish_group(group)
                 return
             if all_current_recorded:
-                if group.node.cancel_on_failure and not failure_requested and any(status != RunStatus.SUCCEEDED.value for status in statuses):
+                if group.policy.cancel_on_failure and not failure_requested and any(status != RunStatus.SUCCEEDED.value for status in statuses):
                     failure_requested = True
                 self.finish_group(group)
                 return
-            if group.node.cancel_on_failure and not failure_requested and any(status not in PENDING_OK_STATUSES for status in failures):
+            if group.policy.cancel_on_failure and not failure_requested and any(status not in PENDING_OK_STATUSES for status in failures):
                 failure_requested = True
                 self.cancel_group_runs(group)
             if deadline is not None and time.monotonic() >= deadline:
@@ -108,7 +110,8 @@ class GroupWaiter:
                 self.finish_group(group)
                 return
             self.check_workers()
-            time.sleep(self._poll_interval)
+            interval = self._poll_interval if deadline is None else min(self._poll_interval, max(0.0, deadline - time.monotonic()))
+            self.wait_for_progress(interval)
 
 
 __all__ = ["GroupWaiter", "PENDING_OK_STATUSES", "TERMINAL_STATUSES"]

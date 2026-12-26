@@ -4,13 +4,10 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
-from ..actions import build_action_registry
-from ..config.loader import load_config
-from ..config.model import InstanceConfig, JobConfig
-from ..workflows.loader import WorkflowLoader
-from .logging import EventLogger
+from ..config.model import AppConfig, InstanceConfig
+from .records import ExecutionRecord
 from .runner import RemoteOcrEngine, TaskRunner
 
 
@@ -47,18 +44,24 @@ def _activate_run_cancel(run_id: str, pending_cancels: set[str]) -> threading.Ev
 
 
 def _instance_worker(
-    config_path: str,
+    config: AppConfig,
     instance: InstanceConfig,
     command_queue: Any,
     control_queue: Any,
     event_queue: Any,
     response_queue: Any,
 ) -> None:
-    config = load_config(config_path)
-    registry = build_action_registry(config.action_dir)
-    workflow_loader = WorkflowLoader(config.workflow_dir, registry, project_root=config.root_dir)
-    logger = EventLogger(config.log_dir)
-    runner = TaskRunner(config, registry=registry, workflow_loader=workflow_loader, logger=logger)
+    _serve_worker(TaskRunner(config).execute, instance, command_queue, control_queue, event_queue, response_queue)
+
+
+def _serve_worker(
+    execute: Callable[..., ExecutionRecord],
+    instance: InstanceConfig,
+    command_queue: Any,
+    control_queue: Any,
+    event_queue: Any,
+    response_queue: Any,
+) -> None:
     state_lock = threading.Lock()
     current_run_id: str | None = None
     current_cancel = threading.Event()
@@ -71,8 +74,9 @@ def _instance_worker(
         while True:
             control = control_queue.get()
             if control.get("type") == "stop":
-                stop_requested.set()
-                current_cancel.set()
+                with state_lock:
+                    stop_requested.set()
+                    current_cancel.set()
                 return
             if control.get("type") != "cancel":
                 continue
@@ -86,14 +90,15 @@ def _instance_worker(
             return
         if command.get("type") != "run":
             continue
-        command_job = command.get("job")
-        job = command_job if isinstance(command_job, JobConfig) else config.job(command["job_id"])
+        job = command["job"]
         with state_lock:
+            if stop_requested.is_set():
+                return
             current_run_id = command["run_id"]
             current_cancel = _activate_run_cancel(current_run_id, pending_cancels)
         ocr_engine = RemoteOcrEngine(event_queue, response_queue, instance.id, cancel_event=current_cancel)
         try:
-            record = runner.execute(
+            record = execute(
                 job,
                 instance,
                 run_id=command["run_id"],
@@ -109,7 +114,5 @@ def _instance_worker(
                     # 防止长驻 worker 内存无限增长，只保留最近的完成记录
                     completed_run_ids = set(list(completed_run_ids)[-256:])
                 current_run_id = None
-            if stop_requested.is_set():
-                return
-        if record.details.get("worker_restart_required"):
+        if stop_requested.is_set() or record.details.get("worker_restart_required"):
             return

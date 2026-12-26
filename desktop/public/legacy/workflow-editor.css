@@ -313,7 +313,7 @@ main.inspector-open { grid-template-columns: minmax(0, 1fr) 330px; }
 /* 拖线预览：UE 拖出来的是一条浅色线，落到兼容端点上时整条变亮并收掉虚线。 */
 .connection-preview { fill: none; stroke: color-mix(in srgb, var(--wire) 58%, var(--ui-text, #ffffff)); stroke-width: 2.5; stroke-dasharray: 9 6; pointer-events: none; }
 .connection-preview.snapped { stroke: var(--ui-text, #ffffff); stroke-width: 3; stroke-dasharray: none; }
-.instance-run-edge-line { fill: none; stroke: #7aaabd; stroke-width: 2.25; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.instance-run-edge-line { fill: none; stroke: #7aaabd; stroke-width: 2.25; stroke-linecap: round; pointer-events: none; vector-effect: non-scaling-stroke; }
 /* 数据身份色：每个变量/引用按稳定身份散列到一个色号，同一数据在卡片、端点和线上始终同色。 */
 .data-tone-0 { --data-tone: #ef767a; --edge-tone: var(--data-tone); }
 .data-tone-1 { --data-tone: #e7a84b; --edge-tone: var(--data-tone); }
@@ -333,7 +333,7 @@ main.inspector-open { grid-template-columns: minmax(0, 1fr) 330px; }
  * 数据线样式（实线、按身份取色、1.8px、悬停提亮、带 14px 命中线）。
  * `group-interface-edge` 只作为语义标记保留，不再单独声明虚线样式——
  * 组边界的线以前是 1.4px 虚线 + 不可点，和用户熟悉的变量线标准对不上。 */
-.variable-edge-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; vector-effect: non-scaling-stroke; }
+.variable-edge-hit, .instance-run-edge-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; vector-effect: non-scaling-stroke; }
 /* 节点输出引用线：从任务卡右侧输出口连到参数行，同样是实线、比执行连线细。 */
 .reference-edge { fill: none; stroke: var(--edge-tone, #e7a84b); stroke-width: 1.8; opacity: 0.92; pointer-events: none; vector-effect: non-scaling-stroke; }
 .reference-edge-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; vector-effect: non-scaling-stroke; }

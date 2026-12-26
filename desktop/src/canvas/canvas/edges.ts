@@ -1,7 +1,7 @@
 /**
  * 画布连线渲染：父子连线、实例运行连线、拖拽预览与变量连线。
  * 原 `workflow-editor.js` 的 renderEdge/renderInstanceRunEdge/renderConnection/
- * renderVariableEdges/renderVariableConnection/bindVariableEdgeQuickDisconnect。
+ * renderVariableEdges/renderVariableConnection/bindEdgeQuickDisconnect。
  *
  * 渲染函数不修改文档；选择与断开都通过注入的命令/回调完成。
  */
@@ -32,6 +32,8 @@ export interface EdgeRunCard {
   node: EdgeNode;
   index: number;
   key?: string;
+  detached?: boolean;
+  links?: Record<string, string>;
   x: number;
   y: number;
   height?: number;
@@ -78,6 +80,7 @@ export interface EdgesDeps {
   nodeVariablePins(node: EdgeNode): Array<{ param: string; variable: string; scope: 'inputs' | 'variables'; value?: unknown }>;
   variablePinPosition(node: EdgeNode, index: number): EdgePoint;
   disconnect(parentId: string, childId: string): void;
+  detachInstanceRun(card: EdgeRunCard): void;
   disconnectVariableFromPin(nodeId: string, param: string): void;
   disconnectVariableFromInstanceInput(nodeId: string, runIndex: number, param: string): void;
   /** 断开参数上的节点输出引用（引用边 Alt 点击）。 */
@@ -106,7 +109,7 @@ export interface EdgesDeps {
 }
 
 export interface CanvasEdges {
-  bindVariableEdgeQuickDisconnect(edge: any, disconnect: () => void): void;
+  bindEdgeQuickDisconnect(edge: any, disconnect: () => void): void;
   renderVariableEdges(layer: any): void;
   renderEdge(layer: any, parent: EdgeNode, childId: string, order: number): void;
   renderInstanceRunEdge(layer: any, card: EdgeRunCard): void;
@@ -286,7 +289,7 @@ export function createCanvasEdges(deps: EdgesDeps): CanvasEdges {
    * Alt + 左键点线即断开。按下只记起点，抬起时位移仍在阈值内才算「点击」：
    * 命中范围比线宽大得多，Alt + 拖拽平移常常从线附近开始，不能因此误删连线。
    */
-  function bindVariableEdgeQuickDisconnect(edge: any, disconnectEdge: () => void): void {
+  function bindEdgeQuickDisconnect(edge: any, disconnectEdge: () => void): void {
     let origin: { x: number; y: number } | null = null;
     edge.addEventListener('pointerdown', (event: PointerEvent) => {
       if (event.button !== 0 || !event.altKey) return;
@@ -361,7 +364,7 @@ export function createCanvasEdges(deps: EdgesDeps): CanvasEdges {
    */
   function renderDisconnectableEdge(layer: any, className: string, hitClassName: string, d: string, disconnectEdge: () => void, toneKey = ''): any[] {
     const hit = svgEl('path', { class: hitClassName, d }, layer);
-    bindVariableEdgeQuickDisconnect(hit, disconnectEdge);
+    bindEdgeQuickDisconnect(hit, disconnectEdge);
     const tone = dataToneColor(toneKey);
     const arrow = wireArrowMarker(layer, tone);
     const visible = svgEl('path', {
@@ -478,7 +481,7 @@ export function createCanvasEdges(deps: EdgesDeps): CanvasEdges {
         const ref = value && typeof value === 'object' && !Array.isArray(value) && typeof (value as { ref?: unknown }).ref === 'string' ? (value as { ref: string }).ref : '';
         const match = /^(inputs|variables)\.([^\.]+)/.exec(ref);
         if (!match) return;
-        const card = cards.get(links[`${runCard.node.id}:runs.${runCard.index}.inputs.${variable.name}`])
+        const card = cards.get(runCard.detached ? runCard.links?.[variable.name] ?? '' : links[`${runCard.node.id}:runs.${runCard.index}.inputs.${variable.name}`])
           || byReference.get(`${match[1]}.${match[2]}`);
         if (!card) return;
         const x1 = card.x + variableCardWidth;
@@ -596,12 +599,17 @@ export function createCanvasEdges(deps: EdgesDeps): CanvasEdges {
     const y2 = card.y;
     const path = bezier(x1, y1, x2, y2);
     const group = svgEl('g', { class: 'instance-run-edge', 'data-run-key': card.key }, layer);
+    const hit = svgEl('path', { class: 'instance-run-edge-hit', d: path }, group);
     const line = svgEl('path', { class: 'instance-run-edge-line', d: path }, group);
+    bindEdgeQuickDisconnect(hit, () => {
+      if (state.drag?.kind === 'pan' && state.drag.moved) return;
+      deps.detachInstanceRun(card);
+    });
     const midY = (y1 + y2) / 2;
     const orderBg = svgEl('circle', { class: 'edge-order-bg', cx: (x1 + x2) / 2, cy: midY, r: 10 }, group);
     const orderText = svgEl('text', { class: 'edge-order', x: (x1 + x2) / 2, y: midY + 4, 'text-anchor': 'middle' }, group);
     orderText.textContent = String(card.index + 1);
-    runEdgeRegistry.set(String(card.key), { paths: [line], order: orderText, orderBg });
+    runEdgeRegistry.set(String(card.key), { paths: [hit, line], order: orderText, orderBg });
   }
 
   function renderConnection(layer: any): void {
@@ -609,9 +617,10 @@ export function createCanvasEdges(deps: EdgesDeps): CanvasEdges {
     if (!connect) return;
     const classes = `connection-preview${connect.hover ? ' snapped' : ''}`;
     if (connect.direction === 'from-input') {
+      const detached = instanceRunCards().find((card) => card.detached && card.node.id === connect.child);
       const child = nodeById(connect.child);
-      if (!child) return;
-      const pos = position(child);
+      if (!child && !detached) return;
+      const pos = detached || position(child!);
       // 反向拖线（子输入口 → 父输出口）：命中目标时自由端吸附到父节点底部执行口；
       // 判断节点按指针相对卡片的偏移吸附到最近的真/假口。
       let endX = connect.x;
@@ -629,7 +638,7 @@ export function createCanvasEdges(deps: EdgesDeps): CanvasEdges {
           endY = hoverPos.y + nodeHeight(hover);
         }
       }
-      svgEl('path', { class: classes, d: bezier(endX, endY, pos.x + nodeWidth / 2, pos.y) }, layer);
+      svgEl('path', { class: classes, d: bezier(endX, endY, pos.x + (detached ? runCardWidth : nodeWidth) / 2, pos.y) }, layer);
       return;
     }
     const parent = nodeById(connect.parent);
@@ -641,8 +650,12 @@ export function createCanvasEdges(deps: EdgesDeps): CanvasEdges {
     let endX = connect.x;
     let endY = connect.y;
     if (connect.hover) {
+      const detached = instanceRunCards().find((card) => card.detached && card.node.id === connect.hover);
       const hover = nodeById(connect.hover);
-      if (hover) {
+      if (detached) {
+        endX = detached.x + runCardWidth / 2;
+        endY = detached.y;
+      } else if (hover) {
         const hoverPos = position(hover);
         const inputX = hover.type === 'node_group' ? execChildPinX(parent, hover, hover.id, -1) : nodeWidth / 2;
         endX = hoverPos.x + inputX;
@@ -907,7 +920,7 @@ export function createCanvasEdges(deps: EdgesDeps): CanvasEdges {
   }
 
   return {
-    bindVariableEdgeQuickDisconnect, renderVariableEdges, renderEdge, renderInstanceRunEdge, renderConnection,
+    bindEdgeQuickDisconnect, renderVariableEdges, renderEdge, renderInstanceRunEdge, renderConnection,
     renderVariableConnection, renderReferenceConnection, renderReferenceEdges, referencePortPosition,
     patchEdge, patchInstanceRunEdge, patchNodeDataEdges, patchRunEdgeStates,
     /** 图层整体重建前清空元素索引，避免补丁写到已被移除的元素上。 */

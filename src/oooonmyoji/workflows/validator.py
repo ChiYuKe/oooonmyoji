@@ -19,6 +19,7 @@ from typing import Any
 
 from ..actions import ActionRegistry
 from ..actions.builtin.detection import _state_candidates
+from ..actions.builtin.screens import CompositeAction, ScreenCatalog
 from ..actions.manifest import apply_parameter_defaults
 from ..config.loader import _validate_json_schema
 from ..exceptions import ConfigError
@@ -43,6 +44,12 @@ from .node_rules import (
 from .resolver import is_binding
 from .schema import WORKFLOW_SCHEMA
 from .scopes import validate_scope_definitions, validate_variable_scopes
+
+
+def _contains_binding(value: Any) -> bool:
+    if isinstance(value, dict):
+        return is_binding(value) or any(_contains_binding(v) for v in value.values())
+    return isinstance(value, list) and any(_contains_binding(v) for v in value)
 
 
 def validate_workflow(
@@ -98,6 +105,13 @@ def validate_workflow(
             normalized = apply_parameter_defaults(spec.definition.parameters, params)
             _validate_json_schema(normalized, binding_aware_parameter_schema(spec.input_schema), f"{node_label(index, item)}.params")
             action = str(item["action"])
+            if isinstance(spec.action, CompositeAction):
+                # Dynamic screen names are checked after resolving the inputs, before any click.
+                if not _contains_binding(normalized):
+                    try:
+                        spec.action.validate_screens(ScreenCatalog(project_root, normalized.get("catalog", "party")), normalized)
+                    except (KeyError, TypeError, ValueError) as exc:
+                        raise ConfigError(f"{node_label(index, item)}: {exc}") from exc
         elif node_type == "instance_parallel":
             forbidden = set(item) & {"action", "params", "children", "finish_mode"}
             if forbidden:

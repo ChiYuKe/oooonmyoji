@@ -189,8 +189,13 @@ def test_registered_tools_expose_new_schemas_and_versions(monkeypatch, tmp_path:
     monkeypatch.setattr(server, "_approval", ApprovalBroker(project_root=tmp_path, mode=MODE_DENY))
 
     tools = {tool.name: tool for tool in server.mcp._tool_manager.list_tools()}
-    assert len(tools) == 27
     assert {"list_instances", "doctor", "get_run_status", "cancel_run"} <= tools.keys()
+    assert {
+        "validate_owf", "save_owf_template", "edit_workflow_node", "get_workflow_history",
+        "list_run_history", "get_run_details", "read_project_image", "get_live_workflow_frame",
+        "start_workflow_test", "get_workflow_test_status", "control_workflow_test",
+        "get_supervisor_status", "cancel_supervised_run", "list_schedules", "edit_schedule",
+    } <= tools.keys()
     assert tools["run_workflow"].parameters["properties"]["wait"]["default"] is True
     info = server.server_info()
     assert info["mcp_version"]

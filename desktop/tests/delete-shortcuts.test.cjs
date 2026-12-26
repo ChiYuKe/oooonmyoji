@@ -209,7 +209,7 @@ test('画布删除入口覆盖实例运行项、变量与节点/连线', () => {
   assert.equal(node.calls.selections, 1);
 });
 
-test('画布、标题栏命令与独立窗口共用同一个删除入口', () => {
+test('旧画布删除命令不接管脚本工作区的按键', () => {
   const h = vm.createContext({
     window: {
       StudioShortcuts: {
@@ -228,18 +228,12 @@ test('画布、标题栏命令与独立窗口共用同一个删除入口', () =>
   const dispatchSource = fs.readFileSync(path.join(__dirname, '../dist-test-renderer/canvas/state/editor-command-dispatch.js'), 'utf8');
   assert.match(dispatchSource, /command === 'deleteSelection'\)/);
   assert.match(dispatchSource, /deleteCurrentSelection\(\);/);
-  assert.match(shell, /if \(handleDeleteShortcut\(event\)\) return;/);
-  assert.match(shell, /document\.addEventListener\('pointerdown', resetDeleteTargetOnPointerDown, true\)/);
-  assert.match(overviewSrc, /setDeleteTarget\(\{ kind: 'queue', rel \}\);/);
-  assert.match(shell, /setDeleteTarget\(\{ kind: 'editor', \.\.\.target \}\)/);
+  assert.doesNotMatch(shell, /handleDeleteShortcut|resetDeleteTargetOnPointerDown|setDeleteTarget/);
   assert.match(popout, /sendToOpener\(\{ type: 'shellShortcut', key: event\.key \}\)/);
-  assert.match(shell, /event\.data\.type === 'shellShortcut'/);
+  assert.doesNotMatch(shell, /shellShortcut/);
 });
 
-test('队列选中态有深色与浅色语义样式', () => {
-  const styles = readExpandedCss(path.join(root, 'src/renderer/styles/workbench.css'));
-  const theme = fs.readFileSync(path.join(root, 'public/theme/theme.css'), 'utf8');
-  assert.match(styles, /\.overview-queue-row\.selected \{ background: #[0-9a-f]{6}; \}/);
-  assert.match(theme, /:root\[data-theme="light"\] :is\([^)]*\.overview-queue-row\.selected[^)]*\)/);
-  assert.match(overviewSrc, /rel === selectedQueueRel \? 'selected' : ''/);
+test('Python 编辑区不注册旧队列删除操作', () => {
+  assert.match(overviewSrc, /mountScripts/);
+  assert.doesNotMatch(overviewSrc, /selectedQueueRel|setDeleteTarget/);
 });

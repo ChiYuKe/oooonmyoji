@@ -8,6 +8,8 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
+from ..runtime.dispatch import InstanceParallelRun as InstanceParallelRun
+
 NODE_TYPES = ("root", "selector", "sequence", "simple_parallel", "parallel", "repeat_until", "branch", "switch", "state_machine", "instance_parallel", "condition", "bool_judge", "break", "task", "group_entry", "group_exit")
 DECORATOR_TYPES = ("cooldown", "timeout", "retry", "repeat", "do_once", "force_success")
 PARALLEL_FINISH_MODES = ("abort_background", "wait_for_background")
@@ -92,17 +94,6 @@ class BehaviorDecorator:
     delay_seconds: Any = 0.0
     count: Any = 1
     reset_on_failure: Any = False
-
-
-@dataclass(frozen=True)
-class InstanceParallelRun:
-    """One child workflow scheduled on a configured runtime instance."""
-
-    instance: str
-    workflow: str
-    inputs: dict[str, Any] = field(default_factory=dict)
-    attempts: int = 1
-    delay_seconds: float = 0.0
 
 
 @dataclass(frozen=True)

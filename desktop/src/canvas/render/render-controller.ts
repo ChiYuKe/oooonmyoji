@@ -766,7 +766,7 @@ export function createCanvasRenderController(options: CanvasRenderControllerOpti
         });
       }
       for (const card of runList) {
-        if (!keepNodes.has(card.node.id)) continue;
+        if (card.detached ? !visibleRuns.has(runKeyOf(card)) : !keepNodes.has(card.node.id)) continue;
         for (const variable of card.variables || []) {
           const value = card.run?.inputs?.[variable.name];
           const ref = value && typeof value === 'object' && typeof value.ref === 'string' ? value.ref : '';
@@ -822,7 +822,7 @@ export function createCanvasRenderController(options: CanvasRenderControllerOpti
 
     for (const card of runList) {
       const key = runKeyOf(card);
-      if (!keepNodes.has(card.node.id)) {
+      if (card.detached ? !visibleRuns.has(key) : !keepNodes.has(card.node.id)) {
         if (runs.has(key)) unmountRun(key);
         continue;
       }
@@ -847,6 +847,7 @@ export function createCanvasRenderController(options: CanvasRenderControllerOpti
         : `${edge.parentId}>${edge.childId},`;
     }
     for (const card of runList) {
+      if (card.detached) continue;
       const geometry = context.edgeGeometry('instance', card.node?.id, runKeyOf(card));
       if (geometry) edgePairs += `run:${runKeyOf(card)}@${geometry.from.x},${geometry.from.y},${geometry.to.x},${geometry.to.y},`;
     }
@@ -881,7 +882,10 @@ export function createCanvasRenderController(options: CanvasRenderControllerOpti
       edgeDocumentFingerprintValue = parts.join('|');
     }
     // 数据边档位也要进 key：概览档不画变量/引用线，跨档时必须重画一次。
-    const nextEdgeStateKey = `${state.selectedEdge ? `${state.selectedEdge.parent}>${state.selectedEdge.child}` : ''}|${signatureToken}|${edgeDocumentFingerprintValue}|${renderAll ? 'all' : 'cull'}|${dataEdgesVisible ? 'data' : 'plain'}`;
+    const detachedPositions = dataEdgesVisible
+      ? runList.filter((card) => card.detached).map((card) => `${card.key}@${card.x},${card.y}`).join(';')
+      : '';
+    const nextEdgeStateKey = `${state.selectedEdge ? `${state.selectedEdge.parent}>${state.selectedEdge.child}` : ''}|${signatureToken}|${edgeDocumentFingerprintValue}|${detachedPositions}|${renderAll ? 'all' : 'cull'}|${dataEdgesVisible ? 'data' : 'plain'}`;
     if (nextNodeKey !== nodeSetKey || nextCardKey !== cardSetKey || nextEdgeStateKey !== edgeStateKey) {
       nodeSetKey = nextNodeKey;
       cardSetKey = nextCardKey;
@@ -936,7 +940,7 @@ export function createCanvasRenderController(options: CanvasRenderControllerOpti
       rebuilt += 1;
     }
     for (const card of runCards) {
-      if (!keepNodes.has(card.node.id)) continue;
+      if (card.detached || !keepNodes.has(card.node.id)) continue;
       const rendered = context.renderInstanceRunEdge(wires, card);
       edges.set(`run:${card.node.id}:${runKeyOf(card)}`, {
         element: rendered, kind: 'instance', parentId: card.node.id, childId: runKeyOf(card),

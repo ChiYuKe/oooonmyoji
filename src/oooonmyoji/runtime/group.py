@@ -6,15 +6,20 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..workflows.model import WorkflowNode, WorkflowSpec
 from .records import RunStatus
+
+
+@dataclass(frozen=True)
+class GroupPolicy:
+    wait_for: str = "all"
+    cancel_on_failure: bool = True
 
 
 @dataclass
 class _Group:
     group_id: str
-    workflow: WorkflowSpec
-    node: WorkflowNode
+    metadata: dict[str, str]
+    policy: GroupPolicy
     run_ids: list[str]
     entries: list[dict[str, Any]]
     records: dict[str, dict[str, Any] | None]
@@ -31,10 +36,10 @@ def group_status(group: _Group) -> str:
     if any(run_id not in group.records for run_id in group.run_ids):
         return RunStatus.QUEUED.value
     statuses = [
-        group.records[run_id].get("status") if isinstance(group.records.get(run_id), dict) else RunStatus.FAILED.value
+        record.get("status") if isinstance(record := group.records.get(run_id), dict) else RunStatus.FAILED.value
         for run_id in group.run_ids
     ]
-    if group.node.wait_for == "any" and RunStatus.SUCCEEDED.value in statuses:
+    if group.policy.wait_for == "any" and RunStatus.SUCCEEDED.value in statuses:
         return RunStatus.SUCCEEDED.value
     if all(status == RunStatus.SUCCEEDED.value for status in statuses):
         return RunStatus.SUCCEEDED.value
@@ -54,13 +59,10 @@ def group_payload(group: _Group, *, status: str | None = None) -> dict[str, Any]
         child_rows.append(row)
     return {
         "group_id": group.group_id,
-        "workflow_id": group.workflow.workflow_id,
-        "workflow_file": str(group.workflow.path),
-        "workflow_file_hash": group.workflow.file_hash,
-        "node_id": group.node.id,
+        **group.metadata,
         "status": status or group_status(group),
-        "wait_for": group.node.wait_for,
-        "cancel_on_failure": group.node.cancel_on_failure,
+        "wait_for": group.policy.wait_for,
+        "cancel_on_failure": group.policy.cancel_on_failure,
         "run_ids": list(group.run_ids),
         "runs": child_rows,
     }

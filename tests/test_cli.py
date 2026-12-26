@@ -152,8 +152,8 @@ def test_run_workflow_prints_the_failed_node_path(
     monkeypatch.setattr(cli, "ensure_runtime_instance", lambda config, instance_id: config)
     monkeypatch.setattr(cli, "replace", lambda config, **changes: config)
     monkeypatch.setattr(cli, "load_config", lambda path: stub_config)
-    monkeypatch.setattr(cli, "Supervisor", _StubSupervisor)
-    monkeypatch.setattr(cli, "AtomicJsonStore", _StubStore)
+    monkeypatch.setattr(cli, "_workflow_supervisor", _StubSupervisor)
+    monkeypatch.setattr("src.oooonmyoji.script_cli.AtomicJsonStore", _StubStore)
 
     exit_code = command_run_workflow(build_parser().parse_args([
         "--config", str(config_path),

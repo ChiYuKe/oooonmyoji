@@ -47,12 +47,10 @@ globalThis.document = {
 globalThis.Node = Element;
 globalThis.CSS = { escape: (value) => value };
 
-test('palette groups retain each original add command exactly once', () => {
+test('native sidebar omits canvas-only sections', () => {
   const html = readExpandedHtml(path.join(root, 'src/renderer/index.html'));
-  const palette = html.slice(html.indexOf('<section id="module-palette"'), html.indexOf('<section id="module-variables"'));
-  for (const command of ['addTask', 'addCondition', 'addSequence', 'addSelector', 'addParallel', 'addGenericParallel', 'addRepeatUntil', 'addBranch', 'addSwitch', 'addInstanceParallel']) assert.equal(palette.split(`data-editor-command="${command}"`).length - 1, 1);
-  assert.equal((palette.match(/palette-group-heading/g) || []).length, 3);
-  assert.equal((palette.match(/<small>/g) || []).length, 10);
+  assert.match(html, /id="module-overview"/);
+  assert.doesNotMatch(html, /id="module-(palette|variables|structure)"|palette-group-heading/);
 });
 
 test('compact tree retains metadata, selection, collapse and missing-child handling', () => {

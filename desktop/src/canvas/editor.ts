@@ -14,6 +14,7 @@
  * 验证脚本与旧展示页的调试出口（画布模块自身不再读取）。
  */
 import { createCanvasEdges } from './canvas/edges';
+import { attachInstanceRun, detachedInstanceRuns, detachInstanceRun } from './model/instance-runs';
 import {
   createCanvasComments, COMMENT_TINTS, COMMENT_TINT_COLORS, DEFAULT_COMMENT_TINT, commentTintColor,
   commentOpacity, MIN_COMMENT_OPACITY, DEFAULT_COMMENT_OPACITY,
@@ -479,6 +480,7 @@ export function startCanvasEditor(bridge: CanvasBridge): CanvasEditorHandle {
   };
   // 缩放分级只隐藏卡内元素、不改卡片尺寸：连线锚点直接用真实布局高度。
   const viewInstanceRunCards = () => instanceRunCards().filter((card: any) => {
+    if (card.detached) return !currentGroup();
     const visible = viewNodeById(card?.node?.id);
     return visible && !visible._nodeGroup;
   });
@@ -680,7 +682,8 @@ export function startCanvasEditor(bridge: CanvasBridge): CanvasEditorHandle {
 
   let handleEmptyVariableDrop: (connection: any, point: { x: number; y: number }) => boolean = () => false;
   const Connections = createCanvasConnections({
-    state, graph, worldPoint, render, snapshot, mutate, connect, disconnect, variableConnectionTargetAt,
+    state, graph, worldPoint, render, snapshot, mutate, disconnect, variableConnectionTargetAt,
+    connect: (parentId, childId, port) => connectInstanceCard(parentId, childId) ?? connect(parentId, childId, port),
     nodeById, instanceRunCards, variableCompatibleWithPin, variableCompatibleWithInstanceInput,
     variableLinks, displayNameOfDefinition, variableDisplayNameOf, toast: (message, error) => toast(message, error),
     referenceConnectionTargetAt, referenceMissAt, fieldLabel, showMenu,
@@ -715,6 +718,7 @@ export function startCanvasEditor(bridge: CanvasBridge): CanvasEditorHandle {
       const connection = state.connect && { ...state.connect };
       const point = worldPoint(event as any);
       cancelConnection();
+      if (connection?.direction === 'from-input' && Object.hasOwn(detachedInstanceRuns(state.raw), connection.child)) return;
       if (connection && pointInCanvas(point) && (!connection.startPoint || Math.hypot(point.x - connection.startPoint.x, point.y - connection.startPoint.y) >= 8 / state.zoom)) Efficiency.openPicker({ connection, point });
     },
     coalesce: (flags) => renderPieces?.coalesce(flags ?? { viewport: true, interaction: true }),
@@ -834,6 +838,14 @@ export function startCanvasEditor(bridge: CanvasBridge): CanvasEditorHandle {
     startWaypointDrag: (event, parentId, childId, pointIndex) => Pointer.startWaypointDrag(event, parentId, childId, pointIndex),
     position: viewPosition, nodeHeight: viewNodeHeight, nodeRowHeight, instanceRunCards: viewInstanceRunCards, instanceRunInputPosition,
     variableCardList, nodeVariablePins: viewNodeVariablePins, variablePinPosition, disconnect,
+    detachInstanceRun: (card) => {
+      const id = 'instance_run_' + crypto.randomUUID();
+      mutate(() => {
+        if (!detachInstanceRun(state.raw, nodeById(card.node.id), card.index, id, { x: card.x, y: card.y })) return;
+        state.selectedRun = { nodeId: id, index: 0 };
+      });
+      requestInspector({ kind: 'run', nodeId: id, index: 0 });
+    },
     disconnectVariableFromPin, disconnectVariableFromInstanceInput, disconnectReferenceFromPin,
     mutate, requestInspector, render,
     worldPoint, captureConnectionPointer: (event) => captureConnectionPointer(event),
@@ -1009,15 +1021,33 @@ export function startCanvasEditor(bridge: CanvasBridge): CanvasEditorHandle {
     requestOpenWorkflowReference,
     runInstanceWorkflow: (card) => vscode.postMessage({
       type: 'runWorkflow', text: documentText(state), instanceId: card.run.instance,
-      instanceRunIndex: card.index,
+      ...(card.detached ? { detachedInstanceRunId: card.key } : { instanceRunIndex: card.index }),
     }),
     openWorkflowBrowser, render, contextMenuSuppressedByPan,
     removeInstanceRun, removeVariableCard, setVariableCardSelection, variableCardList, worldPoint, snapshot,
+    startDetachedRunDrag: (event, id) => {
+      const card = detachedInstanceRuns(state.raw)[id];
+      if (card) Pointer.startCommentDrag(event, card, 'move');
+    },
+    startDetachedRunConnection: (event, id) => startConnectionFromInput(event, id),
+    attachRunItems: (id) => viewNodes().filter((node) => node.type === 'instance_parallel').map((node) => ({
+      label: `接到 ${nodeTitleOf(node)}`,
+      run: () => mutate(() => {
+        connectInstanceCard(node.id, id);
+      }),
+    })),
     variableInUse,
     runCardWidth: RUN_CARD_W, runCardBaseHeight: RUN_CARD_BASE_H, runVariableHeight: RUN_VARIABLE_H, portRadius: PORT_R,
     variableCardWidth: VARIABLE_CARD_W, variableCardHeight: VARIABLE_CARD_H, variableCardPortY: VARIABLE_CARD_PORT_Y,
   });
   const { renderInstanceRunCard, renderVariableCard, registerCardPress } = Cards;
+
+  function connectInstanceCard(parentId: string, childId: string): boolean | undefined {
+    if (!Object.hasOwn(detachedInstanceRuns(state.raw), childId)) return;
+    const attached = attachInstanceRun(state.raw, childId, nodeById(parentId));
+    if (attached) state.selectedRun = null;
+    return attached;
+  }
 
   const InlineEditor = createCanvasInlineEditor({
     editNextParameter: (nodeId, param, direction) => {

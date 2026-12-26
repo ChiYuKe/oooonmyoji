@@ -32,6 +32,7 @@ WORKFLOW_FILES = (
     "entrypoints/御魂组队_双开_稳定版.owf",
     "subflows/御魂组队_队长_稳定版.owf",
     "subflows/御魂组队_队员_稳定版.owf",
+    "entrypoints/鬼兵演武.owf",
 )
 GRAPH_RULES_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "graph-rules" / "cases.json"
 

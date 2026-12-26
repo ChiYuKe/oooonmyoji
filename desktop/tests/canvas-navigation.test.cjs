@@ -157,9 +157,11 @@ test('排列预览的确认条显眼：文案说明 + 反色实心「应用排�
   assert.match(shortcuts, /\{ id: 'editor\.arrangeCancel', group: 'editor', label: '取消排列预览', defaultBinding: 'escape' \}/);
 });
 
-test('工具条与工具菜单的「自动排列」也走同一条预览命令', () => {
+test('Python 主菜单提供脚本检查，不加载画布预览命令', () => {
   const html = readExpandedHtml(path.join(__dirname, '..', 'src/renderer/index.html'));
-  // 以前工具条是「直接排 + fitView」、右键菜单是预览，两条路行为不一致；现在统一成预览。
-  assert.equal(html.split('data-editor-command="previewArrange"').length - 1, 2);
+  const menu = html.split('<nav class="titlebar-menu"')[1].split('</nav>')[0];
+  assert.match(menu, /data-python-command="check"/);
+  assert.doesNotMatch(menu, /data-editor-command=/);
+  assert.doesNotMatch(html, /data-editor-command="previewArrange"/);
   assert.equal(html.includes('data-editor-command="autoLayout"'), false);
 });

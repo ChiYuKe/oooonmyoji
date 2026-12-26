@@ -83,7 +83,8 @@ def test_run_record_retains_only_latest_step_history() -> None:
         run_id="run-one",
         job_id="job-one",
         instance_id="instance-one",
-        plugin_id=None,
+        script="test.py",
+        source_hash="a" * 64,
         status=RunStatus.RUNNING,
     )
 

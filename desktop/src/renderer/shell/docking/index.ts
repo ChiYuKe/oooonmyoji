@@ -227,18 +227,15 @@ const WORKBENCH_PANEL_DEFINITIONS: Record<WorkbenchPanelId, DockPanelDefinition>
     minimumHeight: 360,
   },
   overview: {
-    title: '概览',
+    title: 'Python 脚本',
     moduleElementId: 'module-overview',
-    reference: 'workflow',
-    direction: 'within',
     minimumWidth: 480,
     minimumHeight: 360,
-    inactive: true,
   },
   settings: {
     title: '设置',
     moduleElementId: 'module-settings',
-    reference: 'workflow',
+    reference: 'overview',
     direction: 'within',
     minimumWidth: 300,
     minimumHeight: 220,
@@ -246,7 +243,7 @@ const WORKBENCH_PANEL_DEFINITIONS: Record<WorkbenchPanelId, DockPanelDefinition>
   referenceViewer: {
     title: '引用查看器',
     moduleElementId: 'module-reference-viewer',
-    reference: 'workflow',
+    reference: 'overview',
     direction: 'right',
     initialWidth: 680,
     minimumWidth: 420,
@@ -255,7 +252,7 @@ const WORKBENCH_PANEL_DEFINITIONS: Record<WorkbenchPanelId, DockPanelDefinition>
   onmyojiTeamBuilder: {
     title: '式神图鉴',
     moduleElementId: 'module-onmyoji-team-builder',
-    reference: 'workflow',
+    reference: 'overview',
     direction: 'within',
     initialWidth: 1000,
     initialHeight: 720,
@@ -265,7 +262,7 @@ const WORKBENCH_PANEL_DEFINITIONS: Record<WorkbenchPanelId, DockPanelDefinition>
   soulCalculator: {
     title: '御魂计算',
     moduleElementId: 'module-soul-calculator',
-    reference: 'workflow',
+    reference: 'overview',
     direction: 'within',
     initialWidth: 1000,
     initialHeight: 720,
@@ -295,7 +292,7 @@ const WORKBENCH_PANEL_DEFINITIONS: Record<WorkbenchPanelId, DockPanelDefinition>
   duelPrediction: {
     title: '对弈竞猜',
     moduleElementId: 'module-duel-prediction',
-    reference: 'workflow',
+    reference: 'overview',
     direction: 'within',
     initialWidth: 920,
     initialHeight: 680,
@@ -311,19 +308,19 @@ const WORKBENCH_PANEL_DEFINITIONS: Record<WorkbenchPanelId, DockPanelDefinition>
   },
   contentBrowser: {
     ...SHARED_PANEL_DEFINITIONS.contentBrowser,
-    reference: 'workflow',
+    reference: 'overview',
     direction: 'below',
     initialHeight: 230,
   },
   runtime: {
     ...SHARED_PANEL_DEFINITIONS.runtime,
-    reference: 'workflow',
+    reference: 'overview',
     direction: 'below',
     initialHeight: 180,
   },
 };
 
-const DEFAULT_WORKBENCH_PANEL_ORDER: WorkbenchPanelId[] = ['workflow', 'overview'];
+const DEFAULT_WORKBENCH_PANEL_ORDER: WorkbenchPanelId[] = ['overview'];
 
 // Remove the source tab from its old slot for the duration of a drag. The
 // drag ghost remains visible under the pointer and the real tab returns only
@@ -760,6 +757,7 @@ export function createDockingWorkspace(
 export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailure?: () => void): WorkbenchFrameController {
   installTabStripWindowDragToggle();
   const container = document.querySelector<HTMLElement>('#workbench-frame')!;
+  const pythonLayoutKey = WORKBENCH_LAYOUT_STORAGE_KEY + '.python';
   const moduleStore = document.querySelector<HTMLElement>('#workbench-module-store')!;
   const modules = new Map<string, HTMLElement>();
   for (const definition of Object.values(WORKBENCH_PANEL_DEFINITIONS)) {
@@ -789,19 +787,19 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
     if (api.getPanel(panelId)) return;
     const definition = WORKBENCH_PANEL_DEFINITIONS[panelId];
     // 参照面板可能还没打开（例如内容浏览器被拖到了外侧容器）：按回退链挑第一个
-    // 存在的，全都找不到时才退回工作流编辑器，避免面板静默地不出现。
-    // 本来就没有参照面板的（工作流编辑器本身）不参与这条链，否则会去参照自己。
+    // 存在的，全都找不到时才退回Python 工作台，避免面板静默地不出现。
+    // 本来就没有参照面板的（Python 工作台本身）不参与这条链，否则会去参照自己。
     const reference = definition.reference
       ? api.getPanel(definition.reference)
         ?? api.getPanel('contentBrowser')
         ?? api.getPanel('runtime')
-        ?? api.getPanel('workflow')
+        ?? api.getPanel('overview')
       : undefined;
     api.addPanel({
       id: panelId,
       title: definition.title,
       component: 'existing-module',
-      tabComponent: panelId === 'workflow' ? 'fixed-workbench' : undefined,
+      tabComponent: panelId === 'overview' ? 'fixed-workbench' : undefined,
       params: { moduleElementId: definition.moduleElementId },
       renderer: 'always',
       initialWidth: definition.initialWidth,
@@ -817,7 +815,7 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
 
   const saveLayout = (): void => {
     if (suspendPersistence || temporaryDragLayout) return;
-    persistLayout(WORKBENCH_LAYOUT_STORAGE_KEY, JSON.stringify(api.toJSON()));
+    persistLayout(pythonLayoutKey, JSON.stringify(api.toJSON()));
     onLayoutChange?.();
   };
 
@@ -830,7 +828,7 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
   };
 
   let restored = false;
-  const savedLayout = readPersistedLayout(WORKBENCH_LAYOUT_STORAGE_KEY);
+  const savedLayout = readPersistedLayout(pythonLayoutKey);
   if (savedLayout) {
     try {
       const layout = JSON.parse(savedLayout) as ReturnType<DockviewApi['toJSON']>;
@@ -842,16 +840,16 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
       restored = api.totalPanels > 0;
     } catch (error) {
       console.error('恢复工作台布局失败，改用默认布局', error);
-      clearPersistedLayout(WORKBENCH_LAYOUT_STORAGE_KEY);
+      clearPersistedLayout(pythonLayoutKey);
     }
   }
   if (!restored) resetLayout();
-  // 「工作流编辑器」是兜底根模块，任何布局里都必须在；概览等其余面板关掉就是关掉，
+  // 「Python 工作台」是兜底根模块，任何布局里都必须在；其余面板关掉就是关掉，
   // 不再无条件补回来（要开走顶部「窗口」菜单）。
-  else if (!api.getPanel('workflow')) addPanel('workflow');
+  else if (!api.getPanel('overview')) addPanel('overview');
   suspendPersistence = false;
 
-  // 设置默认与工作流编辑器叠在同一行标签（见 settings.direction 与 show()）；但恢复
+  // 设置默认与Python 工作台叠在同一行标签（见 settings.direction 与 show()）；但恢复
   // 布局时尊重用户自己停靠的位置，只关掉内容依赖本次会话的面板。
   const restoredReferenceViewer = api.getPanel('referenceViewer');
   if (restoredReferenceViewer) restoredReferenceViewer.api.close();
@@ -867,12 +865,12 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
 
   const settingsTabbedWithWorkflow = (): boolean => {
     const settings = api.getPanel('settings');
-    const workflow = api.getPanel('workflow');
+    const workflow = api.getPanel('overview');
     return Boolean(settings && workflow && settings.group === workflow.group);
   };
 
   const show = (panelId: WorkbenchPanelId): void => {
-    // 「设置」的落点是工作流编辑器那一行标签：从菜单打开时先把它从别处收回，
+    // 「设置」的落点是Python 工作台那一行标签：从菜单打开时先把它从别处收回，
     // 再按定义叠进去。用户手动拖到别处/弹出后，重启恢复的是他自己放的位置。
     if (panelId === 'settings' && !settingsTabbedWithWorkflow()) {
       api.getPanel('settings')?.api.close();
@@ -880,7 +878,7 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
     addPanel(panelId);
     const panel = api.getPanel(panelId);
     // 从扩展入口打开计算或配队时回到主窗口标签行，复用已有页面状态。
-    const workflow = api.getPanel('workflow');
+    const workflow = api.getPanel('overview');
     if ((panelId === 'soulCalculator' || panelId === 'onmyojiTeamBuilder') && panel && workflow && panel.group !== workflow.group) {
       panel.api.moveTo({ group: workflow.group, position: 'center' });
     }
@@ -891,7 +889,7 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
 
   const pendingPopouts = new Set<WorkbenchPanelId>();
   const popout = (panelId: WorkbenchPanelId): void => {
-    if (panelId === 'workflow') return;
+    if (panelId === 'overview') return;
     const panel = api.getPanel(panelId);
     if (!panel) return;
     if (panel.api.location.type === 'popout') { panel.group.api.getWindow().focus(); return; }
@@ -921,7 +919,7 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
   const popoutFailureDisposable = api.onDidOpenPopoutWindowFail(() => onPopoutFailure?.());
   const outsidePopoutDisposable = registerOutsidePopoutGesture(api, container, onPopoutFailure, (item) => {
     if (item instanceof DockviewGroupPanel) return !groupContainsWorkflow(item);
-    return item.api.id !== 'workflow';
+    return item.api.id !== 'overview';
   });
   const groupRelayoutDisposable = installGroupRelayout(api, container);
   const sourceGroupVacancyDisposable = registerDraggedSourceGroupVacancy(api, (active) => {
@@ -944,7 +942,7 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
       const existed = Boolean(api.getPanel(panelId));
       show(panelId);
       const panel = api.getPanel(panelId);
-      if (!panel || existed || panelId === 'workflow') return;
+      if (!panel || existed || panelId === 'overview') return;
       const definition = WORKBENCH_PANEL_DEFINITIONS[panelId];
       const width = Math.min(definition.initialWidth ?? 760, Math.max(320, container.clientWidth - 80));
       const height = Math.min(definition.initialHeight ?? 560, Math.max(220, container.clientHeight - 80));
@@ -955,7 +953,7 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
       });
     },
     toggle: (panelId) => {
-      if (panelId === 'workflow') return;
+      if (panelId === 'overview') return;
       const panel = api.getPanel(panelId);
       if (panel) panel.api.close();
       else show(panelId);

@@ -6,6 +6,7 @@
  * 普通连线与变量连线都通过注入的 mutate 修改文档；指针捕获失败时静默降级（合成事件）。
  */
 import type { CanvasState } from '../state/canvas-state';
+import { detachedInstanceRuns, instanceRunAt } from '../model/instance-runs';
 import type { ConditionPort } from '../model/exec-ports';
 import { boolJudgeShape, isBoolJudgeBoolPin, isBoolJudgeOperandPin, isBooleanInputPin, isBreakRefPin } from '../model/exec-ports';
 import { deleteAtPath, iterVariableRefs } from '../../shared/workflow/graph-document';
@@ -319,7 +320,7 @@ export function createCanvasConnections(deps: ConnectionsDeps): CanvasConnection
 
   function connectVariableToInstanceInput(scope: string, variable: string, nodeId: string, runIndex: number, param: string, cardId?: string): void {
     const node = nodeById(nodeId);
-    const run = node && Array.isArray(node.runs) ? node.runs[runIndex] : null;
+    const run = instanceRunAt(state.raw, node, nodeId, runIndex);
     const card = instanceRunCards().find((item) => item.node.id === nodeId && item.index === runIndex);
     const input = card && card.variables.find((item: any) => item.name === param);
     if (!run || !input || !state.raw?.[scope] || !Object.prototype.hasOwnProperty.call(state.raw[scope], variable)) return;
@@ -331,6 +332,11 @@ export function createCanvasConnections(deps: ConnectionsDeps): CanvasConnection
     mutate(() => {
       if (!run.inputs || typeof run.inputs !== 'object' || Array.isArray(run.inputs)) run.inputs = {};
       run.inputs[param] = { ref: `${scope}.${variable}` };
+      if (card.detached) {
+        if (link) card.links[param] = link;
+        else delete card.links[param];
+        return;
+      }
       const key = `${nodeId}:runs.${runIndex}.inputs.${param}`;
       if (link) variableLinks()[key] = link;
       else delete variableLinks()[key];
@@ -340,12 +346,14 @@ export function createCanvasConnections(deps: ConnectionsDeps): CanvasConnection
 
   function disconnectVariableFromInstanceInput(nodeId: string, runIndex: number, param: string): void {
     const node = nodeById(nodeId);
-    const run = node && Array.isArray(node.runs) ? node.runs[runIndex] : null;
+    const run = instanceRunAt(state.raw, node, nodeId, runIndex);
     const current = run && run.inputs && typeof run.inputs === 'object' ? run.inputs[param] : null;
     if (!run || !current || typeof current !== 'object' || Array.isArray(current) || typeof current.ref !== 'string') return;
     mutate(() => {
       delete run.inputs[param];
-      delete variableLinks()[`${nodeId}:runs.${runIndex}.inputs.${param}`];
+      const detached = detachedInstanceRuns(state.raw)[nodeId];
+      if (detached) delete detached.links[param];
+      else delete variableLinks()[`${nodeId}:runs.${runIndex}.inputs.${param}`];
     });
     toast(`已断开实例输入 ${param}`);
   }

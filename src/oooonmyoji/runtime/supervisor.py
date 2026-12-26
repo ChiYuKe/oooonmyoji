@@ -13,20 +13,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ..actions import build_action_registry
-from ..config.model import AppConfig, InstanceConfig, JobConfig
+from ..config.model import AppConfig, InstanceConfig
 from ..vision.ocr import SharedOcrPool
-from ..workflows.loader import WorkflowLoader
-from ..workflows.model import WorkflowNode, WorkflowSpec
-from ..workflows.resolver import ReferenceResolver
-from .group import _Group, group_payload, group_status
+from .scripts import Script, ScriptJob
+from .group import GroupPolicy, _Group, group_payload, group_status
 from .group_wait import GroupWaiter
 from .logging import EventLogger
 from .ocr_dispatch import OcrDispatcher
 from .records import AtomicJsonStore, RunStatus
 from .reconciliation import reconcile_stale_run_records
 from .reward_stats import RewardStatsProcessor
-from .worker import _Worker
+from .worker import _Worker, _instance_worker
 from .worker_lifecycle import WorkerLifecycle
 # Keep these names importable for existing callers and cancellation tests.
 from .worker import _activate_run_cancel as _activate_run_cancel
@@ -37,6 +34,8 @@ from .artifact_cleanup import cleanup_artifacts
 class Supervisor:
     """Owns one spawn worker per configured instance and one OCR pool."""
 
+    worker_target = staticmethod(_instance_worker)
+
     def __init__(self, config: AppConfig) -> None:
         self.config = config
         self.logger = EventLogger(config.log_dir)
@@ -44,7 +43,6 @@ class Supervisor:
         self.workers: dict[str, _Worker] = {}
         self._runs: dict[str, str] = {}
         self._completed: dict[str, dict[str, Any]] = {}
-        self._workflow_loader: WorkflowLoader | None = None
         self._groups: dict[str, _Group] = {}
         self._run_groups: dict[str, str] = {}
         self._group_lock = threading.RLock()
@@ -62,12 +60,16 @@ class Supervisor:
             runs=self._runs,
             lock=self._group_lock,
             event_queue=lambda: self.event_queue,
+            worker_target=self.worker_target,
         )
         # 运行组等待循环归 GroupWaiter；回调都经属性查找，保留测试替换这些方法的口子。
         self._group_waiter = self._create_group_waiter()
 
     def _create_group_waiter(self) -> GroupWaiter:
         """装配运行组等待循环；回调都经属性查找，保留测试替换这些方法的口子。"""
+
+        def record_terminal_run(group: _Group, run_id: str, record: dict[str, Any]) -> None:
+            self.handle_event({"type": "result", "run_id": run_id, "record": record})
 
         return GroupWaiter(
             lock=self._group_lock,
@@ -76,9 +78,9 @@ class Supervisor:
             cancel_group_runs=lambda group: self._cancel_group_runs(group),
             mark_group_timeout=lambda group: self._mark_group_timeout(group),
             finish_group=lambda group: self._finish_group(group),
-            retry_failed_run=lambda group, run_id, record: self._retry_failed_group_run(group, run_id, record),
-            record_terminal_run=lambda group, run_id, record: self.handle_event({"type": "result", "run_id": run_id, "record": record}),
+            record_terminal_run=record_terminal_run,
             check_workers=lambda: self.check_workers(),
+            wait_for_progress=self._service_group_events,
         )
 
     @property
@@ -149,107 +151,86 @@ class Supervisor:
                 return
             self._start_worker(mp.get_context("spawn"), instance)
 
-    def load_workflow(self, workflow: str) -> WorkflowSpec:
-        """Load a workflow in the supervisor process for orchestration decisions."""
+    def run_script(self, script: Script, instances: list[str], inputs: dict[str, Any], *,
+                   events_file: str | None = None, wait: bool = True) -> str:
+        if not instances or len(instances) != len(set(instances)):
+            raise ValueError("请选择不重复的实例")
+        args = script.inputs(inputs)
+        self.start()
+        self.check_workers()
+        # Hold one lock for admission and dispatch, including group registration.
+        count = len(instances)
+        with self._group_lock:
+            for instance in instances:
+                try:
+                    self.config.instance(instance)
+                except StopIteration as exc:
+                    raise RuntimeError(f"instance does not exist: {instance}") from exc
+                if instance not in self.workers:
+                    raise RuntimeError(f"instance is disabled or not started: {instance}")
+                if instance in self._runs.values():
+                    raise RuntimeError(f"instance already has a queued or running task: {instance}")
 
-        if self._workflow_loader is None:
-            registry = build_action_registry(self.config.action_dir)
-            self._workflow_loader = WorkflowLoader(
-                self.config.workflow_dir,
-                registry,
-                project_root=self.config.root_dir,
+            group_id = f"group-{int(time.time() * 1000)}-{uuid.uuid4().hex[:8]}" if count > 1 else ""
+            children: list[str] = []
+            entries: list[dict[str, Any]] = []
+            try:
+                for index, instance in enumerate(instances):
+                    job = ScriptJob(
+                        id=f"script-{uuid.uuid4().hex[:12]}", instance=instance, inputs=dict(args),
+                        script=script, index=index, count=count,
+                    )
+                    run_id = f"{job.id}-{uuid.uuid4().hex[:12]}"
+                    target = self._group_events_file(group_id, instance, events_file) if group_id else events_file
+                    self.workers[instance].command_queue.put({
+                        "type": "run", "job": job, "run_id": run_id, "events_file": target,
+                    })
+                    self._runs[run_id] = instance
+                    children.append(run_id)
+                    if group_id:
+                        entries.append({
+                            "run_id": run_id, "instance": instance, "script": script.path.name,
+                            "inputs": job.inputs, "events_file": target, "status": RunStatus.QUEUED.value,
+                        })
+            except Exception:
+                # A broken queue must not leave earlier devices running an orphaned group.
+                for submitted in children:
+                    self.cancel(submitted)
+                raise
+
+            if group_id:
+                metadata = {"script": script.path.name, "source_hash": script.file_hash}
+                group = _Group(group_id, metadata, GroupPolicy(), children, entries, {}, threading.Event())
+                self._groups[group_id] = group
+                self._run_groups.update(dict.fromkeys(children, group_id))
+
+        if group_id:
+            return self._await_group(group, wait=wait, timeout=script.timeout_seconds)
+        if wait:
+            self.wait_for(children[0])
+        return children[0]
+
+    def _await_group(self, group: _Group, *, wait: bool, timeout: float | None) -> str:
+        group_id = group.group_id
+        self._persist_group(group)
+        if wait:
+            try:
+                self._wait_group_poll(group, timeout_seconds=timeout)
+            except TimeoutError:
+                self._mark_group_timeout(group)
+                self._finish_group(group)
+                raise
+            self._finish_group(group)
+        else:
+            thread = threading.Thread(
+                target=self._wait_group_poll,
+                args=(group,),
+                kwargs={"timeout_seconds": timeout},
+                name=f"wait-{group_id}",
+                daemon=True,
             )
-        return self._workflow_loader.load(workflow)
-
-    @staticmethod
-    def _instance_parallel_node(workflow: WorkflowSpec) -> WorkflowNode | None:
-        node_map = workflow.node_map
-        root = node_map.get(workflow.root)
-        if root is None or len(root.children) != 1:
-            return None
-        child = node_map.get(root.children[0])
-        return child if child is not None and child.type == "instance_parallel" else None
-
-    def run(self, job_id: str, *, wait: bool = True, events_file: str | None = None) -> str:
-        self.start()
-        self.check_workers()
-        job = self.config.job(job_id)
-        workflow_spec = self.load_workflow(job.workflow)
-        orchestration_node = self._instance_parallel_node(workflow_spec)
-        if orchestration_node is not None:
-            normalized = self._workflow_loader.normalize_inputs(workflow_spec, dict(job.inputs)) if self._workflow_loader else dict(job.inputs)
-            return self._run_instance_parallel(workflow_spec, orchestration_node, normalized, wait=wait, events_file=events_file)
-        with self._group_lock:
-            worker = self.workers.get(job.instance)
-            if worker is None:
-                raise RuntimeError(f"instance is disabled or not started: {job.instance}")
-            if any(instance_id == job.instance for instance_id in self._runs.values()):
-                raise RuntimeError(f"instance already has a queued or running task: {job.instance}")
-            run_id = f"{job_id}-{uuid.uuid4().hex[:12]}"
-            worker.command_queue.put({"type": "run", "job_id": job_id, "run_id": run_id, "events_file": events_file})
-            self._runs[run_id] = job.instance
-        if wait:
-            self.wait_for(run_id)
-        return run_id
-
-    def run_workflow(
-        self,
-        workflow: str,
-        instance_id: str,
-        inputs: dict[str, Any] | None = None,
-        *,
-        wait: bool = True,
-        events_file: str | None = None,
-    ) -> str:
-        """Run one workflow directly without registering a config task."""
-
-        self.start()
-        self.check_workers()
-        workflow_spec = self.load_workflow(workflow)
-        orchestration_node = self._instance_parallel_node(workflow_spec)
-        if orchestration_node is not None:
-            normalized = self._workflow_loader.normalize_inputs(workflow_spec, dict(inputs or {})) if self._workflow_loader else dict(inputs or {})
-            return self._run_instance_parallel(workflow_spec, orchestration_node, normalized, wait=wait, events_file=events_file)
-        return self._queue_workflow_run(workflow, instance_id, inputs, events_file=events_file, wait=wait)
-
-    def _queue_workflow_run(
-        self,
-        workflow: str,
-        instance_id: str,
-        inputs: dict[str, Any] | None = None,
-        *,
-        events_file: str | None = None,
-        wait: bool = True,
-    ) -> str:
-        try:
-            instance = self.config.instance(instance_id)
-        except StopIteration as exc:
-            raise RuntimeError(f"instance does not exist: {instance_id}") from exc
-        if inputs is not None and not isinstance(inputs, dict):
-            raise ValueError("workflow inputs must be a JSON object")
-
-        job_id = f"workflow-{uuid.uuid4().hex[:12]}"
-        job = JobConfig(
-            id=job_id,
-            workflow=workflow,
-            instance=instance.id,
-            inputs=dict(inputs or {}),
-            schedule={"type": "manual"},
-            enabled=True,
-            retry_enabled=False,
-        )
-        with self._group_lock:
-            worker = self.workers.get(instance_id)
-            if worker is None:
-                raise RuntimeError(f"instance is disabled or not started: {instance_id}")
-            if any(active_instance == instance_id for active_instance in self._runs.values()):
-                raise RuntimeError(f"instance already has a queued or running task: {instance_id}")
-            run_id = f"{job_id}-{uuid.uuid4().hex[:12]}"
-            worker.command_queue.put({"type": "run", "job_id": job_id, "job": job, "run_id": run_id, "events_file": events_file})
-            self._runs[run_id] = instance_id
-        if wait:
-            self.wait_for(run_id)
-        return run_id
+            thread.start()
+        return group_id
 
     def _group_events_file(self, group_id: str, instance_id: str, requested: str | None) -> str:
         if requested:
@@ -257,96 +238,6 @@ class Supervisor:
             return str(target.with_name(f"{target.stem}-{instance_id}{target.suffix or '.jsonl'}"))
         stamp = group_id.split("-", 2)[1] if group_id.startswith("group-") else group_id
         return str(self.config.artifact_dir / "runs" / f"events-group-{stamp}-{instance_id}.jsonl")
-
-    def _retry_failed_group_run(self, group: _Group, run_id: str, record: dict[str, Any]) -> bool:
-        """Retry only the failed instance run, retaining each prior attempt in the group record."""
-
-        if record.get("status") == RunStatus.INTERRUPTED.value:
-            self.check_workers()
-        with self._group_lock:
-            entry = next((item for item in group.entries if item.get("run_id") == run_id), None)
-            if entry is None or group.finished or group.cancel_requested or run_id in group.manually_cancelled:
-                return False
-            attempt = int(entry.get("attempt", 1))
-            max_attempts = int(entry.get("max_attempts", 1))
-            if attempt >= max_attempts:
-                return False
-            instance_id = str(entry["instance"])
-            workflow = str(entry["workflow"])
-            child_inputs = dict(entry.get("inputs") or {})
-            delay_seconds = float(entry.get("retry_delay_seconds", 0.0))
-            base_events_file = str(entry.get("base_events_file") or entry.get("events_file") or "")
-
-        if delay_seconds > 0:
-            time.sleep(delay_seconds)
-
-        with self._group_lock:
-            if group.finished or group.cancel_requested or run_id in group.manually_cancelled or entry.get("run_id") != run_id:
-                return False
-            try:
-                worker = self.workers.get(instance_id)
-                if worker is None:
-                    return False
-                self.config.instance(instance_id)
-            except (StopIteration, KeyError):
-                return False
-            active_run_ids = [active_id for active_id, active_instance in self._runs.items() if active_instance == instance_id and active_id != run_id]
-            if active_run_ids:
-                self.logger.emit("group.retry.skipped", group_id=group.group_id, run_id=run_id, instance_id=instance_id, reason="instance_busy")
-                return False
-
-            next_attempt = attempt + 1
-            job_id = f"workflow-{uuid.uuid4().hex[:12]}"
-            job = JobConfig(
-                id=job_id,
-                workflow=workflow,
-                instance=instance_id,
-                inputs=child_inputs,
-                schedule={"type": "manual"},
-                enabled=True,
-                retry_enabled=False,
-            )
-            new_run_id = f"{job_id}-{uuid.uuid4().hex[:12]}"
-            if base_events_file:
-                event_path = Path(base_events_file)
-                events_file = str(event_path.with_name(f"{event_path.stem}-attempt-{next_attempt}{event_path.suffix}"))
-            else:
-                events_file = None
-            try:
-                worker.command_queue.put({"type": "run", "job_id": job_id, "job": job, "run_id": new_run_id, "events_file": events_file})
-            except (OSError, ValueError, EOFError, queue.Full) as exc:
-                self.logger.emit("group.retry.failed_to_queue", group_id=group.group_id, run_id=run_id, instance_id=instance_id, error=str(exc))
-                return False
-
-            history = entry.setdefault("attempt_history", [])
-            prior_attempt = {key: record.get(key) for key in (
-                "run_id", "status", "error", "error_category", "failed_node_id", "failed_node_breadcrumb",
-                "started_at", "finished_at", "duration_ms",
-            ) if key in record}
-            prior_attempt["attempt"] = attempt
-            history.append(prior_attempt)
-            group.records[run_id] = record
-            index = group.run_ids.index(run_id)
-            group.run_ids[index] = new_run_id
-            entry["run_id"] = new_run_id
-            entry["attempt"] = next_attempt
-            entry["status"] = RunStatus.QUEUED.value
-            entry["events_file"] = events_file
-            self._runs.pop(run_id, None)
-            self._run_groups.pop(run_id, None)
-            self._runs[new_run_id] = instance_id
-            self._run_groups[new_run_id] = group.group_id
-            self.logger.emit(
-                "group.retry.queued",
-                group_id=group.group_id,
-                previous_run_id=run_id,
-                run_id=new_run_id,
-                instance_id=instance_id,
-                attempt=next_attempt,
-                max_attempts=max_attempts,
-            )
-            self._persist_group(group)
-            return True
 
     def _group_store(self, group_id: str) -> AtomicJsonStore:
         return AtomicJsonStore(self.config.artifact_dir / "runs" / f"{group_id}.json")
@@ -385,95 +276,6 @@ class Supervisor:
         self._cancel_group_runs(group)
         group.terminal_status = RunStatus.FAILED.value
 
-    def _run_instance_parallel(
-        self,
-        workflow: WorkflowSpec,
-        node: WorkflowNode,
-        inputs: dict[str, Any],
-        *,
-        wait: bool,
-        events_file: str | None,
-    ) -> str:
-        if not node.runs:
-            raise RuntimeError(f"instance_parallel node has no runs: {node.id}")
-        instances = [run.instance for run in node.runs]
-        if len(instances) != len(set(instances)):
-            raise RuntimeError("instance_parallel contains duplicate instances")
-        with self._group_lock:
-            # Keep validation, snapshot resolution, and enqueue atomic so a
-            # competing submission cannot reserve one child midway through a group.
-            for instance_id in instances:
-                try:
-                    self.config.instance(instance_id)
-                except StopIteration as exc:
-                    raise RuntimeError(f"instance does not exist: {instance_id}") from exc
-                if instance_id not in self.workers:
-                    raise RuntimeError(f"instance is disabled or not started: {instance_id}")
-                if any(active_instance == instance_id for active_instance in self._runs.values()):
-                    raise RuntimeError(f"instance already has a queued or running task: {instance_id}")
-
-            resolver = ReferenceResolver(inputs, {})
-            group_id = f"group-{int(time.time() * 1000)}-{uuid.uuid4().hex[:8]}"
-            entries: list[dict[str, Any]] = []
-            child_ids: list[str] = []
-            child_inputs: list[dict[str, Any]] = []
-            for run in node.runs:
-                resolved_inputs = resolver.value(run.inputs)
-                if not isinstance(resolved_inputs, dict):
-                    raise ValueError(f"inputs for instance_parallel run {run.instance} must resolve to an object")
-                child_workflow = self.load_workflow(run.workflow)
-                child_inputs.append(
-                    self._workflow_loader.normalize_inputs(child_workflow, resolved_inputs, declared_only=True)
-                    if self._workflow_loader is not None
-                    else resolved_inputs
-                )
-            for run, resolved_inputs in zip(node.runs, child_inputs):
-                child_id = self._queue_workflow_run(
-                    run.workflow,
-                    run.instance,
-                    resolved_inputs,
-                    events_file=self._group_events_file(group_id, run.instance, events_file),
-                    wait=False,
-                )
-                child_ids.append(child_id)
-                entries.append({
-                    "run_id": child_id,
-                    "instance": run.instance,
-                    "workflow": run.workflow,
-                    "inputs": resolved_inputs,
-                    "events_file": self._group_events_file(group_id, run.instance, events_file),
-                    "base_events_file": self._group_events_file(group_id, run.instance, events_file),
-                    "attempt": 1,
-                    "max_attempts": run.attempts,
-                    "retry_delay_seconds": run.delay_seconds,
-                    "attempt_history": [],
-                    "status": RunStatus.QUEUED.value,
-                })
-
-            group = _Group(group_id, workflow, node, child_ids, entries, {}, threading.Event())
-            self._groups[group_id] = group
-            for child_id in child_ids:
-                self._run_groups[child_id] = group_id
-        self._persist_group(group)
-        if wait:
-            try:
-                self._wait_group_poll(group, timeout_seconds=workflow.timeout_seconds)
-            except TimeoutError:
-                self._mark_group_timeout(group)
-                self._finish_group(group)
-                raise
-            self._finish_group(group)
-        else:
-            thread = threading.Thread(
-                target=self._wait_group_poll,
-                args=(group,),
-                kwargs={"timeout_seconds": workflow.timeout_seconds},
-                name=f"wait-{group_id}",
-                daemon=True,
-            )
-            thread.start()
-        return group_id
-
     def _finish_group(self, group: _Group) -> None:
         lock = getattr(self, "_group_lock", None)
         with lock if lock is not None else nullcontext():
@@ -505,14 +307,42 @@ class Supervisor:
             self._group_waiter = waiter
         waiter.wait(group, timeout_seconds=timeout_seconds)
 
+    def _service_group_events(self, interval: float) -> None:
+        """Service OCR while the group monitor waits for its next terminal record."""
+        deadline = time.monotonic() + interval
+        events = self.event_queue
+        if events is None:
+            time.sleep(interval)
+            return
+        while (remaining := deadline - time.monotonic()) > 0:
+            try:
+                event = events.get(timeout=remaining)
+            except queue.Empty:
+                return
+            if event.get("type") != "result":
+                self.handle_event(event)
+                continue
+            run_id = event.get("run_id")
+            if not isinstance(run_id, str):
+                continue
+            with self._group_lock:
+                # The group monitor processes each child from its durable record,
+                # including cancellation and retry policy, exactly once.
+                if run_id in self._run_groups:
+                    return
+                result = self.handle_event(event)
+                if result is not None:
+                    self._completed[run_id] = result
+            return
+
     def wait_for(self, run_id: str, *, timeout_seconds: float | None = None) -> dict[str, Any] | None:
         lock = getattr(self, "_group_lock", None)
-        with lock if lock is not None else nullcontext():
-            completed = self._completed.pop(run_id, None)
-        if completed is not None:
-            return completed
         deadline = None if timeout_seconds is None else time.monotonic() + timeout_seconds
         while True:
+            with lock if lock is not None else nullcontext():
+                completed = self._completed.pop(run_id, None)
+            if completed is not None:
+                return completed
             self.check_workers()
             remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
             if remaining == 0.0:
@@ -520,9 +350,10 @@ class Supervisor:
             try:
                 event_queue = self.event_queue
                 assert event_queue is not None
-                event = event_queue.get(timeout=remaining)
-            except queue.Empty as exc:
-                raise TimeoutError(f"timed out waiting for run {run_id}") from exc
+                event = event_queue.get(timeout=0.1 if remaining is None else min(0.1, remaining))
+            except queue.Empty:
+                # A dead child cannot send a last event. Recheck liveness and the deadline.
+                continue
             record = self.handle_event(event)
             if event.get("type") == "result":
                 if event.get("run_id") == run_id:
@@ -571,6 +402,15 @@ class Supervisor:
             cancel_pending()
 
         while pending:
+            with lock if lock is not None else nullcontext():
+                ready = pending.intersection(self._completed)
+                for key in ready:
+                    records[key] = self._completed.pop(key)
+                    pending.remove(key)
+            if any((records[key] or {}).get("status") != RunStatus.SUCCEEDED.value for key in ready):
+                cancel_pending()
+            if not pending:
+                break
             self.check_workers()
             remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
             if remaining == 0.0:
@@ -579,10 +419,9 @@ class Supervisor:
             try:
                 event_queue = self.event_queue
                 assert event_queue is not None
-                event = event_queue.get(timeout=remaining)
-            except queue.Empty as exc:
-                cancel_pending()
-                raise TimeoutError(f"timed out waiting for runs: {', '.join(sorted(pending))}") from exc
+                event = event_queue.get(timeout=0.1 if remaining is None else min(0.1, remaining))
+            except queue.Empty:
+                continue
             record = self.handle_event(event)
             if event.get("type") != "result":
                 continue
@@ -664,26 +503,26 @@ class Supervisor:
 
         return self._ocr.recognize(image)
 
-    def cancel_workflow_instance(self, instance_id: str) -> bool:
-        """Cancel an instance in a supervisor dedicated to one local workflow launch."""
+    def cancel_instance(self, instance_id: str) -> bool:
+        """Cancel an instance in a supervisor dedicated to one local launch."""
 
         with self._group_lock:
             run_id = next((key for key, value in self._runs.items() if value == instance_id), None)
-            for group in self._groups.values():
-                entry = next((item for item in group.entries if item["instance"] == instance_id), None)
-                if entry is None:
-                    continue
-                run_id = entry["run_id"]
-                if run_id in group.records:
-                    return True
-                group.manually_cancelled.add(run_id)
-                break
             if run_id is None:
-                return False
+                return any(
+                    entry["instance"] == instance_id and entry["run_id"] in group.records
+                    for group in self._groups.values() for entry in group.entries
+                )
+            # A completed member can be reused while its old peers are still running.
+            # Only the active run owns the cancellation, not the first matching device.
+            for group in self._groups.values():
+                if run_id in group.run_ids:
+                    group.manually_cancelled.add(run_id)
+                    break
             try:
                 self.cancel(run_id)
             except KeyError:
-                # A terminal attempt may already be waiting for the retry check.
+                # A terminal event may already have released this run.
                 pass
             return True
 

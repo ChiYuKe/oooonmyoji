@@ -9,7 +9,7 @@ from src.oooonmyoji.config import load_config
 from src.oooonmyoji.config.model import JobConfig
 from src.oooonmyoji.devices.protocol import DeviceFrame
 from src.oooonmyoji.runtime import runner as runner_module
-from src.oooonmyoji.runtime.runner import TaskRunner
+from src.oooonmyoji.workflows.runner import WorkflowRunner
 
 from .workflow_files import write_workflow
 
@@ -59,7 +59,7 @@ def _write(path: Path, workflow_id: str, children: list[str]) -> None:
 
 def _run(config: object, workflow_id: str) -> object:
     job = JobConfig(id=f"run-{workflow_id}", workflow=workflow_id, instance="fake", inputs={}, schedule={"type": "manual"}, enabled=True, retry_enabled=False)
-    return TaskRunner(config).execute(job, config.instance("fake"))
+    return WorkflowRunner(config).execute(job, config.instance("fake"))
 
 
 def test_sequence_runs_all_children_in_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

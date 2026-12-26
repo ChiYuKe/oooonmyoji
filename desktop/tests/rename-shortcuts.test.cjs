@@ -367,9 +367,7 @@ test('壳层、独立窗口与画布共用同一个 F2 重命名入口', () => {
   assert.match(panelSource, /inspector-node-name/);
   assert.match(panelSource, /node\._nodeGroup/);
   assert.match(panelSource, /renameNodeGroup/);
-  assert.match(shell, /createRenameShortcuts\(/);
-  assert.match(shell, /if \(handleRenameShortcut\(event\)\) return;/);
-  assert.match(shell, /event\.data\.type === 'shellShortcut'/);
+  assert.doesNotMatch(shell, /createRenameShortcuts|handleRenameShortcut|shellShortcut/);
   assert.match(popout, /matchesById\(event, 'global\.rename'\)/);
   assert.match(popout, /sendToOpener\(\{ type: 'shellShortcut', key: event\.key \}\)/);
 });

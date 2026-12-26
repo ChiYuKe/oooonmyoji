@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -7,7 +7,7 @@ import path from 'node:path';
 import type {
   RoiCaptureRequest,
   RoiCaptureResult,
-  RunWorkflowRequest,
+  RunScriptRequest, LocalScript, ScriptReplay, ScriptWorkspace,
   RuntimeDebugSettings,
   DuelScreenCapture,
   DuelScreenRoi,
@@ -18,11 +18,10 @@ import type {
   TemplateCheckRequest,
   TemplateCheckResult,
 } from '../shared/contracts';
+import { validateScriptName } from './scriptFiles';
 import { parseRuntimeInstances, pythonUtf8Environment, resolvePythonRuntime } from './core/runtimeInstances';
-import { instanceParallelRuns } from './core/workflow';
-import { parseDocument } from '../shared/workflow/graph-dsl';
 import { createLiveViewEnvironment, LIVE_VIEW_DEFAULT_INTERVAL_MS } from './liveView';
-import type { ProjectService } from './projectService';
+import type { ProjectResources } from './projectResources';
 
 interface RuntimeEvents {
   output: [RuntimeOutputEvent];
@@ -33,11 +32,14 @@ interface RuntimeEvents {
 interface RuntimeEventFile {
   file: string;
   instanceId: string;
-  attempts?: number;
 }
 
 function readJsonObject(file: string): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+}
+
+function validateHash(hash: string): void {
+  if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) throw new Error('脚本版本无效，请重新载入');
 }
 
 class RuntimeWorker extends EventEmitter<RuntimeEvents> {
@@ -52,10 +54,9 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
     offset: number;
     instanceId: string;
     pending: string;
-    retry?: { base: string; next: number; max: number };
   }>();
 
-  constructor(protected readonly project: ProjectService) {
+  constructor(protected readonly project: ProjectResources) {
     super();
   }
 
@@ -140,9 +141,40 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
     return this.getDebugSettings();
   }
 
+  private scriptCommand<T>(args: string[], stdin: string, timeout: number): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const child = execFile(this.pythonPath, ['-m', 'src.oooonmyoji', '--config', this.configPath, ...args], {
+        cwd: this.project.projectRoot, windowsHide: true, encoding: 'utf8', timeout, maxBuffer: 8 * 1024 * 1024,
+        env: pythonUtf8Environment(process.env, this.project.projectRoot),
+      }, (error, stdout, stderr) => {
+        try { resolve(JSON.parse(stdout)); }
+        catch { reject(new Error(stderr || error?.message || 'Python 未返回有效结果')); }
+      });
+      child.stdin?.on('error', reject);
+      child.stdin?.end(stdin);
+    });
+  }
+
+  inspectScript(name: string, source: string): Promise<LocalScript> {
+    validateScriptName(name);
+    return this.scriptCommand(['inspect-script', name], source, 15000);
+  }
+
+  replayScript(name: string, hash: string, inputs: Record<string, unknown>, folder: string): Promise<ScriptReplay> {
+    validateScriptName(name);
+    validateHash(hash);
+    return this.scriptCommand(['run-script', name, '--source-hash', hash, '--inputs', '-', '--replay', folder], JSON.stringify(inputs), 120000);
+  }
+
+  async scriptWorkspace(): Promise<ScriptWorkspace> {
+    const data = await this.scriptCommand<ScriptWorkspace>(['list-scripts', '--with-api'], '', 15000);
+    if (!Array.isArray(data.scripts) || !data.api?.Game) throw new Error('无法读取 Python 脚本和 SDK 签名');
+    return data;
+  }
+
   async listInstances(): Promise<RuntimeInstance[]> {
     const fallback = this.configuredInstances();
-    const args = ['-m', 'src.oooonmyoji.cli', '--config', this.configPath, 'list-instances'];
+    const args = ['-m', 'src.oooonmyoji', '--config', this.configPath, 'list-instances'];
     return new Promise((resolve) => {
       const child = spawn(this.pythonPath, args, {
         cwd: this.project.projectRoot,
@@ -232,7 +264,7 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
   }
 
   async captureDuelScreen(instanceId: string): Promise<DuelScreenCapture> {
-    if (this.running) throw new Error('工作流运行期间不能读取模拟器画面');
+    if (this.running) throw new Error('脚本运行期间不能读取模拟器画面');
     if (typeof instanceId !== 'string' || !instanceId.trim() || instanceId.length > 160) throw new Error('请选择有效的模拟器实例');
     const response = await this.runDuelTool([
       '-m', 'src.oooonmyoji.tools.duel_screen', '--config', this.configPath, '--mode', 'capture', '--instance', instanceId,
@@ -298,47 +330,22 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
     }
   }
 
-  async runWorkflow(request: RunWorkflowRequest): Promise<void> {
-    if (this.recognizingDuelScreen) throw new Error('正在识别模拟器画面，请稍后再运行工作流');
-    if (this.activeProcess && this.activeProcess.exitCode === null) throw new Error('已有工作流正在运行，请先停止');
-    const launchStopGeneration = this.stopGeneration;
-    let workflowPath = this.project.resolveWorkflowPath(request.uri);
-    let workflowReference = this.project.workflowReference(request.uri);
-    await this.project.saveWorkflow(request.uri, request.text);
+  async runScript({ name, hash, instances, inputs }: RunScriptRequest): Promise<void> {
+    validateScriptName(name);
+    validateHash(hash);
+    if (!Array.isArray(instances) || !instances.length || new Set(instances).size !== instances.length ||
+        instances.some(id => typeof id !== 'string' || !id.trim() || /[\\/:]/.test(id) && !/^[-.\w]+:\d+$/.test(id))) {
+      throw new Error('脚本实例列表无效');
+    }
+    return this.launch({ name, hash, inputs, instances: [...instances] });
+  }
 
-    let runs: ReturnType<typeof instanceParallelRuns> = [];
-    let selectedRunInputs: Record<string, unknown> | undefined;
-    let configuredRuns: ReturnType<typeof instanceParallelRuns> = [];
-    try {
-      // 磁盘上是 `.owf` 文本：实例并行项的识别统一走共享解析（它会先转成编辑形态）。
-      configuredRuns = instanceParallelRuns(parseDocument(request.text, path.basename(workflowPath)));
-    } catch {
-      // The engine will provide the detailed parse failure in stderr.
-    }
-    if (request.instanceRunIndex !== undefined) {
-      const index = request.instanceRunIndex;
-      if (!Number.isInteger(index) || index < 0 || index >= configuredRuns.length) {
-        throw new Error('实例运行项已不存在，请刷新画布后重试');
-      }
-      const selected = configuredRuns[index];
-      if (!selected?.instance || !selected.workflow) throw new Error('请先为该实例配置实例和子工作流');
-      const containsReference = (value: unknown): boolean => {
-        if (Array.isArray(value)) return value.some(containsReference);
-        if (!value || typeof value !== 'object') return false;
-        if (typeof (value as Record<string, unknown>).ref === 'string') return true;
-        return Object.values(value as Record<string, unknown>).some(containsReference);
-      };
-      if (containsReference(selected.inputs)) {
-        throw new Error('该实例的输入引用了父工作流运行时数据，无法单独重跑；请改为固定输入，或运行整个实例并行节点');
-      }
-      const childPath = this.project.resolveWorkflowPath(path.resolve(this.project.workflowRoot, selected.workflow));
-      workflowPath = childPath;
-      workflowReference = this.project.workflowReference(childPath);
-      selectedRunInputs = selected.inputs;
-      request.instanceId = selected.instance;
-    } else {
-      runs = configuredRuns.filter((run) => typeof run.instance === 'string' && run.instance);
-    }
+  async launch(request: RunScriptRequest): Promise<void> {
+    if (this.recognizingDuelScreen) throw new Error('正在识别模拟器画面，请稍后再运行');
+    if (this.activeProcess && this.activeProcess.exitCode === null) throw new Error('已有任务正在运行，请先停止');
+    const launchStopGeneration = this.stopGeneration;
+    const { instances, name, hash } = request;
+    const instance = instances[0];
     const availableInstances = await this.listInstances();
     const available = new Set(availableInstances.map((item) => item.id));
     const instanceLabel = (instanceId: string): string => {
@@ -346,50 +353,34 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
       return instance?.displayName
         || (instance?.backend === 'mumu' && Number.isInteger(instance.mumuIndex) ? `MuMu ${instance.mumuIndex}` : instanceId);
     };
-    if (runs.length > 0) {
-      const missing = [...new Set(runs.map((item) => item.instance).filter((id) => !available.has(id)))];
-      if (missing.length > 0) throw new Error(`未发现运行实例：${missing.join('、')}`);
-    } else if (!request.instanceId || !available.has(request.instanceId)) {
-      throw new Error('未发现运行实例，请先启动 MuMu 或连接 Android 设备');
-    }
+    const missing = instances.filter(id => !available.has(id));
+    if (missing.length) throw new Error('未发现运行实例：' + missing.join('、'));
 
     const runDirectory = path.join(this.artifactDir, 'runs');
     await fs.promises.mkdir(runDirectory, { recursive: true });
     const stamp = `${Date.now()}-${randomUUID()}`;
     const eventsFile = path.join(runDirectory, `desktop-events-${stamp}.jsonl`);
     const cancelFile = path.join(runDirectory, `desktop-cancel-${stamp}.jsonl`);
-    const inputSource = selectedRunInputs ?? request.inputs;
+    const inputSource = request.inputs;
     const configuredInputs = inputSource && typeof inputSource === 'object' && !Array.isArray(inputSource)
       ? inputSource
       : undefined;
-    const inputsFile = configuredInputs && Object.keys(configuredInputs).length > 0
-      ? path.join(runDirectory, `desktop-inputs-${stamp}.json`)
-      : undefined;
-    if (inputsFile) {
-      await fs.promises.writeFile(inputsFile, `${JSON.stringify(configuredInputs, null, 2)}\n`, 'utf8');
-    }
     if (launchStopGeneration !== this.stopGeneration) {
-      if (inputsFile) await fs.promises.rm(inputsFile, { force: true }).catch(() => undefined);
-      this.emitOutput('system', '工作流启动已取消\n');
-      this.emitState({ state: 'idle', label: '已停止', workflow: request.uri, instance: request.instanceId });
+      this.emitOutput('system', '脚本启动已取消\n');
+      this.emitState({ state: 'idle', label: '已停止', script: request.name, instance });
       return;
     }
-    const instance = request.instanceId || runs[0]?.instance || '';
-    this.startWatching(runs.length > 0
-      ? runs.map((item) => ({
-        file: path.join(runDirectory, `desktop-events-${stamp}-${item.instance}.jsonl`),
-        instanceId: item.instance,
-        attempts: item.attempts,
-      }))
-      : [{ file: eventsFile, instanceId: instance }]);
+    this.startWatching(instances.map(instanceId => ({
+      instanceId,
+      file: instances.length === 1 ? eventsFile : path.join(runDirectory, 'desktop-events-' + stamp + '-' + instanceId + '.jsonl'),
+    })));
     const args = [
-      '-m', 'src.oooonmyoji.cli', '--config', this.configPath,
-      'run-workflow', workflowReference,
-      '--instance', instance,
+      '-m', 'src.oooonmyoji', '--config', this.configPath,
+      'run-script', name, ...instances.flatMap(id => ['--instance', id]),
+      '--source-hash', hash, '--inputs', '-',
       '--events-file', eventsFile,
       '--cancel-file', cancelFile,
     ];
-    if (inputsFile) args.push('--inputs', inputsFile);
     // 预览通道默认关闭：只有 artifacts/live/request.json 存在且新鲜时运行时才写帧，
     // 该文件由主进程在运行开始时登记（见 main.ts）。
     const child = spawn(this.pythonPath, args, {
@@ -399,30 +390,28 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
         ...createLiveViewEnvironment(this.liveViewDirectory, this.liveViewIntervalMs),
       },
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
+    if (child.stdin) {
+      child.stdin.on('error', error => this.emitOutput('stderr', error.message));
+      child.stdin.end(JSON.stringify(configuredInputs ?? {}));
+    }
     this.activeProcess = child;
     this.cancelFile = cancelFile;
     this.stopRequested = false;
     const startedAt = Date.now();
-    const label = `${path.basename(workflowPath)} · ${runs.length > 0 ? `${runs.length} 个实例` : instanceLabel(instance)}`;
-    const sources = runs.length > 0 ? runs.map((run) => ({
-      id: run.instance,
-      label: instanceLabel(run.instance),
-      workflow: path.basename(workflowPath),
-      instance: run.instance,
-      startedAt,
-      status: 'running',
-    })) : undefined;
-    this.emitState({ state: 'running', label, workflow: request.uri, instance, startedAt, sources });
-    this.emitOutput('system', `启动工作流：${label}\n`);
+    const label = name + ' · ' + (instances.length > 1 ? instances.length + ' 个实例' : instanceLabel(instance));
+    const sources = instances.map(id => ({
+      id, label: instanceLabel(id), script: name, instance: id, startedAt, status: 'running',
+    }));
+    this.emitState({ state: 'running', label, script: request.name, instance, startedAt, sources });
+    this.emitOutput('system', `启动脚本：${label}\n`);
     child.stdout?.setEncoding('utf8');
     child.stderr?.setEncoding('utf8');
     child.stdout?.on('data', (chunk: Buffer | string) => this.emitOutput('stdout', String(chunk)));
     child.stderr?.on('data', (chunk: Buffer | string) => this.emitOutput('stderr', String(chunk)));
     let launchFailed = false;
     const cleanupRunFiles = (): void => {
-      if (inputsFile) void fs.promises.rm(inputsFile, { force: true }).catch(() => undefined);
       if (this.cancelFile === cancelFile) this.cancelFile = undefined;
       void fs.promises.rm(cancelFile, { force: true }).catch(() => undefined);
     };
@@ -432,7 +421,7 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
       this.emitOutput('stderr', `启动失败：${error.message}\n`);
       this.finishWatching();
       if (this.activeProcess === child) this.activeProcess = undefined;
-      this.emitState({ state: 'failed', label: '启动失败', workflow: request.uri, instance, exitCode: -1 });
+      this.emitState({ state: 'failed', label: '启动失败', script: request.name, instance, exitCode: -1 });
     });
     child.once('close', (code) => {
       cleanupRunFiles();
@@ -445,20 +434,20 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
       this.emitState({
         state: stopped ? 'idle' : code === 0 ? 'succeeded' : 'failed',
         label: stopped ? '已停止' : code === 0 ? '执行完成' : `执行失败 · ${code ?? '未知'}`,
-        workflow: request.uri,
+        script: request.name,
         instance,
         exitCode: code,
       });
     });
   }
 
-  async stopWorkflow(): Promise<void> {
+  async stopScripts(): Promise<void> {
     this.stopGeneration += 1;
     const child = this.activeProcess;
     if (!child || child.exitCode !== null) return;
     this.stopRequested = true;
     this.emitState({ state: 'stopping', label: '正在停止...' });
-    this.emitOutput('system', '正在停止工作流...\n');
+    this.emitOutput('system', '正在停止脚本...\n');
     await this.terminateProcessTree(child);
   }
 
@@ -496,9 +485,8 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
 
   private startWatching(files: RuntimeEventFile[]): void {
     this.stopWatching();
-    this.watchedFiles = new Map(files.map(({ file, instanceId, attempts = 1 }) => [file, {
+    this.watchedFiles = new Map(files.map(({ file, instanceId }) => [file, {
       offset: 0, instanceId, pending: '',
-      retry: attempts > 1 ? { base: file.slice(0, -'.jsonl'.length), next: 2, max: attempts } : undefined,
     }]));
     // Keep canvas run markers responsive; at 350ms short steps could finish
     // before their `running` event reached the renderer.
@@ -527,17 +515,6 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
 
   private tickWatcher(): void {
     for (const [file, watch] of this.watchedFiles) {
-      const retry = watch.retry;
-      if (retry) {
-        const nextFile = `${retry.base}-attempt-${retry.next}.jsonl`;
-        if (fs.existsSync(nextFile)) {
-          watch.retry = undefined;
-          this.watchedFiles.set(nextFile, {
-            offset: 0, instanceId: watch.instanceId, pending: '',
-            retry: retry.next < retry.max ? { ...retry, next: retry.next + 1 } : undefined,
-          });
-        }
-      }
       let size = 0;
       try {
         size = fs.statSync(file).size;
@@ -687,7 +664,7 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
 
   async dispose(): Promise<void> {
     this.stopWatching();
-    await this.stopWorkflow();
+    await this.stopScripts();
   }
 }
 
@@ -704,17 +681,12 @@ export class RuntimeService extends RuntimeWorker {
     return this.sessions.size > 0;
   }
 
-  override async runWorkflow(request: RunWorkflowRequest): Promise<void> {
-    if (this.recognizingDuelScreen) throw new Error('正在识别模拟器画面，请稍后再运行工作流');
-    const parsed = instanceParallelRuns(parseDocument(request.text, path.basename(request.uri)));
-    const selected = request.instanceRunIndex === undefined ? undefined : parsed[request.instanceRunIndex];
-    if (request.instanceRunIndex !== undefined && (!Number.isInteger(request.instanceRunIndex) || !selected)) {
-      throw new Error('实例运行项已不存在，请刷新画布后重试');
-    }
-    const instances = new Set(selected ? [selected.instance] : parsed.length ? parsed.map(run => run.instance) : [request.instanceId]);
+  override async launch(request: RunScriptRequest): Promise<void> {
+    if (this.recognizingDuelScreen) throw new Error('正在识别模拟器画面，请稍后再运行');
+    const instances = new Set(request.instances);
     for (const session of this.sessions.values()) {
       const occupied = [...instances].filter(instance => session.instances.has(instance));
-      if (occupied.length) throw new Error(`实例正在运行工作流：${occupied.join('、')}。请选择空闲实例，或先停止当前运行`);
+      if (occupied.length) throw new Error(`实例正在运行脚本：${occupied.join('、')}。请选择空闲实例，或先停止当前运行`);
     }
     if (!this.running) {
       this.logSources.clear();
@@ -732,21 +704,21 @@ export class RuntimeService extends RuntimeWorker {
       const source = session.sources.find(item => item.instance === instance);
       if (source && !this.logSources.has(source.id)) return;
       if (source) event.log_source = source.id;
-      // Successful parallel children will not be retried. Failed children remain
-      // reserved because the supervisor may still retry them.
+      // Each Python instance has one terminal event, independent of its siblings.
       if (source && event.type === 'run_finished') {
         source.status = String(event.status || 'failed');
-        if (event.status === 'succeeded' || event.status === 'cancelled') session.instances.delete(instance);
+        session.instances.delete(instance);
       } else if (source && event.type === 'run_started') {
         source.status = 'running';
       }
+      event.script = request.name;
       this.emit('runEvent', event);
     });
     worker.on('state', event => {
       if (event.state === 'running') {
         session.sources = (event.sources ?? [{
           id: event.instance || '', label: event.label,
-          workflow: path.basename(request.uri), instance: event.instance || '',
+          script: request.name, instance: event.instance || '',
           startedAt: event.startedAt || Date.now(), status: 'running',
         }]).map(source => ({ ...source, id: `${id}:${source.instance}` }));
         for (const source of session.sources) this.logSources.set(source.id, source);
@@ -760,16 +732,16 @@ export class RuntimeService extends RuntimeWorker {
       if (session.sources.length) this.continuing = true;
       this.emit('state', {
         ...event,
-        workflow: request.uri,
+        script: request.name,
         sessionState: event.state,
         state: this.running && event.state !== 'stopping' ? 'running' : event.state,
-        label: this.running && event.state !== 'stopping' ? `正在运行 · ${this.sessions.size} 个工作流` : event.label,
+        label: this.running && event.state !== 'stopping' ? `正在运行 · ${this.sessions.size} 个脚本` : event.label,
         sources: [...this.logSources.values()],
         continuing,
       });
     });
     try {
-      await worker.runWorkflow({ ...request });
+      await worker.launch(request);
     } catch (error) {
       this.sessions.delete(worker);
       await worker.dispose();
@@ -777,11 +749,11 @@ export class RuntimeService extends RuntimeWorker {
     }
   }
 
-  override async stopWorkflow(): Promise<void> {
-    await Promise.all([...this.sessions.keys()].map(worker => worker.stopWorkflow()));
+  override async stopScripts(): Promise<void> {
+    await Promise.all([...this.sessions.keys()].map(worker => worker.stopScripts()));
   }
 
-  async stopWorkflowInstance(sourceId: string): Promise<void> {
+  async stopScriptInstance(sourceId: string): Promise<void> {
     for (const [worker, session] of this.sessions) {
       const source = session.sources.find(item => item.id === sourceId);
       if (source && session.instances.has(source.instance)) {

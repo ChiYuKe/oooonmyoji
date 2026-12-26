@@ -57,7 +57,9 @@ lines.push(`| 御魂机制 | ${souls.length} | ${soulMechanics.verified} | ${sou
 lines.push(`| 已注册状态 | ${statuses.length} | ${statusMechanics.verified} | ${statusMechanics.partial} | ${statusMechanics.unsupported} |`);
 lines.push('', '## 式神', '', '| ID | 名称 | AI | 机制 | 未覆盖规则 |', '|---:|---|---|---|---|');
 for (const hero of heroes) lines.push(`| ${hero.id} | ${hero.name} | ${hero.ai} | ${hero.mechanics} | ${hero.gaps || '—'} |`);
-lines.push('', '## 御魂', '', '| ID | 名称 | 机制 | 未覆盖规则 |', '|---:|---|---|---|');
+lines.push('', '## 御魂', '',
+  '此处统计斗技可选的普通四件套与助势六件套。助势属性取录入的阵容总面板。首领御魂的怪物战斗规则在斗技范围之外。',
+  '', '| ID | 名称 | 机制 | 规则与待核对项 |', '|---:|---|---|---|');
 for (const soul of souls) lines.push(`| ${soul.id} | ${soul.name} | ${soul.mechanics} | ${soul.gaps || '—'} |`);
 lines.push('', '## 已注册状态', '', '| 状态 ID | 机制 |', '|---|---|');
 for (const item of statuses) lines.push(`| \`${item.id}\` | ${item.mechanics} |`);

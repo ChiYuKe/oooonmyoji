@@ -1,6 +1,6 @@
 import type { ContentRegistry } from './registry';
-import type { BattleEvent, EffectCommand, SourceRef, StatusInstance, UnitState } from '../core/types';
-import { soulsEnabled } from '../core/soul-eligibility';
+import type { EffectCommand, SourceRef, StatusInstance } from '../core/types';
+import { defensiveSoulTriggersAllowed, soulsEnabled } from '../core/soul-eligibility';
 
 export const worldConchIds = {
   soul: 'soul:300084',
@@ -29,7 +29,7 @@ export function registerWorldConch(registry: ContentRegistry): void {
         return shellGrant(wearer.unitId, event.eventId);
       } },
       hit: { priority: 20, handle(context, event) {
-        if (event.type !== 'damage' || event.amount <= 0 || !event.targetId) return;
+        if (event.type !== 'damage' || !defensiveSoulTriggersAllowed(event) || event.amount <= 0) return;
         const wearer = context.getUnit(event.targetId);
         if (!wearer || wearer.hp <= 0 || wearer.soulId !== worldConchIds.soul || !soulsEnabled(wearer)) return;
         return [{ type: 'heal', source: soulSource(wearer.unitId), targetId: wearer.unitId,

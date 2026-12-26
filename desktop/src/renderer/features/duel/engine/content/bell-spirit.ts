@@ -14,14 +14,15 @@ export function registerBellSpirit(registry: ContentRegistry): void {
   registry.registerSoul({
     id: bellSpiritIds.soul,
     mechanicsCoverage: 'partial',
+    mechanicsCoverageNotes: ['按存活敌方是否已有眩晕选择10%或20%基础概率。特殊伤害来源与控制免疫的客户端触发顺序仍需核对。'],
     handlers: {
-      hit: { priority: 46, handle(context, event) {
-        if (event.type !== 'damage' || !event.source.unitId) return;
+      hit: { priority: 46, soulHitRole: 'source', handle(context, event) {
+        if (event.type !== 'damage' || event.amount <= 0 || !event.source.unitId) return;
         const attacker = context.getUnit(event.source.unitId);
         const target = context.getUnit(event.targetId);
         if (!attacker || attacker.soulId !== bellSpiritIds.soul || !soulsEnabled(attacker) || !target || target.hp <= 0) return;
-        const alreadyStunned = context.state.sides[attacker.side].some(unitId => context.getUnit(unitId)?.statuses.some(status =>
-          status.values?.controlType === '眩晕'));
+        const alreadyStunned = context.getLivingUnits(target.side).some(unit =>
+          unit.statuses.some(status => status.values?.controlType === '眩晕'));
         const baseChance = alreadyStunned ? .1 : .2;
         const source = { kind: 'soul' as const, id: bellSpiritIds.soul, unitId: attacker.unitId };
         const command = attemptControl(context, { attemptId: `${bellSpiritIds.stun}:${event.eventId}`, source,

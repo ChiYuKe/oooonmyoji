@@ -10,7 +10,12 @@ import os
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from ultralytics.engine.results import Boxes, Results
 
 
 def emit(payload: dict[str, Any]) -> None:
@@ -66,11 +71,13 @@ def main() -> int:
             with contextlib.redirect_stdout(sys.stderr):
                 results = model.predict(image, conf=confidence, imgsz=640, device=0, verbose=False)
             torch.cuda.synchronize()
-            result = results[0]
+            # Non-streaming detection (no embeddings) returns one Results per input.
+            result = cast("list[Results]", results)[0]
             names = result.names
             detections = []
             if result.boxes is not None:
-                for box in result.boxes:
+                # Boxes supports sequence iteration via __getitem__, not __iter__.
+                for box in cast("Iterable[Boxes]", result.boxes):
                     xyxy = [round(float(value), 2) for value in box.xyxy[0].tolist()]
                     class_id = int(box.cls.item())
                     detections.append({

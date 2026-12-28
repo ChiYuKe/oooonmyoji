@@ -1,9 +1,13 @@
 """Desktop soul acquisition: one selected instance, newline JSON progress on stdout."""
 import argparse
 import json
+import math
+import sqlite3
 import sys
 import threading
 import time
+from contextlib import closing
+from pathlib import Path
 
 from ..config import load_config
 from ..devices.factory import resolve_adb_path
@@ -11,7 +15,29 @@ from ..runtime.instances import discover_runtime_instances
 from ..souls.acquisition import Adb, Cancelled, DEFAULT_PACKAGE, acquire
 
 
-def emit(event):
+COOLDOWN_SECONDS = 6 * 60 * 60
+
+
+def reserve_scan(root: str | Path, instance_id: str) -> None:
+    """Commit before either export starts, including attempts that later fail or cancel."""
+    directory = Path(root) / 'artifacts' / 'souls'
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(directory / 'cooldown.sqlite3')) as db, db:
+            # Serialize the check and reservation across desktop windows/processes.
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('CREATE TABLE IF NOT EXISTS scans (instance TEXT PRIMARY KEY, until_ts REAL NOT NULL)')
+            row = db.execute('SELECT until_ts FROM scans WHERE instance = ?', (instance_id,)).fetchone()
+            now = time.time()
+            if row and row[0] > now:
+                available = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(math.ceil(row[0])))
+                raise ValueError(f'仓库检测与御魂获取共用 6 小时冷却，本实例下次可读取时间：{available}。期间可查看本地缓存。')
+            db.execute('INSERT OR REPLACE INTO scans VALUES (?, ?)', (instance_id, now + COOLDOWN_SECONDS))
+    except (OSError, sqlite3.Error) as exc:
+        raise ValueError('无法保存或检查冷却记录，已停止读取，请检查本地存储。') from exc
+
+
+def emit(event: dict[str, object]) -> None:
     print(json.dumps(event, ensure_ascii=True, allow_nan=False), flush=True)
 
 
@@ -49,6 +75,8 @@ def main(acquirer=acquire, label="御魂", timeout_seconds=180):
         adb = Adb(resolve_adb_path(config), instance.adb_serial, check)
         if ":" in instance.adb_serial:
             adb.command("connect", instance.adb_serial)
+        check()
+        reserve_scan(config.root_dir, instance.id)
         if acquirer is acquire:
             result = acquirer(adb, instance.package or DEFAULT_PACKAGE, instance.id, args.output, progress, icon_root=config.root_dir)
         else:

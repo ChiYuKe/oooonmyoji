@@ -137,7 +137,17 @@ def _script_root(path: Path) -> Path:
 
 
 def command_inspect_script(args: argparse.Namespace) -> int:
-    result = inspect_source(args.script, sys.stdin.buffer.read(MAX_SOURCE_BYTES + 1))
+    source = sys.stdin.buffer.read(MAX_SOURCE_BYTES + 1)
+    if Path(args.script).name.startswith("_"):
+        result = {"name": args.script, "description": "辅助模块，仅供其他脚本导入。"}
+        try:
+            if len(source) > MAX_SOURCE_BYTES:
+                raise ValueError("模块不能超过 2 MB")
+            compile(source.decode("utf-8-sig"), args.script, "exec", dont_inherit=True)
+        except (SyntaxError, ValueError) as exc:
+            result.update(error=str(exc), line=getattr(exc, "lineno", None), column=getattr(exc, "offset", None))
+    else:
+        result = inspect_source(args.script, source)
     _print(result)
     return int("error" in result)
 
@@ -188,10 +198,11 @@ def command_run_script(args: argparse.Namespace) -> int:
                 raise ConfigError(f"参数格式错误 {key}") from exc
     inputs = script.inputs(overrides)
     if args.check:
-        _print({"script": script.path.name, "instances": instances, "inputs": inputs})
+        _print({"script": script.relative_name, "instances": instances, "inputs": inputs})
         return 0
+    configure_windows_runtime_dlls()
     if args.replay is not None:
-        from contextlib import redirect_stdout
+        from contextlib import closing, redirect_stdout
         from .runtime.scripts import error_location, invoke
         from .sdk.testing import Replay
 
@@ -203,18 +214,17 @@ def command_run_script(args: argparse.Namespace) -> int:
             raise ConfigError(f"回放目录中没有 PNG 截图 {folder}")
         replay = Replay(frames, root=_script_root(config_path), timeout=script.timeout_seconds)
         try:
-            with redirect_stdout(sys.stderr):
+            with redirect_stdout(sys.stderr), closing(replay):
                 output = invoke(script, replay, inputs)
         except (Exception, SystemExit) as exc:
             import traceback
             _print({"status": "failed", "error": str(exc), "traceback": traceback.format_exc(limit=-8),
                     "error_location": error_location(script, exc),
-                    "steps": replay.steps, "taps": replay.taps, "elapsed": replay.elapsed, "logs": replay.device.logs})
+                    "steps": replay.steps, "taps": replay.taps, "swipes": replay.swipes, "elapsed": replay.elapsed, "logs": replay.device.logs})
             return 1
         _print({"status": "succeeded", "output": output, "steps": replay.steps, "taps": replay.taps,
-                "captures": replay.device.captures, "elapsed": replay.elapsed, "logs": replay.device.logs})
+                "swipes": replay.swipes, "captures": replay.device.captures, "elapsed": replay.elapsed, "logs": replay.device.logs})
         return 0
-    configure_windows_runtime_dlls()
     from .runtime.instances import ensure_runtime_instance, expand_runtime_instances
     from .runtime.supervisor import Supervisor
 
@@ -257,11 +267,15 @@ def add_script_commands(subparsers: Any) -> None:
     native.set_defaults(function=command_run_script)
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m src.oooonmyoji", description="Python 脚本工作台")
     parser.add_argument("--config", help="设备配置 JSON 路径")
     add_script_commands(parser.add_subparsers(dest="command", required=True))
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     try:
         return int(args.function(args))
     except AutomationError as exc:

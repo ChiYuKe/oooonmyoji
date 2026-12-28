@@ -10,18 +10,26 @@
   <link rel="stylesheet" href="../fonts/harmonyos-sans-sc/Bold.css">
   <link rel="stylesheet" href="../legacy/ui.css">
   <link rel="stylesheet" href="./run-log.css">
-  <link rel="stylesheet" href="/theme/log-light.css">
-  <link rel="stylesheet" href="/theme/theme.css">
-  <script src="/theme/theme.js"></script>
+  <link rel="stylesheet" href="../theme/log-light.css">
+  <link rel="stylesheet" href="../theme/theme.css">
+  <script src="../theme/theme.js"></script>
 </head>
 <body class="studio-ui">
   <header id="topbar">
     <div class="identity"><span class="mark">RUN</span><div><div id="script-name">尚未运行</div><div id="run-meta">等待脚本</div></div></div>
     <div class="spacer"></div>
     <div class="runtime-log-actions">
-      <div class="ui-segmented" role="tablist" aria-label="日志视图"><button id="tab-steps" class="ui-button ui-segment active" role="tab" aria-selected="true" aria-controls="steps-view">步骤</button><button id="tab-engine" class="ui-button ui-segment" role="tab" aria-selected="false" aria-controls="engine-view">引擎输出</button></div>
-      <button id="btn-stop" class="ui-button ui-icon-button danger" title="停止当前实例" aria-label="停止当前实例" disabled>■</button>
-      <button id="btn-clear" class="ui-button ui-icon-button" title="清空日志" aria-label="清空日志">⌫</button>
+      <div class="ui-segmented" role="tablist" aria-label="日志视图">
+        <button id="tab-steps" class="ui-button ui-segment active" role="tab" aria-selected="true" aria-controls="steps-view">步骤</button>
+        <button id="tab-trace" class="ui-button ui-segment" role="tab" aria-selected="false" aria-controls="trace-view">执行记录</button>
+        <button id="tab-engine" class="ui-button ui-segment" role="tab" aria-selected="false" aria-controls="engine-view">引擎输出</button>
+      </div>
+      <button id="btn-stop" class="ui-button ui-icon-button danger" title="停止当前实例" aria-label="停止当前实例" disabled>
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/></svg>
+      </button>
+      <button id="btn-clear" class="ui-button ui-icon-button" title="清空日志" aria-label="清空日志">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
+      </button>
     </div>
   </header>
   <nav id="source-tabs" class="source-tabs hidden" role="tablist" aria-label="并行实例"></nav>
@@ -47,10 +55,11 @@
       <div id="empty-state">暂无运行记录</div>
       <div id="step-list"></div>
     </section>
+    <section id="trace-view" class="hidden" role="tabpanel" aria-labelledby="tab-trace"></section>
     <section id="engine-view" class="hidden" role="tabpanel" aria-labelledby="tab-engine"><pre id="engine-output"></pre></section>
   </main>
   <div id="lightbox" class="hidden" role="dialog" aria-modal="true" aria-label="运行截图"><button id="lightbox-close" class="ui-button ui-icon-button" title="关闭" aria-label="关闭截图">×</button><img id="lightbox-image" alt="运行截图"></div>
-  <script src="/shared/tooltip.js"></script>
+  <script src="../shared/tooltip.js"></script>
   <script src="./run-log.js"></script>
 </body>
 </html>

@@ -6,17 +6,12 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from jsonschema import validate
 
-from src.oooonmyoji.actions.builtin.hyakki import CaptureDatasetAction, DetectObjectsAction, HyakkiPlayAction
-from src.oooonmyoji.actions.registry import build_action_registry
 from src.oooonmyoji.devices.coordinates import CoordinateMapper
 from src.oooonmyoji.devices.protocol import DeviceFrame
 from src.oooonmyoji.exceptions import CancelledError, VisionError
-from src.oooonmyoji.tools.hyakki_replay import replay
 from src.oooonmyoji.vision.hyakki import TargetTracker, ThrowPolicy
 from src.oooonmyoji.vision.yolo import Detection, YoloDetector, resolve_model
-from src.oooonmyoji.workflows.loader import WorkflowLoader
 
 
 def detection(x=100, *, label="target", cls=0, confidence=0.9):
@@ -146,7 +141,7 @@ def test_model_path_cannot_escape_project(tmp_path):
 def test_context_detection_captures_fresh_frame_reuses_model_and_checks_cancel(tmp_path, monkeypatch):
     import threading
 
-    from src.oooonmyoji.runtime.context import TaskContextImpl
+    from src.oooonmyoji.runtime.session import DeviceSession
     from src.oooonmyoji.vision.template import TemplateMatcher
 
     clock = Clock()
@@ -163,7 +158,7 @@ def test_context_detection_captures_fresh_frame_reuses_model_and_checks_cancel(t
 
     monkeypatch.setattr("src.oooonmyoji.vision.yolo.YoloDetector", Detector)
     cancelled = threading.Event()
-    context = TaskContextImpl(device=backend, mapper=backend.mapper,
+    context = DeviceSession(device=backend, mapper=backend.mapper,
                               template_matcher=TemplateMatcher(backend.mapper), ocr_engine=None,
                               artifact_dir=tmp_path, template_root=tmp_path,
                               logger=SimpleNamespace(emit=lambda *args, **kwargs: None), cancel_event=cancelled)
@@ -228,87 +223,3 @@ class Context:
 
     def log(self, *args, **kwargs):
         pass
-
-
-@pytest.fixture
-def session(tmp_path, monkeypatch):
-    clock = Clock()
-    monkeypatch.setattr("src.oooonmyoji.actions.builtin.hyakki.time", clock)
-    return Context(tmp_path, clock)
-
-
-def arguments(**overrides):
-    return {"model": "models/test.pt", "roi": [0, 0, 1000, 500], "priorities": ["target"],
-            "max_throws": 2, "duration_seconds": 2, **overrides}
-
-
-@pytest.mark.parametrize("dry_run", [True, False])
-def test_session_budget_dry_run_and_exact_replay(session, dry_run):
-    output = HyakkiPlayAction().execute(session, arguments(dry_run=dry_run)).output
-    assert output["reason"] == "throw_budget"
-    assert output["planned_throws"] == 2
-    assert output["throws"] == len(session.taps) == (0 if dry_run else 2)
-    path = Path(output["trace"])
-    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-    replayed = replay(path.parent)
-    assert replayed["planned_throws"] == 2
-    assert [(d["x"], d["y"]) for d in replayed["decisions"]] == [
-        (row["decision"]["x"], row["decision"]["y"]) for row in rows if row["decision"]]
-
-
-@pytest.mark.parametrize("options,expected", [({"end_template": "end"}, "end_template"),
-                                            ({"active_template": "active"}, "inactive_screen")])
-def test_session_screen_guards_never_throw(session, options, expected):
-    session.matches.add("end")
-    result = HyakkiPlayAction().execute(session, arguments(dry_run=False, **options))
-    assert result.output["reason"] == expected
-    assert not session.taps
-
-
-def test_session_idle_timeout(session):
-    session.targets = False
-    output = HyakkiPlayAction().execute(session, arguments(idle_timeout_seconds=0.15)).output
-    assert output["reason"] == "idle_timeout"
-    assert output["planned_throws"] == 0
-
-
-def test_session_slow_inference_never_throws(session):
-    session.delay = 0.7
-    output = HyakkiPlayAction().execute(session, arguments(dry_run=False)).output
-    assert output["reason"] == "duration"
-    assert not session.taps
-
-
-def test_session_cancels_and_sampling_cancels(session):
-    session.cancelled = True
-    with pytest.raises(CancelledError):
-        HyakkiPlayAction().execute(session, arguments(dry_run=False))
-    with pytest.raises(CancelledError):
-        CaptureDatasetAction().execute(session, {"count": 2})
-    assert not session.taps
-
-
-def test_dataset_sampling_and_detection_filter(session):
-    output = CaptureDatasetAction().execute(session, {"count": 3, "interval_seconds": 0.1}).output
-    directory = Path(output["directory"])
-    assert len(list(directory.glob("*.png"))) == 3
-    assert len((directory / "frames.jsonl").read_text().splitlines()) == 3
-    output = DetectObjectsAction().execute(session, {"model": "test.pt", "labels": ["other"]}).output
-    assert output == []
-
-
-def test_manifest_registration_defaults_output_and_workflow_examples(session):
-    from src.oooonmyoji.actions.manifest import apply_parameter_defaults
-
-    root = Path(__file__).resolve().parents[1]
-    registry = build_action_registry(root / "plugins/actions")
-    spec = registry.get("hyakki.play")
-    assert not spec.retry_safe and spec.side_effect
-    options = apply_parameter_defaults(spec.definition.parameters, arguments())
-    assert options["dry_run"] is True
-    validate(options, spec.input_schema)
-    result = spec.action.execute(session, options)
-    validate(result.output, spec.output_schema)
-    loader = WorkflowLoader(root / "workflows", registry, project_root=root)
-    assert loader.load("samples/百鬼夜行_观察.owf")
-    assert loader.load("samples/百鬼夜行_采集.owf")

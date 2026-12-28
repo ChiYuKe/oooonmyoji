@@ -1,18 +1,20 @@
 import { isAppearanceTheme, themeColorScheme, themeBackground, type AppearanceTheme } from '../shared/appearance';
 import path from 'node:path';
-import { ScriptFiles } from './scriptFiles';
+import { ScriptFiles, validateEditableName } from './scriptFiles';
 import { SoulService } from './soulService';
 import { listCommunityBuilds, uploadCommunityBuild, deleteCommunityBuild, getCommunityAccount, renameCommunityAccount, startCommunityLogin, pollCommunityLogin, cancelCommunityLogin, openCommunityLogin, logoutCommunityAccount, listCommunityOwnedBuilds } from './soulCommunityService';
 import { HeroOwnershipService } from './heroOwnershipService';
 import { HeroPanelService } from './heroPanelService';
 import { copyPngToClipboard } from './clipboardImage';
 import { pathToFileURL } from 'node:url';
-import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, copyFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, readdirSync, writeFileSync, copyFileSync } from 'node:fs';
+import { createLayoutStore } from './core/layoutStore';
 import { spawnSync } from 'node:child_process';
-import { stat } from 'node:fs/promises';
+import { stat, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import {
   app,
+  Notification,
   dialog,
   BrowserWindow,
   ipcMain,
@@ -35,6 +37,7 @@ import type {
   RuntimeDebugSettings,
   RuntimeResourceStatus,
   RuntimeResourceVariantId,
+  SaveCanvasRequest,
   SaveTemplateRequest,
   TemplateCheckRequest,
   VisionCommand,
@@ -50,7 +53,7 @@ import {
 import { MCP_APPROVAL_DIRNAME, McpApprovalBridge } from './mcpApproval';
 import { ProjectResources } from './projectResources';
 import { RuntimeService } from './runtimeService';
-import { RuntimeResourceManager } from './runtimeResources';
+import { RuntimeResourceManager, resolveRuntimeManifest } from './runtimeResources';
 import { VisionStream } from './visionStream';
 import { YoloLiveWorker } from './yoloLiveWorker';
 import {
@@ -125,6 +128,43 @@ const WINDOW_STATE_WRITE_DELAY_MS = 300;
 
 if (process.platform === 'win32') app.setAppUserModelId('com.oooonmyoji.studio');
 
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+const readyWindows = new WeakSet<BrowserWindow>();
+let startupComplete = false;
+let secondInstancePending = false;
+
+function showPrimaryWindow(window: BrowserWindow): void {
+  if (isQuitting || window.isDestroyed()) return;
+  readyWindows.add(window);
+  window.show();
+  if (secondInstancePending) {
+    secondInstancePending = false;
+    window.focus();
+  }
+}
+
+function activatePrimaryWindow(): void {
+  if (isQuitting) return;
+  secondInstancePending = true;
+  if (!startupComplete) return;
+  const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow
+    : setupWindow && !setupWindow.isDestroyed() ? setupWindow : undefined;
+  if (!window) {
+    if (runtimeInitialized) mainWindow = createWindow();
+    else setupWindow = createSetupWindow();
+    return;
+  }
+  if (!readyWindows.has(window)) return;
+  if (window.isMinimized()) window.restore();
+  showPrimaryWindow(window);
+}
+
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => activatePrimaryWindow());
+}
+
 function readTheme(): AppearanceTheme {
   const value = readLayoutStore()[THEME_STORE_KEY];
   return isAppearanceTheme(value) ? value : 'dark';
@@ -194,31 +234,7 @@ function layoutStorePath(): string {
   return path.join(app.getPath('userData'), LAYOUT_STORE_FILENAME);
 }
 
-function readLayoutStore(): Record<string, string> {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(layoutStorePath(), 'utf8'));
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    return Object.fromEntries(
-      Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
-    );
-  } catch {
-    return {};
-  }
-}
-
-function writeLayout(key: unknown, value: unknown): void {
-  if (typeof key !== 'string' || key.length === 0 || key.length > 160 || (value !== null && typeof value !== 'string')) return;
-  try {
-    const store = readLayoutStore();
-    if (value === null) delete store[key];
-    else store[key] = value;
-    const filename = layoutStorePath();
-    mkdirSync(path.dirname(filename), { recursive: true });
-    writeFileSync(filename, JSON.stringify(store), 'utf8');
-  } catch {
-    // Layout persistence is best-effort; a renderer failure must not affect the app.
-  }
-}
+const { readLayoutStore, writeLayout } = createLayoutStore(layoutStorePath);
 
 /** 上一份主窗口几何；没有（首次运行）或存坏了都按 `undefined` 处理。 */
 function readWindowState(): WindowState | undefined {
@@ -454,8 +470,52 @@ function registerIpc(): void {
     projectRoot: project.projectRoot,
   }));
   ipcMain.handle('project:list-assets', () => project.listAssets());
+  ipcMain.handle('project:list-asset-folders', () => project.listAssetFolders());
+  ipcMain.handle('project:create-asset-folder', (event, parentPath: string, name: string) => {
+    scriptOwner(event);
+    return project.createAssetFolder(parentPath, name);
+  });
+  ipcMain.handle('project:move-asset', (event, sourcePath: string, targetFolder: string) => {
+    scriptOwner(event);
+    if (runtime.running) throw new Error('请先停止运行中的脚本');
+    return project.moveAsset(sourcePath, targetFolder);
+  });
+  ipcMain.handle('project:move-asset-folder', (event, sourcePath: string, targetFolder: string) => {
+    scriptOwner(event);
+    if (runtime.running) throw new Error('请先停止运行中的脚本');
+    return project.moveAssetFolder(sourcePath, targetFolder);
+  });
+  ipcMain.handle('project:rename-asset', (event, sourcePath: string, newName: string) => {
+    scriptOwner(event);
+    if (runtime.running) throw new Error('请先停止运行中的脚本');
+    return project.renameAsset(sourcePath, newName);
+  });
+  ipcMain.handle('project:trash-asset', async (event, targetPath: string) => {
+    scriptOwner(event);
+    if (runtime.running) throw new Error('请先停止运行中的脚本');
+    await project.trashAsset(targetPath, target => shell.trashItem(target));
+    return true;
+  });
   ipcMain.handle('project:read-asset-data', (_event, paths: string[]) => project.readAssetData(paths));
   ipcMain.handle('project:save-template', (_event, request: SaveTemplateRequest) => project.saveTemplate(request));
+  ipcMain.handle('project:save-image', async (event, request: SaveCanvasRequest) => {
+    const owner = ownerWindow(event);
+    const { filename, dataUrl } = request;
+    if (typeof dataUrl !== 'string' || dataUrl.length > 64 * 1024 * 1024
+      || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(dataUrl)) throw new Error('图片数据无效');
+    const image = nativeImage.createFromDataURL(dataUrl);
+    const { width, height } = image.getSize();
+    if (image.isEmpty() || width * height > 64_000_000) throw new Error('图片无法读取或尺寸过大');
+    const name = path.basename(filename).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/\.png$/i, '').trim() || 'image';
+    const result = await dialog.showSaveDialog(owner, {
+      title: '保存图片', defaultPath: path.join(app.getPath('pictures'), name + '.png'),
+      filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+      properties: ['createDirectory', 'showOverwriteConfirmation'],
+    });
+    if (result.canceled || !result.filePath) return undefined;
+    await writeFile(result.filePath, image.toPNG());
+    return result.filePath;
+  });
   ipcMain.handle('project:copy-image', (event, dataUrl: unknown) => {
     ownerWindow(event);
     return copyPngToClipboard(dataUrl, items => clipboard.write(items), nativeImage.createFromDataURL);
@@ -467,14 +527,14 @@ function registerIpc(): void {
       throw new Error('所选实例已离线，请启动模拟器后重试');
     }
     if (runtime.running || souls?.running || heroOwnership?.running) {
-      throw new Error('请先停止工作流、节点测试或数据读取，再读取模拟器画面');
+      throw new Error('请先停止脚本或数据读取，再读取模拟器画面');
     }
     return runtime.captureDuelScreen(id);
   });
   ipcMain.handle('duel:recognize-screen', (_event, dataUrl: unknown, roi: unknown) => {
     if (typeof dataUrl !== 'string' || !roi || typeof roi !== 'object') throw new Error('请先选择截图区域');
     if (runtime.running || souls?.running || heroOwnership?.running) {
-      throw new Error('请先停止工作流、节点测试或数据读取，再识别画面区域');
+      throw new Error('请先停止脚本或数据读取，再识别画面区域');
     }
     return runtime.recognizeDuelScreen(dataUrl, roi as import('../shared/contracts').DuelScreenRoi);
   });
@@ -529,6 +589,37 @@ function registerIpc(): void {
     scriptOwner(event);
     return scriptFiles.save(name, source, hash);
   });
+  ipcMain.handle('scripts:rename', (event, name: string, next: string, hash: string) => {
+    scriptOwner(event);
+    if (runtime.running) throw Error('请先停止运行中的脚本');
+    scriptFiles.rename(name, next, hash);
+  });
+  ipcMain.handle('scripts:folders', (event) => {
+    scriptOwner(event);
+    return scriptFiles.listFolders();
+  });
+  ipcMain.handle('scripts:create-folder', (event, folder: string) => {
+    scriptOwner(event);
+    scriptFiles.createFolder(folder);
+  });
+  ipcMain.handle('scripts:rename-folder', (event, folder: string, next: string) => {
+    scriptOwner(event);
+    if (runtime.running) throw Error('请先停止运行中的脚本');
+    scriptFiles.renameFolder(folder, next);
+  });
+  ipcMain.handle('scripts:trash-folder', async (event, folder: string) => {
+    scriptOwner(event);
+    if (runtime.running) throw Error('请先停止运行中的脚本');
+    await scriptFiles.trashFolder(folder, dir => shell.trashItem(dir));
+    return true;
+  });
+  ipcMain.handle('scripts:trash', async (event, name: string, hash: string) => {
+    scriptOwner(event);
+    validateEditableName(name);
+    if (runtime.running) throw Error('请先停止运行中的脚本');
+    await scriptFiles.trash(name, hash, file => shell.trashItem(file));
+    return true;
+  });
   ipcMain.handle('scripts:inspect', (event, name: string, source: string) => {
     scriptOwner(event);
     return runtime.inspectScript(name, source);
@@ -540,7 +631,15 @@ function registerIpc(): void {
     return runtime.replayScript(name, hash, inputs, result.filePaths[0]);
   });
   ipcMain.handle('scripts:workspace', (event) => { scriptOwner(event); return runtime.scriptWorkspace(); });
+  ipcMain.handle('scripts:tap-step', (event, instanceId: string, x: number, y: number) => {
+    scriptOwner(event);
+    if (souls?.running || heroOwnership?.running || visionTestStream?.running) {
+      throw new Error('请先停止游戏数据读取或画面测试，再录制点击');
+    }
+    return runtime.tapStep(instanceId, x, y);
+  });
   function prepareDeviceRun(instance: string): void {
+    if (runtime.tappingStep) throw new Error('正在录制点击，请稍后再运行');
     if (souls?.running || heroOwnership?.running) throw new Error('正在读取游戏数据，请等待完成或取消后再运行');
     liveViewRequest?.begin(instance);
   }
@@ -784,7 +883,7 @@ function createWindow(): BrowserWindow {
       if (!isRendererUrl(url)) event.preventDefault();
     });
   });
-  window.once('ready-to-show', () => window.show());
+  window.once('ready-to-show', () => showPrimaryWindow(window));
   const sendMaximizedState = (): void => window.webContents.send('window:maximized', window.isMaximized());
   // 拖动/缩放按合并窗口写入，最大化状态与关闭前各补一次；最大化时记的是还原后的
   // 几何（`getNormalBounds`），所以取消最大化仍能回到原来的位置与尺寸。
@@ -844,7 +943,7 @@ function createSetupWindow(): BrowserWindow {
       webSecurity: true,
     },
   });
-  window.once('ready-to-show', () => window.show());
+  window.once('ready-to-show', () => showPrimaryWindow(window));
   window.on('closed', () => { if (setupWindow === window) setupWindow = undefined; });
   void window.loadURL(`${rendererBaseUrl}/setup.html`);
   return window;
@@ -875,7 +974,20 @@ async function initializeRuntimeServices(projectRoot: string): Promise<void> {
   registerIpc();
   runtime.on('output', (event) => mainWindow?.webContents.send('runtime:output', event));
   runtime.on('state', (event) => mainWindow?.webContents.send('runtime:state', event));
-  runtime.on('runEvent', (event) => mainWindow?.webContents.send('runtime:run-event', event));
+  runtime.on('runEvent', (event) => {
+    mainWindow?.webContents.send('runtime:run-event', event);
+    if (event.type !== 'script_log') return;
+    const kind = (event.fields as Record<string, unknown> | undefined)?.notify;
+    const guild = event.script === '寮突破.py' && kind === 'guild_finished';
+    const realm = event.script === '结界突破.py' && kind === 'realm_exhausted';
+    if ((!guild && !realm) || !Notification.isSupported()) return;
+    const notice = new Notification({
+      title: `${guild ? '寮突破已结束' : '结界突破已停止'} · ${event.instance_label || event.instance_id}`,
+      body: String(event.message),
+    });
+    notice.on('failed', (_, error) => console.warn('系统通知发送失败', error));
+    notice.show();
+  });
   startMcpApprovalBridge(projectRoot);
 }
 
@@ -969,8 +1081,8 @@ function registerResourceIpc(projectRoot: string): void {
     const id = variantId(value);
     await resourceManager.install(
       id,
-      (url) => net.fetch(url),
-      (progress) => event.sender.send('resources:progress', progress),
+      (url, init) => net.fetch(url, init),
+      (progress) => { if (!event.sender.isDestroyed()) event.sender.send('resources:progress', progress); },
     );
   });
   ipcMain.handle('resources:activate', async (_event, value: unknown) => {
@@ -1006,19 +1118,14 @@ function registerResourceIpc(projectRoot: string): void {
   });
 }
 
-app.whenReady().then(async () => {
+if (hasSingleInstanceLock) app.whenReady().then(async () => {
   nativeTheme.themeSource = themeColorScheme(readTheme());
   const configuredRoot = process.env.ONMYOJI_PROJECT_ROOT;
   const projectRoot = configuredRoot ? path.resolve(configuredRoot) : path.resolve(app.getAppPath(), '..');
   const devUrl = process.env.ONMYOJI_DESKTOP_DEV_URL;
   rendererBaseUrl = devUrl ? new URL(devUrl).origin : await startRendererServer(path.join(app.getAppPath(), 'dist', 'renderer'));
   registerShellIpc();
-  // 已打包的初始安装版把清单放在 resources 根目录；桌面源码启动则复用
-  // package:win:initial 生成的 release/runtime-assets 清单，无需先打包安装应用。
-  const manifestPath = [
-    path.join(projectRoot, 'runtime-manifest.json'),
-    path.join(projectRoot, 'desktop', 'release', 'runtime-assets', 'runtime-manifest.json'),
-  ].find((filename) => existsSync(filename));
+  const manifestPath = resolveRuntimeManifest(projectRoot, app.getAppPath(), app.getVersion(), app.isPackaged);
   if (manifestPath) {
     resourceManager = new RuntimeResourceManager(projectRoot, app.getPath('userData'), manifestPath);
   }
@@ -1036,20 +1143,21 @@ app.whenReady().then(async () => {
   } else {
     setupWindow = createSetupWindow();
   }
+  startupComplete = true;
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
+    if (!isQuitting && BrowserWindow.getAllWindows().length === 0) {
       if (runtimeInitialized) mainWindow = createWindow();
       else setupWindow = createSetupWindow();
     }
   });
 });
 
-app.on('window-all-closed', () => {
+if (hasSingleInstanceLock) app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('before-quit', (event) => {
+if (hasSingleInstanceLock) app.on('before-quit', (event) => {
   if (isQuitting) return;
   event.preventDefault();
   isQuitting = true;

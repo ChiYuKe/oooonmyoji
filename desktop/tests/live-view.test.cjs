@@ -67,7 +67,7 @@ test('readLiveViewFrame reports idle, frame and unchanged in order', () => {
 
   const idle = readLiveViewFrame(directory, 'mumu-0', -1);
   assert.equal(idle.status, 'idle');
-  assert.match(idle.message, /工作流/);
+  assert.match(idle.message, /脚本/);
 
   writeSnapshot(directory, {seq: 7});
   const first = readLiveViewFrame(directory, 'mumu-0', -1);
@@ -135,11 +135,16 @@ test('refresh rate is clamped and shipped to the runtime with the watch request'
   const request = new LiveViewRequest(directory);
 
   assert.equal(clampLiveViewInterval(1200), 1200);
-  assert.equal(clampLiveViewInterval(5), 50, '低于运行时的下限会被夹住');
+  assert.equal(clampLiveViewInterval(5), 33, '低于运行时的下限会被夹住');
+  assert.equal(clampLiveViewInterval(33), 33, '保留约 30 FPS 的最低间隔');
+  assert.equal(clampLiveViewInterval(50), 50, '原有 20 FPS 档位保持不变');
   assert.equal(clampLiveViewInterval(60000), 5000);
   assert.equal(clampLiveViewInterval('abc'), 250, '非法值退回默认档');
 
   request.begin('mumu-0');
+  request.setInterval(5);
+  const fastest = JSON.parse(fs.readFileSync(path.join(directory, LIVE_VIEW_REQUEST_FILE), 'utf8'));
+  assert.equal(fastest.interval_ms, 33, '下发的间隔须与 Python 运行时下限一致');
   request.setInterval(1000);
   const marker = JSON.parse(fs.readFileSync(path.join(directory, LIVE_VIEW_REQUEST_FILE), 'utf8'));
   assert.equal(marker.interval_ms, 1000, '刷新率必须随观看请求下发，否则运行时不知道');

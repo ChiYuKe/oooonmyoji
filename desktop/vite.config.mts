@@ -49,6 +49,10 @@ export default defineConfig({
     emptyOutDir: true,
     manifest: true,
     rollupOptions: {
+      // Shared icons must not pull the main window bootstrap into the lazy editor.
+      output: {
+        codeSplitting: { groups: [{ name: 'studio-icons', test: /node_modules[\\/]lucide[\\/]/ }] },
+      },
       input: {
         index: path.resolve(import.meta.dirname, 'src/renderer/index.html'),
         popout: path.resolve(import.meta.dirname, 'src/renderer/popout.html'),

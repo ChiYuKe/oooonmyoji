@@ -70,6 +70,10 @@ function projectFilter(source) {
   const name = path.basename(source);
   const relative = path.relative(projectRoot, source).split(path.sep);
   if (!includePythonSource(relative)) return false;
+  if (relative[0] === 'src' && ['autoflow', 'pyproject.toml'].includes(relative[1])) return false;
+  // A public initial installer must not include local user-created tasks or screenshots.
+  if (thin && relative[0] === 'scripts' && relative.length > 1 && !['__init__.py','_party.py','御魂.py','觉醒.py','活动循环.py','README.md'].includes(relative[1])) return false;
+  if (thin && relative[0] === 'assets' && relative[1] === 'templates' && relative[2] === 'steps') return false;
   if (relative[0] === 'scripts' && /^\..+\.(lock|tmp)$/i.test(name)) return false;
   if (relative[0] === 'assets' && iconFolders.includes(relative[1])) return false;
   return name !== '.pytest_cache';
@@ -79,8 +83,10 @@ function runtimeFilter(source) {
   const name = path.basename(source).toLowerCase();
   if (name === '__pycache__' || name === '.pytest_cache' || name === '.mypy_cache' || name === '.ruff_cache') return false;
   if (name.endsWith('.pyc')) return false;
-  // 发布运行时不携带开发检查器；业务依赖与 Paddle/CUDA 二进制全部保留。
-  if (cpuOnly && (name === 'nvidia' || name.startsWith('nvidia_'))) return false;
+  if (name === 'autoflow' || (name.startsWith('autoflow_device_sdk-') && name.endsWith('.dist-info'))) return false;
+  // CPU 构建只允许使用固定的 CPU wheel，不能继承开发环境的 GPU Paddle。
+  if (cpuOnly && (name === 'nvidia' || name.startsWith('nvidia_') || name === 'paddle'
+    || /^paddlepaddle(_gpu)?-.*\.dist-info$/.test(name))) return false;
   return !['_pytest', 'pytest', 'mypy', 'mypyc', 'ruff'].includes(name)
     && !name.startsWith('pytest-') && !name.startsWith('mypy-') && !name.startsWith('ruff-');
 }
@@ -126,6 +132,25 @@ fs.writeFileSync(path.join(appRoot, 'package.json'), `${JSON.stringify({
 // TypeScript 主进程不会像 Vite 渲染器那样内联依赖，必须带上 AJV 及其传递依赖。
 copyRuntimePackage('ajv', appRoot);
 
+// Both runtime layouts already put the host project root on the Python search path.
+const sdkStage = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'studio-sdk-'));
+try {
+  const payload = path.join(sdkStage, 'payload');
+  const builder = path.join(projectRoot, '.venv', 'Scripts', 'python.exe');
+  run(builder, [path.join(projectRoot, 'tests', 'tools', 'stage_autoflow.py'), payload]);
+  for (const entry of fs.readdirSync(payload)) {
+    const destination = path.join(resourcesRoot, entry);
+    if (fs.existsSync(destination)) throw Error(`SDK destination already exists: ${destination}`);
+    copy(path.join(payload, entry), destination);
+  }
+  requirePath(path.join(resourcesRoot, 'autoflow', '__init__.py'), 'AutoFlow SDK');
+  run(builder, [path.join(projectRoot, 'tests', 'tools', 'stage_autoflow.py'), resourcesRoot, '--verify-only']);
+} finally {
+  if (path.dirname(path.resolve(sdkStage)) === path.resolve(require('node:os').tmpdir()) && path.basename(sdkStage).startsWith('studio-sdk-')) {
+    fs.rmSync(sdkStage, { recursive: true, force: true });
+  }
+}
+
 // 用户可编辑项目内容。只发通用配置，绝不复制开发机 config.json 中的本地路径。
 for (const folder of ['assets', 'src', 'scripts']) {
   console.log(`[portable] 复制 ${folder}`);
@@ -154,9 +179,17 @@ if (!thin) {
   console.log('[portable] 复制 Python 与运行依赖');
   copy(path.join(projectRoot, 'tools', 'python312-embed'), path.join(resourcesRoot, 'tools', 'python312-embed'));
   copy(path.join(projectRoot, '.venv', 'Lib', 'site-packages'), path.join(resourcesRoot, '.venv', 'Lib', 'site-packages'), runtimeFilter);
+  if (cpuOnly) {
+    const wheel = require('./cpu-paddle-wheel.json');
+    run(path.join(projectRoot, '.venv', 'Scripts', 'python.exe'), [
+      '-m', 'pip', 'install', '--disable-pip-version-check', '--no-deps', '--no-compile',
+      '--target', path.join(resourcesRoot, '.venv', 'Lib', 'site-packages'),
+      wheel.url + '#sha256=' + wheel.sha256,
+    ]);
+  }
 } else {
   copy(
-    path.join(releaseRoot, 'runtime-assets', 'runtime-manifest.json'),
+    path.join(__dirname, `runtime-v${require('../package.json').version}.json`),
     path.join(resourcesRoot, 'runtime-manifest.json'),
   );
 }
@@ -179,7 +212,7 @@ const guide = [
   '4. Python 脚本与素材在 resources\\scripts 和 resources\\assets，请整体备份后再升级。',
   '5. Windows SmartScreen 首次可能提示未知发布者，这是当前版本尚未做代码签名。',
   ...(cpuOnly ? ['6. 此安装版使用兼容性更好的 CPU OCR，不包含约 3 GB 的 NVIDIA 运行库。'] : []),
-  ...(thin ? ['6. 首次启动会自动从 GitHub Release 下载并校验 OCR 运行资源。'] : []),
+  ...(thin ? ['6. 首次启动从 GitHub Release 下载并校验所选的 CPU 或 GPU 运行资源。'] : []),
 ].join('\r\n');
 fs.writeFileSync(path.join(outputRoot, '使用说明.txt'), `${guide}\r\n`, 'utf8');
 

@@ -1,0 +1,96 @@
+.py-tree-top { position:sticky; top:0; background:var(--bg); z-index:1; border-bottom:1px solid var(--border); margin-bottom:10px; }
+.python-workspace .py-tree-top select { max-width:200px; background-color:var(--surface); color:var(--text); }
+.py-tree-top svg { width:18px; height:18px; color:var(--muted); }
+.sb-board:has(> .py-tree-top) {
+  --indent:clamp(10px,2.2cqw,24px); --gutter:48px;
+  --sky:#83c4fa; --mint:#75d8bb; --amber:#f4bd77;
+}
+:root[data-theme=light] .sb-board:has(> .py-tree-top) {
+  --sky:#146599; --mint:#096951; --amber:#945508;
+}
+.python-workspace .sb-card.py-node {
+  --tone:var(--muted); --axis:calc(var(--gutter) + var(--depth) * var(--indent));
+  scroll-margin-top:75px; border:0; margin:0; border-radius:0; background:transparent;
+}
+.python-workspace .py-node[data-tone=definition] { --tone:var(--py-keyword); }
+.python-workspace .py-node[data-tone=data] { --tone:var(--sky); }
+.python-workspace .py-node[data-tone=branch] { --tone:var(--amber); }
+.python-workspace .py-node[data-tone=action] { --tone:var(--mint); }
+.python-workspace .sb-board > .py-node:has(> .sb-list) { margin-block:10px; }
+.py-node.sb-card > .sb-list {
+  position:relative; margin:0; padding:0; border:0;
+}
+.py-node > .sb-list::before {
+  content:''; position:absolute; inset:0 auto 6px calc(var(--axis) + 10px); width:1px;
+  background:color-mix(in srgb,var(--tone) 24%,transparent); pointer-events:none;
+}
+.py-node > .sb-list:is(:hover,:focus-within)::before { background:color-mix(in srgb,var(--tone) 55%,transparent); }
+.py-node:has(> .sb-list) > .sb-head {
+  background:linear-gradient(90deg, transparent var(--gutter), color-mix(in srgb,var(--tone) 6%,transparent) var(--gutter), transparent);
+}
+.sb-board > .py-node:has(> .sb-list) > .sb-head {
+  min-height:46px; background:color-mix(in srgb,var(--tone) 10%,var(--bg));
+}
+.py-node > .sb-head {
+  position:relative; min-height:40px; padding:3px 6px 3px calc(var(--axis) + 24px);
+  border-radius:7px; gap:2px; flex-wrap:nowrap;
+}
+.python-workspace .sb-card.py-node > .sb-head:is(:hover,:focus-within),
+.python-workspace .py-node[data-progress=running] > .sb-head {
+  background:color-mix(in srgb,var(--tone) 10%,var(--bg)); box-shadow:inset 3px 0 var(--tone);
+}
+.python-workspace .sb-card.py-node[data-progress=failed] > .sb-head { box-shadow:inset 3px 0 var(--red); }
+.python-workspace .py-node .sb-head button {
+  display:grid; place-items:center; flex:none; width:28px; border:0; border-radius:5px;
+  background:transparent; min-height:28px; padding:0; color:var(--muted);
+}
+.py-node svg { width:15px; height:15px; flex:none; stroke-width:1.8; }
+.python-workspace .py-node .sb-head button.py-fold { position:absolute; left:var(--axis); width:20px; color:var(--tone); }
+.py-fold[aria-expanded=true] svg { transform:rotate(90deg); }
+.python-workspace .py-node .sb-head button.py-line {
+  position:absolute; left:4px; width:calc(var(--gutter) - 8px); font:12px Consolas,monospace;
+  color:color-mix(in srgb,var(--muted) 80%,var(--bg));
+}
+.python-workspace .py-node .sb-head button.sb-name {
+  display:flex; flex:1; min-width:0; gap:14px; align-items:center; color:var(--text); padding-inline:2px;
+}
+.py-node .sb-name small {
+  margin:0; color:var(--text); font:normal 13px/1.6 Consolas,'Microsoft YaHei UI',monospace;
+  white-space:pre; overflow:hidden; text-overflow:ellipsis;
+}
+.py-node[data-tone=note] > .sb-head small,.py-node .tok-comment,.py-count { color:var(--muted); }
+.py-count { flex:none; font-size:12px; font-weight:400; }
+.py-node .tok-keyword { color:var(--py-keyword); }
+.py-node .tok-string { color:var(--mint); }
+.py-node :is(.tok-number,.tok-bool) { color:var(--amber); }
+.py-node :is(.tok-propertyName,.tok-variableName.tok-definition) { color:var(--sky); }
+.py-kind {
+  display:flex; align-items:center; gap:7px; flex:none; min-width:94px; padding:4px 9px; border-radius:6px;
+  font:500 13px/18px 'Microsoft YaHei UI',sans-serif; color:var(--tone); background:color-mix(in srgb,var(--tone) 11%, transparent);
+}
+.python-workspace .py-node .sb-head button:not(.sb-name):hover { color:var(--tone); background:var(--surface-hover); }
+.python-workspace .py-node .sb-head button[title='删除步骤']:hover { color:var(--red); }
+@media (hover:hover) and (pointer:fine) {
+  .py-node > .sb-head:not(:hover,:focus-within) > .sb-name ~ button {
+    position:absolute; right:6px; opacity:0; pointer-events:none;
+  }
+}
+@container (max-width:620px) {
+  .py-tree-top small,.py-kind svg { display:none; }
+  .py-kind { min-width:0; padding-inline:5px; }
+  .python-workspace .py-node .sb-head button.sb-name { gap:6px; }
+  .py-node > .sb-head { flex-wrap:wrap; }
+  .python-workspace .py-node .sb-head button.sb-name { flex-basis:110px; }
+}
+.py-node .sb-list[hidden] { display:none; }
+.py-block-edit { width:min(640px,85vw); max-height:80vh; overflow:auto; border:1px solid var(--border); border-radius:8px; padding:20px; background:var(--surface); color:var(--text); }
+.py-block-edit::backdrop { background:#0007; }
+.py-block-edit form { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); }
+.py-block-edit label { display:grid; grid-template-columns:minmax(100px,27%) minmax(0,1fr); align-items:center; gap:8px; }
+.py-block-edit :is(textarea,pre) { font:13px/1.6 Consolas,monospace; white-space:pre; overflow:auto; background:var(--bg); color:inherit; border:1px solid var(--border); padding:10px; margin:0; }
+.py-block-edit pre { max-height:22vh; }
+.py-block-edit textarea { min-height:140px; resize:vertical; }
+.py-block-edit footer { display:flex; justify-content:flex-end; gap:8px; }
+.py-template { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.py-template img { max-width:160px; max-height:60px; object-fit:contain; }
+.py-block-edit output { color:var(--red); white-space:pre-wrap; overflow-wrap:anywhere; }

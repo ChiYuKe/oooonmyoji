@@ -3,10 +3,10 @@
  * ——模板匹配框与置信度、ROI、OCR 文字框、点击轨迹，以及当前节点/步骤状态。
  *
  * 与“模拟器画面测试工具”的分工：那个工具自己开一路采集、手动选模板做实验；
- * 本窗口不采集、不发送任何点击，只显示**正在运行的工作流**每一步的实际判断，
+ * 本窗口不采集、不发送任何点击，只显示**正在运行的脚本**每一步的实际判断，
  * 因此它可以解释“这一步为什么这么走”。
  *
- * 普通模式显示 TaskContext.capture 写出的工作流帧；YOLO 模式由主进程通过模拟器
+ * 普通模式显示 DeviceSession.capture 写出的脚本帧；YOLO 模式由主进程通过模拟器
  * 实时推流采集并附加检测结果。两个模式共用画布与状态面板。
  */
 import { createIcons, ImageDown, Minus, Pause, Play, Square, X } from 'lucide';
@@ -73,7 +73,7 @@ const STALE_FRAME_MS = 2500;
 /** 刷新率偏好键：与主进程 layout 存储共用，换窗口后仍然记住。 */
 const INTERVAL_STORE_KEY = 'onmyoji-studio.live-view.interval-ms';
 const DEFAULT_INTERVAL_MS = 250;
-const MIN_INTERVAL_MS = 50;
+const MIN_INTERVAL_MS = 33;
 const MAX_INTERVAL_MS = 5000;
 /** 界面轮询的下限：再快也不会比运行时写帧更快。 */
 const MIN_POLL_INTERVAL_MS = 80;
@@ -341,6 +341,27 @@ function renderSidebar(): void {
   const overlay = frame.overlay;
 
   const plannedSteps = frame.step.workflow_steps || [];
+  if (!plannedSteps.length && frame.step.step_id) {
+    const pythonStep = {
+      step_id: frame.step.step_id,
+      name: frame.step.name || frame.step.breadcrumb || frame.step.step_id,
+      action: frame.step.action || 'python',
+      execution_index: 0,
+    };
+    stepCount.textContent = '1';
+    stepEmpty.classList.add('hidden');
+    stepList.replaceChildren();
+    const item = document.createElement('li');
+    item.className = 'live-step-item current';
+    const order = document.createElement('span'); order.className = 'live-step-order'; order.textContent = '1';
+    const content = document.createElement('span'); content.className = 'live-step-content';
+    const name = document.createElement('strong'); name.textContent = pythonStep.name;
+    const detail = document.createElement('small'); detail.textContent = `${pythonStep.action} · ${pythonStep.step_id}`;
+    content.append(name, detail);
+    const state = document.createElement('span'); state.className = 'live-step-role'; state.textContent = '当前';
+    item.append(order, content, state); stepList.appendChild(item);
+    return;
+  }
   const currentStepIndex = plannedSteps.findIndex((step) => step.step_id === frame?.step.step_id);
   const orderedSteps = currentStepIndex < 0
     ? plannedSteps.map((step, index) => ({ step, index }))
@@ -638,8 +659,8 @@ async function poll(): Promise<void> {
     // idle：还没有任何快照。
     if (lastFrameSeq < 0) {
       setConnection('connecting', '等待运行');
-      setMask(result.message || '等待工作流运行…');
-      setStatus(result.message || '等待工作流运行…');
+      setMask(result.message || '等待脚本运行…');
+      setStatus(result.message || '等待脚本运行…');
     }
   } catch (error) {
     setStatus(`读取预览帧失败：${errorMessage(error)}`, true);
@@ -732,13 +753,13 @@ async function start(): Promise<void> {
     yoloCard.classList.remove('hidden');
     document.querySelector('.live-legend-item.yolo')?.classList.remove('hidden');
     yoloModel.textContent = '训练权重 best.pt';
-    yoloStatus.textContent = '等待工作流运行的实时画面';
+    yoloStatus.textContent = '等待脚本运行的实时画面';
   }
   const instance = instanceParam();
   instanceLabel.textContent = instance ? `目标实例：${instance}` : '未选择实例';
   setConnection('connecting', '等待运行');
-  setMask('等待工作流运行…');
-  setStatus('等待工作流运行。运行一次工作流后，这里会实时显示它眼中的画面。');
+  setMask('等待脚本运行…');
+  setStatus('等待脚本运行。运行一次脚本后，这里会实时显示它眼中的画面。');
   intervalMs = loadStoredInterval();
   intervalSelect.value = String(intervalMs);
   try {

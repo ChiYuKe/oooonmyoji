@@ -1,0 +1,81 @@
+.python-workspace :is(.py-create,.py-source,.sb-board,.sb-choices,select)[hidden] { display:none!important; }
+.python-workspace .py-actions button[aria-pressed=true], .python-workspace .sb-catalog button[aria-pressed=true] {
+  border-color:var(--blue); color:var(--py-call); background:color-mix(in srgb,var(--blue) 12%,var(--surface));
+}
+.sb-board { min-height:0; min-width:0; overflow:auto; padding:0 18px 20px; background:var(--bg); }
+.sb-board :is(small,p,.sb-handle,.sb-catalog span) { color:var(--muted); font-size:12px; font-weight:400; line-height:1.6; }
+.sb-top,.sb-head,.sb-fields,.sb-tasks header { display:flex; align-items:center; gap:8px; }
+.sb-top,.sb-tasks header { padding:15px 0; flex-wrap:wrap; }
+.sb-top small,.sb-tasks header div { flex:1; }
+.sb-top strong,.sb-tasks header strong,.sb-intro strong { font-size:15px; }
+.sb-tasks header p { margin:4px 0 0; }
+.sb-catalog { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr)); gap:10px; margin-bottom:20px; }
+.python-workspace .sb-catalog button { text-align:left; padding:16px; background:var(--surface); border-radius:7px; overflow-wrap:anywhere; }
+.sb-catalog strong { display:block; font-size:14px; margin-bottom:8px; }
+.sb-intro { text-align:center; padding:36px 12px; border:1px dashed var(--border); border-radius:8px; margin-bottom:12px; }
+.sb-intro button { margin:4px; }
+.sb-card { border:1px solid var(--border-soft); border-left:3px solid var(--py-call); border-radius:6px; background:var(--surface); margin:0 0 8px; }
+.sb-card:is([data-kind=repeat],[data-kind=if]) { border-left-color:var(--py-keyword); }
+.sb-card:is([data-kind=sleep],[data-kind=wait]) { border-left-color:var(--green); }
+.sb-selected { border-color:var(--blue); }
+.sb-muted > .sb-head, .sb-muted > .sb-list { opacity:.56; }
+.sb-head { gap:3px; padding:6px 9px; flex-wrap:wrap; }
+.sb-handle { font-variant-numeric:tabular-nums; cursor:grab; padding:0 5px; }
+.python-workspace .sb-head button { border:0; background:transparent; color:var(--muted); padding:3px 7px; }
+.python-workspace .sb-head .sb-name { flex:1; min-width:100px; text-align:left; color:var(--text); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sb-name small { margin-left:12px; }
+.sb-card > .sb-list { margin:0 10px 9px 21px; padding:4px 0 0 12px; border-left:1px solid var(--border); }
+.sb-card[data-kind=if] > .sb-list::before { content:'满足条件'; display:block; color:var(--py-keyword); margin-bottom:5px; }
+.sb-card[data-kind=if] > .sb-list + .sb-list::before { content:'否则'; }
+.sb-fields { padding:12px 15px; flex-wrap:wrap; background:var(--bg); border-top:1px solid var(--border-soft); gap:12px; }
+.sb-fields label { display:flex; align-items:center; gap:8px; white-space:nowrap; }
+.sb-fields input { width:78px; }
+.sb-fields input:invalid { outline:1px solid var(--red); }
+.sb-fields .sb-wide { flex:1 1 225px; min-width:0; }
+.sb-fields .sb-wide input { flex:1; min-width:0; }
+.sb-path summary { cursor:pointer; color:var(--muted); }
+.sb-path[open] { flex:1 1 100%; }
+.sb-path[open] summary { margin-bottom:6px; }
+.sb-random { flex-basis:100%; }
+.sb-random-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-bottom:6px; }
+.sb-random .sb-error { color:var(--red); }
+.sb-fields img { max-width:112px; height:38px; object-fit:contain; }
+.python-workspace .sb-add > button { border:1px dashed var(--border); color:var(--py-call); background:transparent; width:100%; min-height:33px; }
+.sb-choices { display:flex; flex-wrap:wrap; gap:7px; padding:12px; background:var(--surface); }
+.sb-choices small { flex-basis:100%; }
+.sb-library { display:contents; }
+.sb-library span { display:inline-flex; gap:2px; max-width:100%; }
+.sb-library button:first-child { color:var(--py-call); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sb-card:is([data-kind=popup],[data-kind=group]) { border-left-color:var(--py-keyword); }
+.sb-card[data-kind=sync] { border-left-color:var(--yellow); }
+.sb-card[data-kind=compare] > .sb-list::before { content:'满足条件'; display:block; color:var(--py-keyword); margin-bottom:5px; }
+.sb-card[data-kind=compare] > .sb-list + .sb-list::before { content:'否则'; }
+.sb-fields details label { margin:6px 0; }
+.sb-state { font-size:11px; color:var(--green); padding:2px 6px; overflow-wrap:anywhere; }
+.sb-card[data-progress=running] { border-color:var(--blue); background:color-mix(in srgb,var(--blue) 13%,var(--surface)); }
+.sb-card[data-progress=running] > .sb-head .sb-state { color:var(--py-call); }
+.sb-card[data-progress=failed] { border-color:var(--red); }
+.sb-card[data-progress=failed] > .sb-head .sb-state { color:var(--red); }
+.sb-plans form { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:10px; }
+.sb-plans input { color:inherit; background:var(--bg); border:1px solid var(--border); padding:6px; border-radius:4px; }
+.sb-plans label[hidden] { display:none; }
+.sb-plans button[type=submit] { background:var(--blue); color:white; }
+.sb-plans section button { margin-right:8px; }
+.sb-plan-list { overflow-wrap:anywhere; margin-top:10px; }
+.sb-choices small:not(:first-child) { margin-top:6px; padding-top:10px; border-top:1px solid var(--border-soft); }
+.sb-top { flex-wrap:wrap; }
+.python-workspace .sb-record { color:var(--py-call); border-color:var(--py-call); }
+.sb-card[data-kind=instance] { border-left-color:var(--yellow); }
+.sb-debug { width:min(430px,90vw); padding:18px; border:1px solid var(--border); border-radius:9px; color:var(--text); background:var(--surface); font-size:13px; }
+.sb-debug::backdrop { background:#0008; }
+.sb-debug :is(header,footer,label) { display:flex; align-items:center; gap:8px; }
+.sb-debug header { justify-content:space-between; margin-bottom:16px; }
+.sb-debug footer { justify-content:flex-end; margin-top:14px; }
+.sb-debug :is(button,select) { color:inherit; background:var(--surface-raised); border:1px solid var(--border); padding:5px 10px; font:inherit; border-radius:5px; cursor:pointer; }
+.sb-debug button:disabled { opacity:.5; cursor:default; }
+.sb-debug [data-next] { background:var(--blue); color:white; }
+.sb-debug [data-next].real { background:#aa392b; }
+.sb-debug section { padding:14px; background:var(--bg); margin:16px 0; border-radius:5px; }
+.sb-debug h3 { margin:6px 0; }
+.sb-debug :is(p,small,output,section div) { color:var(--muted); line-height:1.6; overflow-wrap:anywhere; }
+@container (max-width:610px) { .sb-board { min-height:300px; flex:1; padding:0 9px 12px; } }

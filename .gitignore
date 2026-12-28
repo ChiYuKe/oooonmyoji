@@ -12,32 +12,23 @@ config/runtime-*.json
 # Local VS Code settings and packaged extension artifacts
 .vscode/
 # Local coding-agent plans and scratch
-.zcode/
-.zcodeignore
+/.ai/
 # Local toolchain downloads (portable Node.js etc.)
 /tools/
 *.vsix
 
-# VS Code extension（`lib/graph-dsl.cjs` 是构建产物但**要提交**：装扩展不该要求 Node）
-extensions/vscode-owf/node_modules/
 
 # Desktop application build output
 # desktop/out/ holds local duel fidelity reports and captured datasets; see desktop/docs/DUEL_GAME_FIDELITY_IMPLEMENTATION.md.
 desktop/out/
-# Local duel frame-audit captures (video frames + contact sheets) and ad-hoc screenshots; kept on disk only.
-/frame-audit/
-/community-same-row.png
-/tab-strip-fix.png
 desktop/node_modules/
 desktop/dist/
 desktop/dist-electron/
 desktop/dist-test-renderer/
 desktop/release/
-cloudflare/soul-community/node_modules/
-cloudflare/soul-community/.wrangler/
-cloudflare/soul-community/dist/
-# Generated application artwork; rebuilt from the local icon collection before packaging.
-/resources/onmyoji-icons.asar
+integrations/soul-community/node_modules/
+integrations/soul-community/.wrangler/
+integrations/soul-community/dist/
 
 # Stray artifacts from scripts with unexpanded %SystemDrive% env var
 desktop/%SystemDrive%/
@@ -62,3 +53,13 @@ ai-settings.json*
 *.key
 credentials.json
 secrets.json
+
+# Local build and developer smoke test outputs
+*.egg-info/
+.coverage
+htmlcov/
+.venv-*/
+desktop/*-check.png
+desktop/*-preview.png
+desktop/fold-*.png
+desktop/gutter.png

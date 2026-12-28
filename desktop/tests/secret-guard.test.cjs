@@ -8,7 +8,7 @@ const { isSecretFile, findSecrets } = require('../scripts/secret-guard.cjs');
 const root = path.resolve(__dirname, '../..');
 
 test('Git ignores credential files and temporary backups anywhere in the project', () => {
-  const files = ['ai-settings.json', 'desktop/ai-settings.json.tmp', 'workflows/ai-settings.json.bak', '.env', 'desktop/.env.local', 'keys/private.pem', 'keys/service.key', 'config/credentials.json', 'config/secrets.json'];
+  const files = ['ai-settings.json', 'desktop/ai-settings.json.tmp', 'scripts/ai-settings.json.bak', '.env', 'desktop/.env.local', 'keys/private.pem', 'keys/service.key', 'config/credentials.json', 'config/secrets.json'];
   const result = spawnSync('git', ['check-ignore', '--no-index', '--stdin'], { cwd: root, input: files.join('\n'), encoding: 'utf8' });
   assert.equal(result.status, 0); assert.deepEqual(result.stdout.trim().split(/\r?\n/), files);
   for (const file of ['.env.example', '.env.sample', '.env.template', 'config/config.example.json']) {

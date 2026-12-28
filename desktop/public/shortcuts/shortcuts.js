@@ -2,7 +2,7 @@
  * Studio 快捷键注册表：定义可配置命令、读写用户绑定并跨窗口同步。
  *
  * 主窗口通过原生配置持久化（userData），并镜像到同源 localStorage，
- * 让工作流画布等 iframe 与独立窗口通过 storage 事件保持同步。
+ * 让内嵌面板 与独立窗口通过 storage 事件保持同步。
  * 在每个页面内容脚本之前加载。
  */
 (() => {
@@ -12,31 +12,13 @@
 
   const GROUPS = [
     { id: 'global', label: '全局' },
-    { id: 'editor', label: '工作流画布' },
   ];
 
   const DEFINITIONS = [
     { id: 'global.delete', group: 'global', label: '删除当前选中项', defaultBinding: 'delete|backspace' },
     { id: 'global.rename', group: 'global', label: '重命名当前选中项', defaultBinding: 'f2' },
     { id: 'global.popout', group: 'global', label: '当前模块移到独立窗口', defaultBinding: 'shift+f6' },
-    { id: 'editor.undo', group: 'editor', label: '撤销', defaultBinding: 'ctrl+z' },
-    { id: 'editor.redo', group: 'editor', label: '重做', defaultBinding: 'ctrl+shift+z|ctrl+y' },
-    { id: 'editor.cut', group: 'editor', label: '剪切所选节点', defaultBinding: 'ctrl+x' },
-    { id: 'editor.copy', group: 'editor', label: '复制所选节点', defaultBinding: 'ctrl+c' },
-    { id: 'editor.paste', group: 'editor', label: '在光标处粘贴节点', defaultBinding: 'ctrl+v' },
-    { id: 'editor.selectAll', group: 'editor', label: '全选节点', defaultBinding: 'ctrl+a' },
-    { id: 'editor.save', group: 'editor', label: '保存工作流', defaultBinding: 'ctrl+s' },
-    { id: 'editor.delete', group: 'editor', label: '删除所选节点、连线或变量', defaultBinding: 'delete|backspace' },
-    { id: 'editor.rename', group: 'editor', label: '重命名所选节点', defaultBinding: 'f2' },
-    { id: 'editor.fitView', group: 'editor', label: '适应画布', defaultBinding: 'home' },
-    { id: 'editor.focusNode', group: 'editor', label: '聚焦到唯一选中的节点', defaultBinding: 'f' },
-    { id: 'editor.nextIssue', group: 'editor', label: '跳到下一个校验问题', defaultBinding: 'f8' },
-    { id: 'editor.previousIssue', group: 'editor', label: '跳到上一个校验问题', defaultBinding: 'shift+f8' },
-    { id: 'editor.viewportBack', group: 'editor', label: '画布位置后退', defaultBinding: 'alt+arrowleft' },
-    { id: 'editor.viewportForward', group: 'editor', label: '画布位置前进', defaultBinding: 'alt+arrowright' },
     // 排列预览的确认条可能离光标很远：Enter 应用、Esc 取消，与条上的按钮同一条命令。
-    { id: 'editor.arrangeApply', group: 'editor', label: '应用排列预览', defaultBinding: 'enter' },
-    { id: 'editor.arrangeCancel', group: 'editor', label: '取消排列预览', defaultBinding: 'escape' },
   ];
 
   const byId = new Map(DEFINITIONS.map((definition) => [definition.id, definition]));
@@ -187,7 +169,6 @@
     const target = new Set(alternatives(normalized));
     for (const other of DEFINITIONS) {
       if (other.id === id) continue;
-      // 全局与画布快捷键在各自上下文中触发，互不冲突。
       if (definition && other.group !== definition.group) continue;
       for (const alternative of alternatives(effective(other.id))) {
         if (target.has(alternative)) return other.id;

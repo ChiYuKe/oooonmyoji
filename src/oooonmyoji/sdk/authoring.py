@@ -26,6 +26,7 @@ def inspect_source(name: str, source: bytes, inputs: dict[str, Any] | None = Non
     try:
         script = parse_script(Path(name), source)
         result = script.metadata()
+        result["name"] = name
         if inputs is not None:
             result["inputs"] = script.inputs(inputs)
         return result
@@ -38,13 +39,15 @@ def list_scripts(root: Path) -> list[dict[str, Any]]:
     if directory.is_symlink() or directory.resolve() != directory:
         raise ConfigError("脚本目录不能是链接")
     rows = []
-    for path in sorted(directory.glob("*.py")):
-        if path.name.startswith(("_", ".")):
+    for path in sorted(directory.rglob("*.py")):
+        rel_parts = path.relative_to(directory).parts
+        if any(part.startswith(("_", ".")) for part in rel_parts):
             continue
+        rel = path.relative_to(directory).as_posix()
         try:
-            rows.append(read_script(root, path.name, include_modules=False).metadata())
+            rows.append(read_script(root, rel, include_modules=False).metadata())
         except ConfigError as exc:
-            rows.append(_diagnostic(path.name, exc))
+            rows.append(_diagnostic(rel, exc))
     return rows
 
 
@@ -65,7 +68,7 @@ def describe_sdk() -> dict[str, Any]:
 
     return {
         "entry": "def run(game: Game, *, 轮数: int = 1):",
-        "imports": "from src.oooonmyoji.sdk import Game, Image",
+        "imports": "from autoflow import Game, Image",
         "rules": [
             "脚本入口位于 scripts/，共享函数文件名以 _ 开头。",
             "首个参数为 game，其余参数使用字符串、布尔、整数或浮点数默认值。返回值必须能转换为 JSON。",

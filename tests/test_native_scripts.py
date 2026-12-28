@@ -15,8 +15,7 @@ from src.oooonmyoji.runtime.runner import TaskRunner
 from src.oooonmyoji.runtime.scripts import ScriptJob, execute_script, read_script
 from src.oooonmyoji.runtime.supervisor import Supervisor
 from src.oooonmyoji.sdk import Game, ScreenTimeout
-from .test_screen_rules import ROOT, ReplayDevice
-from .test_supervisor_integration import _write_config
+from .script_fixtures import ROOT, ReplayDevice, _write_config
 
 
 def make_job(name, index=0, count=1):
@@ -148,14 +147,14 @@ def test_script_group_admission_and_partial_dispatch_failure(tmp_path, monkeypat
 
 
 def test_cli_check_does_not_require_a_graph_or_execute_script(tmp_path, capsys):
-    from src.oooonmyoji.cli import main
+    from src.oooonmyoji.script_cli import main
 
     folder = tmp_path / "scripts"
     folder.mkdir()
     (folder / "任务.py").write_text('raise AssertionError("do not run")\ndef run(game, 次数=1): pass', encoding="utf8")
     config = tmp_path / "settings.json"
     config.write_text(json.dumps({"schema_version": 2, "instances": [{"id": "fake", "backend": "adb", "adb_serial": "fake"}]}))
-    assert not load_config(config, devices_only=True).jobs
+    assert "tasks" not in load_config(config, devices_only=True).raw
     assert main(["--config", str(config), "run-script", "任务.py", "--check", "--set", "次数=4"]) == 0
     assert json.loads(capsys.readouterr().out)["inputs"] == {"次数": 4}
     assert not (tmp_path / "workflows").exists()
@@ -165,7 +164,7 @@ def test_cli_check_does_not_require_a_graph_or_execute_script(tmp_path, capsys):
 
 
 def test_inspect_unsaved_source_without_import(monkeypatch, capsys):
-    from src.oooonmyoji.cli import main
+    from src.oooonmyoji.script_cli import main
 
     def inspect(source, expected):
         monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(source.encode())))
@@ -180,7 +179,7 @@ def test_inspect_unsaved_source_without_import(monkeypatch, capsys):
 
 def test_workbench_replay_with_stdin_and_print(tmp_path, capsys, monkeypatch):
     import numpy as np
-    from src.oooonmyoji.cli import main
+    from src.oooonmyoji.script_cli import main
 
     folder = tmp_path / "scripts"
     folder.mkdir()
@@ -209,7 +208,7 @@ def test_native_imports_do_not_load_workflow_engine():
 
     subprocess.run([sys.executable, "-c", """
 import sys
-from src.oooonmyoji.cli import build_parser
+from src.oooonmyoji.script_cli import build_parser
 from src.oooonmyoji.runtime.runner import TaskRunner
 from src.oooonmyoji.runtime.supervisor import Supervisor
 build_parser().parse_args(['run-script', 'test.py'])

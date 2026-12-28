@@ -8,6 +8,7 @@ import { registerMcpApproval } from '../ui/mcp-approval';
 import { createRuntimeLog } from './runtime-events';
 import { createSettingsPanel } from '../features/settings/panel';
 import { installTitlebarMenuBar } from '../shell/titlebar-menus';
+import { createStudioNavigation } from '../shell/studio-navigation';
 import { installTeamBuilderPages } from '../features/shikigami/atlas';
 import { installTeamBuilderResizer } from '../features/souls/components/team-builder-layout';
 import { installDuelPredictionPanel } from '../features/duel/prediction/view';
@@ -25,7 +26,21 @@ const api = window.onmyoji;
 const desktopIcons = { ArrowLeft, ChevronDown, Copy, LayoutGrid, List, Minus, Play, RefreshCw, Search, Square, X };
 const runtimeLogFrame = document.querySelector<HTMLIFrameElement>('#runtime-log-frame')!;
 let workbenchFrame: WorkbenchFrameController | undefined;
-const scriptPanel = createScriptPanel(api, message => showToast(message, true));
+const navigation = createStudioNavigation(id => {
+  if (id === 'settings') settings.openSettingsPanel();
+  else if (id === 'write' || id === 'overview') {
+    workbenchFrame?.show('overview');
+    scriptPanel.setWriting(id === 'write');
+    workbenchFrame?.setWriting(scriptPanel.isWriting());
+    navigation.sync('overview');
+  } else workbenchFrame?.show(id);
+}, () => scriptPanel.isWriting());
+const scriptPanel = createScriptPanel(api,
+  message => showToast(message, true),
+  () => workbenchFrame?.show('overview'),
+  () => { if (workbenchFrame?.isOpen('runtime')) workbenchFrame.show('runtime'); },
+  editing => workbenchFrame?.setEditing(editing),
+);
 let toastTimer: number | undefined;
 let visionTestOpening = false;
 let liveViewOpening = false;
@@ -71,6 +86,7 @@ function errorMessage(error: unknown): string {
 }
 
 function updateRuntimeState(event: RuntimeStateEvent): void {
+  navigation.setState(event.sessionState ?? event.state);
   if (event.state === 'running') {
     const update = event.continuing ? runtimeLog.updateRun : runtimeLog.beginRun;
     update({
@@ -102,6 +118,7 @@ function closeTitlebarMenus(): void {
 }
 
 function updateDockMenuState(): void {
+  navigation.sync(workbenchFrame?.activePanelId());
   document.querySelectorAll<HTMLButtonElement>('[data-workbench-panel]').forEach(button => {
     const open = workbenchFrame?.isOpen(button.dataset.workbenchPanel as WorkbenchPanelId) ?? false;
     button.setAttribute('aria-checked', String(open));
@@ -217,7 +234,9 @@ function bindUi(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-python-command]').forEach(button => {
     button.onclick = () => {
       workbenchFrame?.show('overview');
-      document.querySelector<HTMLButtonElement>('.python-workspace [data-act="' + button.dataset.pythonCommand + '"]')?.click();
+      document.querySelector<HTMLElement>('.python-workspace')?.dispatchEvent(
+        new CustomEvent('studio-python-command', { detail: button.dataset.pythonCommand })
+      );
     };
   });
   document.querySelectorAll<HTMLElement>('[data-app-command]').forEach((button) => {
@@ -231,6 +250,10 @@ function bindUi(): void {
       }
       if (button.dataset.appCommand === 'soulCalculator') {
         openSoulCalculator();
+      }
+      if (button.dataset.appCommand === 'soulSpeed') {
+        workbenchFrame?.show('soulOptimizer');
+        soulWorkspace.show('speed');
       }
       if (button.dataset.appCommand === 'soulOptimizer') soulOptimizer.open();
       if (button.dataset.appCommand === 'duelPrediction') workbenchFrame?.show('duelPrediction');

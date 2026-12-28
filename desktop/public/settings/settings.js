@@ -3,13 +3,18 @@
   const root = document.getElementById('module-settings');
   if (!root) return;
   const tabs = [...root.querySelectorAll('[data-settings-page]')];
+  const pageKey = 'onmyoji-studio.settings-page';
   function select(tab) {
+    window.onmyoji?.writeLayout(pageKey, tab.dataset.settingsPage);
     tabs.forEach(item => {
       const active = item === tab;
       item.classList.toggle('active', active); item.setAttribute('aria-selected', String(active)); item.tabIndex = active ? 0 : -1;
       root.querySelector(`#settings-page-${item.dataset.settingsPage}`).classList.toggle('hidden', !active);
     });
   }
+  const savedPage = window.onmyoji?.readLayout(pageKey);
+  const restored = tabs.find(tab => tab.dataset.settingsPage === savedPage);
+  if (restored) select(restored);
   tabs.forEach((tab, index) => {
     tab.addEventListener('click', () => select(tab));
     tab.addEventListener('keydown', event => {

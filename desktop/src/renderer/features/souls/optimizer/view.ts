@@ -4,7 +4,7 @@ import type { HeroProfile, SuitProfile, Panel, PanelKey, OptimizationObjective, 
 import type { SoulSnapshot, SoulRecord } from '../../../../shared/souls';
 import type { RuntimeInstance, SoulInstance } from '../../../../shared/contracts';
 import { SOUL_SLOT_MAIN_ATTRIBUTES, SOUL_SLOT_DEFAULT_MAIN_ATTRIBUTES } from '../../../../shared/soul-slots';
-import { createInstancePicker, instanceLabel } from '../../workflow/instance-picker';
+import { createInstancePicker, instanceLabel } from '../../../ui/instance-picker';
 import { createSoulPositionPortrait } from '../components/position-portrait';
 import { installOptimizerPicker, appendPickerPortrait, appendHeroRarity, SUIT_ATTRIBUTES } from './picker';
 import { installSoulPlanDetail } from '../components/plan-detail';

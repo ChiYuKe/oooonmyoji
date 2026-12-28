@@ -69,7 +69,7 @@ app.whenReady().then(async () => {
       const first=items[0].getBoundingClientRect(), second=items[1].getBoundingClientRect();
       assert.ok(second.top-first.bottom>=3, selector+' adjacent highlight gap');
     };
-    const { dropdown } = require(${JSON.stringify(path.join(root, 'dist-test-renderer/canvas/ui/elements.js'))});
+    const { dropdown } = require(${JSON.stringify(path.join(root, 'dist-test-renderer/renderer/ui/elements.js'))});
     const demo = dropdown({value:'one',options:[{value:'one',label:'选项一'},{value:'two',label:'选项二'}],onChange:value=>actions.push(value)});
     demo.id='shared-dropdown'; demo.style.cssText='position:absolute;left:800px;top:110px;width:170px'; module.append(demo);
     const native=document.createElement('select');native.id='native-picker';native.style.cssText='position:absolute;left:800px;top:180px;width:170px';native.innerHTML='<option>默认顺序</option><option>等级</option>';module.append(native);

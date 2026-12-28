@@ -91,14 +91,14 @@ test('comparison rescores both real schemes under viewer conditions and reports 
 });
 function workerHarness() {
   const db = new DatabaseSync(':memory:');
-  for (const migration of fs.readdirSync(path.join(root, 'cloudflare/soul-community/migrations')).sort()) db.exec(fs.readFileSync(path.join(root, 'cloudflare/soul-community/migrations', migration), 'utf8'));
+  for (const migration of fs.readdirSync(path.join(root, 'integrations/soul-community/migrations')).sort()) db.exec(fs.readFileSync(path.join(root, 'integrations/soul-community/migrations', migration), 'utf8'));
   let permitted = true;
   const env = { DB: { async batch(statements) { db.exec('BEGIN'); try { const results = statements.map(statement => statement.execute()); db.exec('COMMIT'); return results; } catch (error) { db.exec('ROLLBACK'); throw error; } }, prepare(sql) { let bindings = []; const execute = () => { const statement = db.prepare(sql); return statement.columns().length ? { results: statement.all(...bindings) } : { results: [], meta: statement.run(...bindings) }; }; return { bind(...values) { bindings = values; return this; }, execute,
     async all() { return { results: db.prepare(sql).all(...bindings) }; }, async first() { return db.prepare(sql).get(...bindings) ?? null; }, async run() { return execute(); } }; } },
     READ_LIMITER: { async limit() { return { success: permitted }; } }, WRITE_LIMITER: { async limit() { return { success: permitted }; } } };
   if (!worker) {
-    execFileSync(process.execPath, [path.join(root, 'desktop/node_modules/typescript/bin/tsc'), '-p', path.join(root, 'cloudflare/soul-community/tsconfig.json'), '--noEmit', 'false', '--module', 'Node16', '--moduleResolution', 'Node16', '--rootDir', root, '--outDir', workerOutput]);
-    worker = require(path.join(workerOutput, 'cloudflare/soul-community/src/index.js')).default;
+    execFileSync(process.execPath, [path.join(root, 'desktop/node_modules/typescript/bin/tsc'), '-p', path.join(root, 'integrations/soul-community/tsconfig.json'), '--noEmit', 'false', '--module', 'Node16', '--moduleResolution', 'Node16', '--rootDir', root, '--outDir', workerOutput]);
+    worker = require(path.join(workerOutput, 'integrations/soul-community/src/index.js')).default;
   }
   const call = async (method, pathname = '/v1/builds', body, token = 'b'.repeat(64), headers = {}) => worker.fetch(new Request(`https://community.example${pathname}`, { method,
     headers: { 'Content-Type': 'application/json', 'X-Delete-Token': token, Authorization: `Bearer ${token}`, ...headers }, ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }) }), env);

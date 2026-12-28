@@ -49,13 +49,13 @@ def add_new_base_panels(heroes: list[dict]) -> list[int]:
 
     added: list[dict] = []
     for hero in heroes:
-        hero_id = str(hero["id"])
-        if hero_id in records:
+        record_key = str(hero["id"])
+        if record_key in records:
             continue
         base = hero.get("base")
         if not base or any(not isinstance(base.get(key), (int, float)) for key in
                            ("hp", "attack", "defense", "speed", "crit", "critDamage", "hit", "resist")):
-            raise ValueError(f"New shikigami {hero['name']} ({hero_id}) has no complete official base panel")
+            raise ValueError(f"New shikigami {hero['name']} ({record_key}) has no complete official base panel")
         added.append({
             "id": hero["id"],
             "name": hero["name"],

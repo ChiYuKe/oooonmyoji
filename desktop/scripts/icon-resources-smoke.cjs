@@ -9,12 +9,12 @@ app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'
 protocol.registerSchemesAsPrivileged([{scheme:'onmyoji-resource',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
 let fixture, win;
 app.whenReady().then(async()=>{
-  const {ProjectService} = require('../dist-electron/main/projectService');
+  const {ProjectResources} = require('../dist-electron/main/projectResources');
   const {SoulService} = require('../dist-electron/main/soulService');
   fixture = fs.mkdtempSync(path.join(out,'pack-only-'));
   fs.mkdirSync(path.join(fixture,'resources'));
-  originalFs.copyFileSync(path.join(project,'resources/onmyoji-icons.asar'),path.join(fixture,'resources/onmyoji-icons.asar'));
-  const service = new ProjectService(fixture);
+  originalFs.copyFileSync(path.join(project,'artifacts/resources/onmyoji-icons.asar'),path.join(fixture,'resources/onmyoji-icons.asar'));
+  const service = new ProjectResources(fixture);
   const requests = [];
   let count = 0;
   for (const folder of ['hero-icons','skill-icons','soul-icons']) {
@@ -46,9 +46,9 @@ app.whenReady().then(async()=>{
   fs.writeFileSync(html,'<!doctype html><body style="background:#222"></body>'); await win.loadFile(html);
   const decoded = await win.webContents.executeJavaScript(`(async()=>{const paths=${JSON.stringify(requests)}; for(const path of paths){const img=new Image(); img.src='onmyoji-resource://project/'+path; await img.decode(); if(!img.naturalWidth)throw Error(path); document.body.append(img);}for(const entry of ${JSON.stringify(data)}){const img=new Image();img.src=entry.dataUrl;await img.decode();const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);c.toDataURL('image/png');}return paths.length;})().catch(error=>({message:error.message,name:error.name}))`);
   assert.equal(decoded,3,JSON.stringify(decoded));
-  const actual = new ProjectService(project);
+  const actual = new ProjectResources(project);
   assert.ok(!(await actual.listAssets()).some(a=>/^assets\/(hero|skill|soul)-icons\//.test(a.path)));
-  assert.ok(!(await actual.listContentFolders()).some(a=>/^assets\/(hero|skill|soul)-icons$/.test(a)));
+  assert.ok(!(await actual.listAssetFolders()).some(a=>/^assets\/(hero|skill|soul)-icons$/.test(a)));
   console.log(JSON.stringify({ok:true,packedImages:count,decoded,offlineCache:true,templatesExcludeIcons:true}));
 }).catch(error=>{console.error(error?.stack || error?.message || String(error));process.exitCode=1;}).finally(()=>{
   win?.destroy();

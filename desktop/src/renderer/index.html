@@ -15,14 +15,19 @@
   <script src="/theme/theme.js"></script>
   <link rel="stylesheet" href="/workbench/workbench.css">
 </head>
-<body>
+<body class="studio-shell">
   <div id="app" class="app-shell">
     <div class="custom-titlebar">
-      <img class="titlebar-icon" src="./assets/onmyoji-icon.png" alt="AutoFlow Studio" draggable="false" />
+      <div class="studio-navigation">
+        <button type="button" id="studio-toggle" aria-controls="studio-rail" aria-expanded="true" aria-label="切换侧栏"><i data-lucide="panel-left"></i></button>
+        <button type="button" id="studio-back" aria-label="后退" disabled><i data-lucide="chevron-left"></i></button>
+        <button type="button" id="studio-forward" aria-label="前进" disabled><i data-lucide="chevron-right"></i></button>
+      </div>
       <nav class="titlebar-menu" aria-label="主菜单">
         <div class="menu-root">
           <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">编辑</button>
           <div class="titlebar-dropdown" role="menu">
+            <button type="button" role="menuitem" data-python-command="edit"><span>编辑脚本</span></button>
             <button type="button" role="menuitem" data-python-command="new"><span>新建脚本</span></button>
             <button type="button" role="menuitem" data-python-command="save"><span>保存脚本</span><kbd>Ctrl+S</kbd></button>
             <button type="button" role="menuitem" data-python-command="check"><span>检查脚本</span><kbd>Ctrl+Enter</kbd></button>
@@ -31,15 +36,17 @@
           </div>
         </div>
         <div class="menu-root">
-          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">窗口</button>
+          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">工作台</button>
           <div class="titlebar-dropdown" role="menu">
-            <button type="button" role="menuitemcheckbox" data-workbench-panel="overview" aria-checked="true" disabled><span>Python 脚本</span><span class="menu-check">✓</span></button>
+             <button type="button" role="menuitemcheckbox" data-workbench-panel="overview" aria-checked="true" disabled><span>Python 脚本</span><span class="menu-check">✓</span></button>
+             <button type="button" role="menuitemcheckbox" data-workbench-panel="contentBrowser" aria-checked="false"><span>内容浏览器</span><span class="menu-check">✓</span></button>
             <button type="button" role="menuitemcheckbox" data-workbench-panel="settings" aria-checked="true"><span>设置</span><span class="menu-check">✓</span></button>
             <button type="button" role="menuitemcheckbox" data-workbench-panel="onmyojiTeamBuilder" aria-checked="false"><span>式神图鉴</span><span class="menu-check">✓</span></button>
             <button type="button" role="menuitemcheckbox" data-workbench-panel="soulCalculator" aria-checked="false"><span>御魂计算</span><span class="menu-check">✓</span></button>
             <button type="button" role="menuitemcheckbox" data-workbench-panel="soulOptimizer" aria-checked="false"><span>御魂配装</span><span class="menu-check">✓</span></button>
             <button type="button" role="menuitemcheckbox" data-workbench-panel="duelPrediction" aria-checked="false"><span>对弈竞猜</span><span class="menu-check">✓</span></button>
             <button type="button" role="menuitemcheckbox" data-workbench-panel="soulCommunityUpload" aria-checked="false"><span>上传御魂方案</span><span class="menu-check">✓</span></button>
+            <button type="button" role="menuitemcheckbox" data-workbench-panel="runConfig" aria-checked="true"><span>运行参数</span><span class="menu-check">✓</span></button>
             <button type="button" role="menuitemcheckbox" data-workbench-panel="runtime" aria-checked="true"><span>运行日志</span><span class="menu-check">✓</span></button>
             <div class="menu-separator" role="separator"></div>
             <button type="button" role="menuitem" data-dock-command="popoutActive"><span>当前模块移到独立窗口</span><kbd>Shift+F6</kbd></button>
@@ -64,6 +71,7 @@
             <button type="button" role="menuitem" data-app-command="onmyojiTeamBuilder"><span>式神图鉴</span></button>
             <button type="button" role="menuitem" data-app-command="soulCalculator"><span>御魂计算</span></button>
             <button type="button" role="menuitem" data-app-command="soulOptimizer"><span>御魂配装</span></button>
+            <button type="button" role="menuitem" data-app-command="soulSpeed"><span>速度计算</span></button>
             <button type="button" role="menuitem" data-app-command="duelPrediction"><span>对弈竞猜</span></button>
           </div>
         </div>
@@ -89,10 +97,14 @@
         <button id="window-close" class="window-control close" title="关闭" aria-label="关闭"><i data-lucide="x"></i></button>
       </div>
     </div>
+    <nav id="studio-rail" aria-label="工作台导航"></nav>
+    <div id="studio-divider" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="studio-rail" aria-label="导航栏宽度" aria-description="拖动调整宽度，双击重置" title="拖动调整宽度，双击重置"><span aria-hidden="true"></span></div>
     <main class="workbench-frame-shell">
       <div id="workbench-frame" class="workbench-frame" aria-label="顶层模块工作区"></div>
       <div id="workbench-module-store" class="workbench-module-store">
-        <!-- @include: features/overview/template.html -->
+         <!-- @include: features/overview/template.html -->
+        <!-- @include: features/overview/script-browser-template.html -->
+        <!-- @include: features/overview/run-config-template.html -->
         <section id="module-runtime" class="dock-module runtime-module">
           <iframe id="runtime-log-frame" title="结构化运行日志" src="./runtime-log/index.html"></iframe>
         </section>
@@ -108,6 +120,7 @@
         <!-- @include: features/settings/template.html -->
       </div>
     </main>
+    <footer class="studio-status"><div class="studio-status-left"><span id="studio-state" role="status">状态：就绪</span><span id="studio-content-status" class="studio-content-status"></span></div><span>AutoFlow Studio</span></footer>
 
     <div id="impact-confirm-modal" class="impact-confirm-modal hidden" role="presentation" aria-hidden="true">
       <section class="impact-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="impact-confirm-title">

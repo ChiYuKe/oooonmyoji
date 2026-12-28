@@ -158,7 +158,7 @@ function actionLabel(actorId: string, skillId: string, label: (id: string) => st
     const heroName = soulCatalog.heroes.find(hero => String(hero.id) === fallback[1])?.name ?? '该式神';
     return `${actorLabel}使用通用普攻（${heroName}的技能规则尚未迁移）。`;
   }
-  const actorName = actorLabel.split('·').at(-1) ?? actorLabel;
+  const actorName = actorLabel.replace(/^(?:蓝方|红方)·/, '');
   const hero = soulCatalog.heroes.find(profile => profile.name === actorName);
   const skills = hero ? heroSkillsCatalog.heroes[hero.id]?.skills ?? [] : [];
   const skill = [...skills, ...skills.flatMap(item => item.extraSkills)].find(item => String(item.id) === skillId);

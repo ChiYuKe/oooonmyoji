@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from hashlib import sha256
+from pathlib import Path
 from typing import Any, Callable
 
 from mcp.server import MCPServer
@@ -11,7 +12,7 @@ from ..exceptions import ConfigError
 from ..runtime.scripts import read_source, script_path
 from ..sdk.authoring import describe_sdk, inspect_source, list_scripts
 from .approval import ApprovalBroker, RISK_READ, RISK_WRITE
-from .files import FileError, ProjectFiles
+from .files import FileError, ProjectFiles, ScriptWrite
 
 GUIDE = """Python 脚本入口位于 scripts/。先查询 get_script_sdk，用 check_python_script 静态检查源码和参数。
 用 list_python_scripts 和 read_python_script 读取现有入口。保存前提供完整源码，覆盖时必须带上读取版本的 expected_hash。
@@ -63,14 +64,26 @@ def register_script_tools(server: MCPServer, broker: Callable[[], ApprovalBroker
         checked = inspect_source(name, source.encode("utf-8"))
         if "error" in checked:
             return {"ok": False, **checked}
+        files = ProjectFiles(root)
+        try:
+            pending = ScriptWrite(files, 'scripts/' + name)
+        except FileError as exc:
+            return exc.payload()
         denied = authorize("save_python_script", RISK_WRITE, f"保存可执行脚本 scripts/{name}",
                            name=name, source=source, expected_hash=expected_hash, hash=checked["hash"])
         if denied:
             return denied
-        # Match ScriptFiles.save in Electron. Acquire after approval, before reading the revision.
+        try:
+            with pending:
+                return save_locked(files, name, source, expected_hash, path)
+        except FileError as exc:
+            return exc.payload()
+
+    def save_locked(files: ProjectFiles, name: str, source: str, expected_hash: str | None, path: Path) -> dict[str, Any]:
+        root = files.project_root
         if script_path(root, name) != path:
             raise ConfigError("脚本位置已改变")
-        lock = path.with_name(f".{name}.lock")
+        lock = path.with_name(f".{path.name}.lock")
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
             lock.mkdir()
@@ -86,7 +99,7 @@ def register_script_tools(server: MCPServer, broker: Callable[[], ApprovalBroker
                     source = source.replace("\r\n", "\n").replace("\n", "\r\n")
             if script_path(root, name) != path:
                 raise ConfigError("脚本位置已改变")
-            result = ProjectFiles(root).write_text("scripts/" + name, source, overwrite=expected is not None, expected=expected)
+            result = files.write_locked("scripts/" + name, source, overwrite=expected is not None, expected=expected)
             if result.get("ok"):
                 result["hash"] = sha256(source.encode("utf-8")).hexdigest()
             return result

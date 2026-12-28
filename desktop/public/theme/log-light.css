@@ -125,40 +125,6 @@
 :root[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
     background-color: #cfcfcf
 }
-:root[data-theme="light"] #topbar {
-    background: #efefef
-}
-:root[data-theme="light"] .source-tabs {
-    background: #efefef
-}
-:root[data-theme="light"] .source-dot, :root[data-theme="light"] #status-dot {
-    background: #cccccc
-}
-:root[data-theme="light"] #progress span {
-    background: #cccccc
-}
-:root[data-theme="light"] .step-row {
-    border-bottom: 1px solid #dfdfdf;
-    --row-color: #696969
-}
-:root[data-theme="light"] .step-overview:hover {
-    background: #ebebeb
-}
-:root[data-theme="light"] .step-chevron {
-    color: #696969
-}
-:root[data-theme="light"] .step-facts {
-    color: #696969
-}
-:root[data-theme="light"] .step-details {
-    background: #f0f0f0
-}
-:root[data-theme="light"] .detail-value {
-    color: #3f3f3f
-}
-:root[data-theme="light"] #engine-output {
-    color: #474747
-}
 :root[data-theme="light"] #lightbox {
     background: rgba(251, 251, 251, 0.929)
 }

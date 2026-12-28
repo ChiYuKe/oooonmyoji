@@ -1,0 +1,73 @@
+/* Shared window chrome. Keep the canvas itself free of padding and borders:
+   ROI, tap and annotation coordinates use the stage's full client rectangle. */
+#app:is(.vision-app, .workflow-test-app) {
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  font-variant-numeric: tabular-nums;
+}
+#app.vision-app { grid-template-rows: 34px minmax(0, 1fr); }
+#app.workflow-test-app { grid-template-rows: 34px auto minmax(0, 1fr) 24px; }
+#app .custom-titlebar { height: 34px; background: var(--ui-panel); border: 0; }
+#app .window-control { width: 46px; height: 34px; }
+#app :is(.vision-title-text, .test-window-title) { font-size: 13px; }
+#app .vision-dot { box-shadow: none; }
+#app :is(.vision-layout, .live-layout) {
+  grid-template-rows: auto minmax(0, 1fr) 24px;
+  background: var(--ui-bg);
+  border-radius: 16px 16px 0 0;
+}
+#app :is(.vision-toolbar, .live-stepbar, .test-command-strip) {
+  min-height: 56px;
+  padding: 10px 16px;
+  background: var(--ui-bg);
+  border: 0;
+}
+#app :is(.vision-toolbar, .test-command-strip) { flex-wrap: wrap; border-radius: 16px 16px 0 0; }
+#app .vision-mode { padding: 3px; background: var(--ui-surface); border: 0; border-radius: 8px; }
+#app .vision-mode-btn { height: 30px; padding-inline: 14px; border: 0; border-radius: 6px; background: transparent; }
+#app .vision-mode-btn:hover:not(.active) { background: var(--ui-hover); }
+#app :is(.vision-mode-btn.active, .vision-command.active, .live-step-item.current, .vision-match-list li.selected) {
+  background: var(--ui-selected);
+  color: var(--ui-selected-text);
+  box-shadow: none;
+}
+#app :is(.vision-command, .vision-btn:not(.danger), .vision-row input:not([type=checkbox]), .vision-inline select, .live-interval select) {
+  min-height: 30px;
+  border-radius: 6px;
+  border-color: var(--ui-line);
+}
+#app :is(.vision-command.primary, .test-command-strip .test-primary):enabled {
+  background: var(--ui-focus);
+  color: var(--ui-on-primary);
+  border-color: transparent;
+}
+#app :is(.vision-command.primary, .test-command-strip .test-primary):enabled:hover {
+  background: var(--ui-primary-hover);
+}
+#app .vision-body { grid-template-columns: minmax(0, 1fr) clamp(330px, 28vw, 420px); gap: 16px; padding: 4px 16px 16px; }
+#app :is(.vision-stage, .vision-template-preview, .screenshot-stage) {
+  background: repeating-conic-gradient(var(--ui-field) 0 25%, var(--ui-panel) 0 50%) 0 0 / 24px 24px;
+  border-radius: 9px;
+}
+#app .vision-stage-mask { background: color-mix(in srgb, var(--ui-bg) 42%, transparent); }
+#app .vision-side { padding: 0 14px; background: var(--ui-panel); border: 1px solid var(--ui-line); border-radius: 10px; }
+#app .vision-card { margin: 0; padding: 14px 0; border: 0; border-radius: 0; background: transparent; }
+#app .vision-card:not(.hidden) ~ .vision-card { border-top: 1px solid var(--ui-line); }
+#app .vision-card h3 { font-size: 14px; margin-bottom: 10px; }
+#app .vision-card-head { margin-bottom: 8px; }
+#app .vision-card-head h3 { margin: 0; }
+#app .live-step-item:not(.current) { color: var(--ui-text); }
+#app .live-step-item:is(.current, .next) .live-step-role { color: var(--ui-focus); }
+#app .live-step-item.next { background: var(--ui-surface); }
+#app .live-workflow { font-size: 16px; font-weight: 600; }
+#app .vision-pre:not(:empty) { margin-top: 10px; }
+#app .test-workspace { margin: 0 12px 12px; background: var(--ui-bg); }
+#app .configuration { border-radius: 10px; overflow: hidden; border: 1px solid var(--ui-line); }
+#app .test-panel-title { padding-inline: 14px; font-size: 13px; }
+#app :is(.vision-statusbar, .test-status) { padding-inline: 16px; font-size: 12px; color: var(--ui-muted); background: var(--ui-surface); border: 0; }
+@media (max-width: 1080px), (max-height: 680px) {
+  #app .vision-body { padding: 0 10px 10px; gap: 10px; }
+  #app :is(.vision-toolbar, .live-stepbar, .test-command-strip) { padding: 6px 10px; gap: 5px; min-height: 46px; }
+  #app .vision-sep { display: none; }
+  #app .vision-card { padding-block: 10px; }
+}

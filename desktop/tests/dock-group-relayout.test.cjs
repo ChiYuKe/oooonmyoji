@@ -59,6 +59,7 @@ function stubDom() {
 function makeGroup(id, log, { throws = false } = {}) {
   return {
     id,
+    element: { classList: { contains: () => false } },
     header: { hidden: false },
     relayout: () => {
       if (throws) throw new Error(`group ${id} is being disposed`);

@@ -1,0 +1,45 @@
+dialog.step-capture {
+  width: min(1140px, 94vw, calc((100vh - 156px) * 16 / 9));
+  min-width: min(420px, 92vw);
+  max-height: 95vh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 18px 60px #0006;
+  font-size: 13px;
+}
+.step-capture::backdrop { background: #0009; }
+.step-capture :is(header, footer) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.step-capture :is(strong, output) { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+.step-capture output { font-size: 12px; font-variant-numeric: tabular-nums; }
+.step-capture button {
+  background: var(--bg);
+  color: inherit;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--ui-control-radius);
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.step-capture button[data-confirm] { background: var(--ui-focus); color: var(--ui-on-primary); }
+.step-capture button:enabled:hover { border-color: var(--ui-focus); }
+.step-capture button[data-confirm]:enabled:hover { background: var(--ui-primary-hover); }
+.step-capture button:disabled { opacity: .48; cursor: default; }
+.step-capture-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  background: var(--bg);
+  user-select: none;
+}
+.step-capture-stage canvas { width: 100%; height: auto; cursor: crosshair; touch-action: none; }
+.step-capture [hidden] { display: none; }

@@ -1,6 +1,6 @@
-import type { OnmyojiDesktopApi, RuntimeInstance, SoulInstance } from '../../../../shared/contracts';
+import type { StudioApi, RuntimeInstance, SoulInstance } from '../../../../shared/contracts';
 import type { SoulRecord, SoulSnapshot } from '../../../../shared/souls';
-import { instanceLabel } from '../../workflow/instance-picker';
+import { instanceLabel } from '../../../ui/instance-picker';
 import { SoulGrid } from '../inventory/grid';
 import { installSoulFilterView, selectedSoulFilterValues } from '../components/filter-view';
 import { installSoulDetailWindow } from '../components/detail-window';
@@ -13,7 +13,7 @@ import { renderSoulDetail } from '../components/detail-render';
 export { formatSoulAttribute } from '../components/detail-render';
 
 const SELECTION_KEY = 'onmyoji-studio.souls.instance';
-type SoulApi = Pick<OnmyojiDesktopApi, 'listSoulInstances' | 'fetchSouls' | 'loadSouls' | 'cancelSoulFetch' | 'onSoulFetchProgress' | 'readLayout' | 'writeLayout'>;
+type SoulApi = Pick<StudioApi, 'listSoulInstances' | 'fetchSouls' | 'loadSouls' | 'cancelSoulFetch' | 'onSoulFetchProgress' | 'readLayout' | 'writeLayout'>;
 
 /** Snapshot ownership stays with the instance, independent of workflow selection. */
 export class SoulCalculatorState {

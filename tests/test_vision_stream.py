@@ -130,8 +130,16 @@ def test_stream_emits_ready_and_downscaled_frames(tmp_path: Path) -> None:
 
 def test_stream_answers_match_tap_and_interval_commands(tmp_path: Path) -> None:
     sink: list[dict] = []
-    stream, device, image, template = make_stream(tmp_path, sink)
-    cv2.imwrite(str(tmp_path / "texture.png"), template)
+    project = tmp_path / "中文项目"
+    project.mkdir()
+    stream, device, image, template = make_stream(project, sink)
+    # Windows 上 cv2.imwrite 可能无法写入中文路径，由 pathlib 负责文件读写。
+    path = project / "texture.png"
+    ok, encoded = cv2.imencode(".png", template)
+    assert ok
+    path.write_bytes(encoded.tobytes())
+    decoded = cv2.imdecode(np.frombuffer(path.read_bytes(), dtype=np.uint8), cv2.IMREAD_COLOR)
+    np.testing.assert_array_equal(decoded, template)
 
     stream._frame = image
     commands: queue.Queue = queue.Queue()

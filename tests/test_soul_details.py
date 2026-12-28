@@ -5,7 +5,7 @@ from pathlib import Path
 
 from src.oooonmyoji.souls.acquisition import normalize_record
 from src.oooonmyoji.souls.details import enrich
-from src.oooonmyoji.souls.memory import Objects
+from src.oooonmyoji.souls.memory import Objects, Reader
 
 
 class SoulDetailsTests(unittest.TestCase):
@@ -64,6 +64,32 @@ class SoulDetailsTests(unittest.TestCase):
                 record = {**record, 'equipId': 180001}
                 self.assertIsNone(enrich(normalize_record('sample', record), record, tables)['position'])
 
+    def test_table_dict_requires_real_dict_layout(self):
+        class Memory(Reader):
+            def __init__(self):
+                self.symbols = {'PyDict_Type': 0x2000}
+                self.data = {
+                    0x1000: struct.pack('<6Q', 1, 0x3000, 1, 0, 0x4000, 0),
+                    0x3000 + 168: struct.pack('<Q', 1 << 29),
+                    0x4000: struct.pack('<QBBB13xQ', 1, 3, 3, 1, 1),
+                    0x4028: struct.pack('<QQ', 0x5000, 0x6000),
+                }
+
+            def read(self, address, size): return self.data[address][:size]
+            def text(self, address): return {0x5000: 'suit_n', 0x6000: '阴摩罗'}[address]
+
+        class TestObjects(Objects):
+            def type_name(self, address): return 'TableDict' if address == 0x1000 else 'str'
+
+        memory = Memory()
+        objects = TestObjects(memory)
+        self.assertEqual(objects.value(0x1000), {'suit_n': '阴摩罗'})
+        with self.assertRaisesRegex(ValueError, 'not dictionary'):
+            list(memory.dictionary_items(0x1000))
+        memory.data[0x3000 + 168] = struct.pack('<Q', 0)
+        with self.assertRaisesRegex(ValueError, 'TableDict 不是字典子类'):
+            objects.value(0x1000)
+
     def test_tagged_dictionary_reads_all_odd_pairs_and_pointer_tags(self):
         class Memory:
             def __init__(self):
@@ -84,4 +110,5 @@ class SoulDetailsTests(unittest.TestCase):
                          {'id': 300027, 'suit_n': '阴摩罗', 'icon': 'hscard_0027'})
 
 
-if __name__ == '__main__': unittest.main()
+if __name__ == '__main__':
+    unittest.main()

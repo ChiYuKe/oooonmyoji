@@ -13,15 +13,39 @@ jobs:
   python:
     name: Python（Lint / 类型 / 测试）
     runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: oooonmyoji
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: oooonmyoji
+      - uses: actions/checkout@v4
+        with:
+          repository: ChiYuKe/autoflow-device-sdk
+          ref: 1cf99cc5503286339a93fb24a86ca35611604615
+          path: autoflow-device-sdk
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements-dev.txt
+          cache-dependency-path: |
+            oooonmyoji/config/requirements/*.txt
+            autoflow-device-sdk/pyproject.toml
+      - name: 创建独立 Python 环境
+        shell: pwsh
+        run: |
+          $venv = Join-Path $env:RUNNER_TEMP 'autoflow-ci'
+          python -m venv $venv
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Join-Path $venv 'Scripts' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: 安装开发依赖
-        run: python -m pip install -r requirements-dev.txt
+        run: python -m pip install "setuptools>=77" wheel -r config/requirements/dev.txt
+      - name: 从本地源码安装固定版本 AutoFlow
+        run: python tests/tools/install_autoflow.py
+      - name: 验证已安装的命令行
+        run: python -I -m autoflow --help
       - name: Ruff
         run: ruff check .
       - name: Mypy

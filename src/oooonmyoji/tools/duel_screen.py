@@ -17,7 +17,7 @@ from ..devices.factory import connect_at_task_boundary
 from ..devices.protocol import frame_from_backend
 from ..runtime.instances import ensure_runtime_instance, expand_runtime_instances
 from ..vision.image import frame_to_bgr
-from ..vision.ocr import PaddleOcrEngine
+from ..vision.ocr import SharedOcrPool
 
 
 def _read_color_image(path: Path) -> Any | None:
@@ -161,7 +161,8 @@ def _analyze_image(config: Any, image: Any) -> dict[str, Any]:
     if not config.ocr.enabled:
         raise RuntimeError("请先在设置中启用 OCR")
     height, width = image.shape[:2]
-    engine = PaddleOcrEngine(
+    engine = SharedOcrPool(
+        timeout_seconds=config.ocr.request_timeout_seconds,
         language=config.ocr.language,
         use_gpu=config.ocr.use_gpu,
         min_confidence=config.ocr.min_confidence,

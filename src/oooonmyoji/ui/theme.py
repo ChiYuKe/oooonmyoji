@@ -1,7 +1,7 @@
 """Tk 端复用的桌面端主题 token。
 
 数值取自 `desktop/public/theme/theme.css` 的深色主题块（`data-theme="dark"`），
-本地 Tk 工具（MCP 审批弹窗、ROI 框选器）据此保持与主程序同一套炭黑层级与语义色。
+本地 Tk 工具（MCP 审批弹窗、ROI 框选器）据此保持与主程序同一套深色层级与语义色。
 修改配色时请先改 theme.css，再同步到这里；不要在 Tk 代码里硬编码颜色。
 """
 
@@ -11,24 +11,28 @@ import sys
 from typing import Any
 
 # 深色主题：与 theme.css 的 :root[data-theme="dark"] 一一对应。
+_PANEL = "#202630"
+_BG = "#1b2029"
+_SURFACE = "#293240"
+_FOCUS = "#76baff"
 DARK: dict[str, str] = {
-    "chrome": "#181818",
-    "canvas": "#202020",
-    "header": "#292929",
-    "selection": "#414141",
-    "selection_text": "#f2f2f2",
-    "bg": "#1c1c1c",
-    "panel": "#232323",
-    "field": "#191919",
-    "surface": "#303030",
-    "hover": "#383838",
-    "line": "#343434",
-    "text": "#dedede",
-    "muted": "#a8a8a8",
-    "focus": "#bfbfbf",
-    "border": "#484848",
-    "button": "#4a4a4a",
-    "button_hover": "#595959",
+    "chrome": _PANEL,
+    "canvas": _BG,
+    "header": _SURFACE,
+    "selection": "#283f59",
+    "selection_text": _FOCUS,
+    "bg": _BG,
+    "panel": _PANEL,
+    "field": "#161b23",
+    "surface": _SURFACE,
+    "hover": "#343f50",
+    "line": "#323b49",
+    "text": "#e2e8f2",
+    "muted": "#a3afc2",
+    "focus": _FOCUS,
+    "border": "#50545d",
+    "button": "#3e4652",
+    "button_hover": "#4c5665",
     "button_text": "#ffffff",
     "scrollbar": "#4a4a4a",
     "scrollbar_hover": "#686868",
@@ -94,7 +98,7 @@ def enable_dark_titlebar(root: Any) -> bool:
     """让 Windows 用深色画这个窗口的标题栏（尽力而为，失败不影响功能）。
 
     主程序使用自绘标题栏（`--dark-chrome`），Tk 窗口仍由系统绘制标题栏；
-    打开沉浸式深色模式后，白条消失，窗口与主程序同一套炭黑层级。
+    打开沉浸式深色模式后，白条消失，窗口与主程序同一套深色层级。
     """
 
     if sys.platform != "win32":

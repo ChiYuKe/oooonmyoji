@@ -1,0 +1,102 @@
+/* The workbench tab strip and action row follow the dock, not the window. */
+.studio-shell #app .python-workspace > .py-actions {
+  position: relative;
+  gap: 6px 4px;
+  padding: 0;
+  margin-inline: 16px;
+}
+.studio-shell #app .python-workspace > .py-actions:has(.py-views:not([hidden])) {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  row-gap: 8px;
+}
+/* The active tab already names this view. Retain the heading for screen readers. */
+.studio-shell #app .py-actions > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.studio-shell #app .python-workspace .py-actions .py-modes:not([hidden]) {
+  flex: 0 0 100%;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+}
+.studio-shell #app .python-workspace .py-actions .py-modes button {
+  flex: none;
+  height: 46px;
+  padding-inline: 3px;
+  border-radius: 0;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.studio-shell #app .python-workspace .py-actions .py-modes button[aria-pressed=true] {
+  background: transparent;
+  box-shadow: inset 0 -2px var(--studio-accent);
+  font-weight: 600;
+}
+.studio-shell #app .python-workspace .py-actions > select {
+  position: absolute;
+  top: 8px;
+  left: 186px;
+  width: min(320px, 100% - 186px);
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--muted);
+  text-overflow: ellipsis;
+}
+.studio-shell #app .py-actions > select option { color: var(--text); background: var(--surface); }
+.studio-shell #app .python-workspace .py-actions .py-views:not([hidden]) {
+  flex: 0 0 auto;
+  margin-right: auto;
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+}
+.studio-shell #app .python-workspace .py-actions .py-views button { min-width: clamp(66px, 9cqw, 94px); }
+.studio-shell #app .python-workspace .py-actions > button {
+  padding-inline: clamp(6px, 1cqw, 13px);
+  border-color: transparent;
+  background: transparent;
+  white-space: nowrap;
+}
+.studio-shell #app .python-workspace .py-actions > :is(select,button):enabled:hover,
+.studio-shell #app .python-workspace .py-actions .py-views button[aria-pressed=false]:enabled:hover,
+.studio-shell #app .python-workspace .py-commands .py-schedule > button:enabled:hover {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+.studio-shell #app .python-workspace .py-actions .py-modes button[aria-pressed=false]:hover { color: var(--text); }
+.studio-shell #app .python-workspace > footer.py-commands {
+  margin-inline: 0;
+  gap: 10px;
+  min-height: 60px;
+  padding: 8px 16px;
+}
+.studio-shell #app .python-workspace > .py-home + footer.py-commands {
+  order: -1;
+  border-top: 0;
+  border-bottom: 1px solid var(--border);
+}
+.studio-shell #app .python-workspace .py-commands .py-schedule > button { border-color: transparent; }
+.studio-shell #app .python-workspace .py-commands > button.py-primary { min-width: clamp(132px, 17cqw, 190px); }
+.studio-shell #app .python-workspace .py-commands .py-status { overflow-wrap: anywhere; }
+@container (max-width: 630px) {
+  .studio-shell #app .python-workspace > .py-actions { margin-inline: 9px; gap: 4px 2px; }
+  .studio-shell #app .python-workspace .py-actions > button { padding-inline: 4px; font-size: 12px; }
+  .studio-shell #app .python-workspace .py-actions .py-views button { min-width: 52px; padding-inline: 5px; }
+  .studio-shell #app .python-workspace > footer.py-commands { gap: 5px; padding: 6px 9px; min-height: 56px; }
+  .studio-shell #app .python-workspace .py-commands > button.py-primary,
+  .studio-shell #app .python-workspace .py-commands .py-schedule > button { min-width: auto; padding-inline: 10px; }
+}
+@container (max-width: 480px) {
+  .studio-shell #app .python-workspace .py-actions .py-views:not([hidden]) { margin-right: 0; }
+  .studio-shell #app .python-workspace .py-actions .py-modes button { height: 40px; font-size: 13px; }
+  .studio-shell #app .python-workspace .py-actions > select { top: 5px; left: 146px; width: calc(100% - 146px); }
+}

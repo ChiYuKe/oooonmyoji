@@ -94,20 +94,22 @@ export function installSoulWorkspace(host: HTMLElement, calculate: HTMLElement, 
   };
   let restoring = true, disposed = false;
   const saved = storage.readLayout(LAYOUT_KEY);
+  let restored = false;
   if (saved) {
     try {
       const layout = JSON.parse(saved);
       const panels = Object.keys(layout.panels ?? {});
       if (panels.some(page => page !== 'calculate' && page !== 'community' && page !== 'speed')) throw new Error('未知御魂布局');
       stripHiddenGroupHeaders(layout); api.fromJSON(layout);
+      restored = true;
     } catch { api.clear(); }
   }
-  let balanceInitialPair = !api.totalPanels;
-  if (balanceInitialPair) { add('calculate'); add('community'); }
-  if (!api.getPanel('speed')) add('speed');
+  let balanceInitialPair = !restored;
+  if (balanceInitialPair) { add('calculate'); add('community'); add('speed'); }
   restoring = false;
   const save = (): void => { if (!restoring && !disposed) storage.writeLayout(LAYOUT_KEY, JSON.stringify(api.toJSON())); };
-  const changes = [api.onDidLayoutChange(save), api.onDidActivePanelChange(save)];
+  const changes = [api.onDidLayoutChange(save), api.onDidActivePanelChange(save),
+    api.onDidPopoutGroupPositionChange(save), api.onDidPopoutGroupSizeChange(save), api.onDidMaximizedGroupChange(save)];
   const layout = (): void => {
     if (!disposed && container.clientWidth && container.clientHeight) {
       api.layout(container.clientWidth, container.clientHeight);

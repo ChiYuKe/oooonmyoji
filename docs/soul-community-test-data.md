@@ -16,15 +16,15 @@
 先在 `desktop` 目录运行 `npm run build:renderer-tests`，再从项目根目录运行：
 
 ```powershell
-node cloudflare/soul-community/scripts/seed-test-builds.cjs
-node cloudflare/soul-community/scripts/verify-test-builds.cjs
+node integrations/soul-community/scripts/seed-test-builds.cjs
+node integrations/soul-community/scripts/verify-test-builds.cjs
 ```
 
 生成脚本只写入本机 `artifacts/soul-community-test-data`。生成时会用真实 SQLite 检查标准属性、重复导入不会新增重复记录，以及清理不会删除其他用户的数据。验证脚本只读取线上公开接口，核对全部配置、多页加载、搜索、套装和主属性筛选、目标评分比对。数据清单为 `manifest.json`，线上验证结果为 `verification.json`。
 
 ## 导入或清理这一批数据
 
-在 `cloudflare/soul-community` 目录使用现有 Wrangler 身份执行：
+在 `integrations/soul-community` 目录使用现有 Wrangler 身份执行：
 
 ```powershell
 node node_modules/wrangler/bin/wrangler.js d1 execute DB --remote --file ../../artifacts/soul-community-test-data/seed.sql

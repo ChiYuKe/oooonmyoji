@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 2,
+  "platform": "win32-x64",
+  "variants": [
+    {
+      "id": "cpu",
+      "label": "CPU 通用版",
+      "description": "兼容所有 Windows 电脑，稳定且无需独立显卡。",
+      "accelerator": "cpu",
+      "version": "0.1.0-cpu.1",
+      "artifacts": [
+        {
+          "url": "https://github.com/ChiYuKe/oooonmyoji/releases/download/runtime-v0.1.0/AutoFlow-Studio-Runtime-win-x64-pure-cpu-0.1.0.zip",
+          "sha256": "5883bd7b5ba3ed90647af93ec41bd4c8a7d03e57c8cc2abedac09e272427abe2",
+          "size": 399794412
+        }
+      ]
+    },
+    {
+      "id": "gpu",
+      "label": "NVIDIA GPU 加速版",
+      "description": "适合带有 NVIDIA 显卡的电脑，可提升 OCR 处理速度。",
+      "accelerator": "nvidia",
+      "version": "0.1.0",
+      "artifacts": [
+        {
+          "url": "https://github.com/ChiYuKe/oooonmyoji/releases/download/runtime-v0.1.0/Onmyoji-Studio-Runtime-win-x64-cpu-0.1.0.zip",
+          "sha256": "c8deb56b8b8eeceb92bd70d57246456b40d2a4b6794a8cd3a6ea8febdf3c52d0",
+          "size": 1111872229
+        },
+        {
+          "url": "https://github.com/ChiYuKe/oooonmyoji/releases/download/runtime-v0.1.0/Onmyoji-Studio-Runtime-win-x64-gpu-cu12-core-0.1.0.zip",
+          "sha256": "3ce82dcb96084d986a25bb1cb20726af09fb17abd933b30cb6add18f9ebd4e31",
+          "size": 1320096979
+        },
+        {
+          "url": "https://github.com/ChiYuKe/oooonmyoji/releases/download/runtime-v0.1.0/Onmyoji-Studio-Runtime-win-x64-gpu-cu12-math-0.1.0.zip",
+          "sha256": "ff631739a0be386d5cbd5e5164a487e49b1853c04288383e60100d9c14aac337",
+          "size": 990749440
+        }
+      ]
+    }
+  ]
+}

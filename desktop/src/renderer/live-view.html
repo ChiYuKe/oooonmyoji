@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/settings/settings.css">
   <link rel="stylesheet" href="/theme/workbench-light.css">
   <link rel="stylesheet" href="/theme/theme.css">
+  <link rel="stylesheet" href="./tools/studio-tools.css">
   <script src="/theme/theme.js"></script>
 </head>
 <body>
@@ -42,7 +43,8 @@
         <span id="live-step-duration" class="live-step-duration"></span>
         <span class="live-spacer"></span>
         <label class="live-interval">刷新率
-          <select id="live-interval" aria-label="画面刷新率" title="预览帧的写入节奏。实际帧率还受运行时抓图节奏限制：工作流等待时抓图变慢，画面也会跟着变慢。">
+          <select id="live-interval" aria-label="画面刷新率" title="预览帧的写入节奏。实际帧率还受运行时抓图节奏限制：脚本等待时抓图变慢，画面也会跟着变慢。">
+            <option value="33">约 30 fps（33 ms）</option>
             <option value="100">10 fps（100 ms）</option>
             <option value="150">约 7 fps（150 ms）</option>
             <option value="250" selected>约 4 fps（250 ms）</option>
@@ -60,7 +62,7 @@
           <canvas id="live-canvas"></canvas>
           <div id="live-stage-mask" class="vision-stage-mask">
             <div class="vision-spinner"></div>
-            <span id="live-mask-text">等待工作流运行…</span>
+            <span id="live-mask-text">等待脚本运行…</span>
           </div>
           <div class="live-legend">
             <span class="live-legend-item roi">ROI</span>
@@ -109,7 +111,7 @@
               <span id="live-step-count" class="live-count">0</span>
             </div>
             <ol id="live-step-list" class="live-step-list"></ol>
-            <div id="live-step-empty" class="vision-muted">当前工作流没有任务步骤</div>
+            <div id="live-step-empty" class="vision-muted">当前脚本没有任务步骤</div>
             <div class="vision-muted">分支可能跳过步骤，循环可能重复执行。</div>
           </section>
 

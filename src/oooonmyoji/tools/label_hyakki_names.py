@@ -25,6 +25,7 @@ import json
 from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING, TypedDict
 
 import cv2
 import numpy as np
@@ -33,6 +34,9 @@ from ..devices.coordinates import CoordinateMapper
 from ..devices.protocol import DeviceFrame
 from ..vision.yolo import YoloDetector
 
+if TYPE_CHECKING:
+    from PIL.ImageFont import FreeTypeFont
+
 REFERENCE_WIDTH, REFERENCE_HEIGHT = 1920, 1080
 # Mirrors prepare_hyakki_candidates: keep pre-game UI and the stationary player
 # sprite out of the proposals regardless of where a box came from.
@@ -40,6 +44,19 @@ TOP_UI_HEIGHT = 180
 PLAYER_REGION_X = (790, 1110)
 PLAYER_REGION_Y = 520
 SPLITS = ("train", "val")
+
+
+class _BoxEntry(TypedDict):
+    box: list[int]
+    source: str
+    confidence: float | None
+
+
+class _ClusterRecord(TypedDict):
+    id: str
+    gallery: str
+    tracks: list[str]
+    boxes: int
 
 
 def read_image(path: Path) -> np.ndarray | None:
@@ -69,11 +86,13 @@ def spatial_filter(box: Sequence[float]) -> bool:
 
 
 def merge_proposals(motion_boxes: list[tuple[int, int, int, int]], model_entries: list[tuple[Sequence[float], float]],
-                    *, iou_threshold: float = 0.5) -> list[dict]:
+                    *, iou_threshold: float = 0.5) -> list[_BoxEntry]:
     """Union both box sources; overlapping motion boxes confirm the model box."""
 
-    entries = [{"box": [int(round(value)) for value in box], "source": "model", "confidence": float(confidence)}
-               for box, confidence in model_entries]
+    entries: list[_BoxEntry] = [
+        {"box": [int(round(value)) for value in box], "source": "model", "confidence": float(confidence)}
+        for box, confidence in model_entries
+    ]
     for box in motion_boxes:
         best_index, best_score = None, iou_threshold
         for index, entry in enumerate(entries):
@@ -335,7 +354,8 @@ def build_tracks(proposals: list[dict], *, link_iou: float = 0.15, height_ratio:
     return counter
 
 
-def cluster_tracks(proposals: list[dict], *, threshold: float, similarity_fn, descriptor_key: str) -> list[dict]:
+def cluster_tracks(proposals: list[dict], *, threshold: float,
+                   similarity_fn: Callable[[np.ndarray, np.ndarray], float], descriptor_key: str) -> list[dict]:
     """Cluster walking tracks (not single boxes) by their mean appearance."""
 
     tracks: dict[str, list[dict]] = {}
@@ -354,7 +374,7 @@ def cluster_tracks(proposals: list[dict], *, threshold: float, similarity_fn, de
 
 
 def write_cluster_artifacts(proposals: list[dict], clusters: list[dict], output: Path, *, thumb_size: int,
-                            threshold: float) -> tuple[list[dict], dict]:
+                            threshold: float) -> tuple[list[_ClusterRecord], dict]:
     """Track-row galleries + cluster records + a fresh review skeleton; ids c01.."""
 
     for stale in (output / "clusters").glob("*.jpg"):
@@ -363,7 +383,7 @@ def write_cluster_artifacts(proposals: list[dict], clusters: list[dict], output:
     members_by_track: dict[str, list[str]] = {}
     for proposal in proposals:
         members_by_track.setdefault(proposal["track"], []).append(proposal["member"])
-    cluster_records = []
+    cluster_records: list[_ClusterRecord] = []
     for number, cluster in enumerate(clusters, start=1):
         cluster_id = f"c{number:02d}"
         cell_ids: list[str] = []
@@ -429,6 +449,7 @@ def _collect_proposals(args: argparse.Namespace) -> tuple[list[dict], dict[str, 
                       if spatial_filter(box)]
             model_entries: list[tuple[Sequence[float], float]] = []
             if detector is not None:
+                assert mapper is not None
                 frame = DeviceFrame(width=REFERENCE_WIDTH, height=REFERENCE_HEIGHT, pixels=image, format="bgr")
                 for item in detector.detect(frame, mapper, confidence=args.confidence, device=args.device):
                     x1, y1, x2, y2 = item.box
@@ -506,7 +527,7 @@ def _reference_exemplars(against: Path) -> list[tuple[str, np.ndarray]]:
         entry = by_track[track_id]
         hists = []
         for proposal in entry["items"]:
-            if proposal["image"] != current_name:
+            if image is None or proposal["image"] != current_name:
                 current_name = proposal["image"]
                 split = proposal["split"]
                 image = read_image(candidates / "images" / split / current_name)
@@ -532,7 +553,7 @@ def run_cluster(args: argparse.Namespace) -> None:
                              key=_frame_index) for split in SPLITS}
     current_name, image, mask = None, None, None
     for proposal in payload["proposals"]:
-        if proposal["image"] != current_name:
+        if image is None or proposal["image"] != current_name:
             current_name = proposal["image"]
             image = read_image(candidates / "images" / proposal["split"] / current_name)
             if image is None:
@@ -582,7 +603,7 @@ def run_cluster(args: argparse.Namespace) -> None:
                       "labeling_dir": str(labeling.resolve())}, ensure_ascii=False, indent=2))
 
 
-def _load_font(size: int = 18):
+def _load_font(size: int = 18) -> FreeTypeFont | None:
     """CJK-capable font for review sheets; None falls back to ASCII labels."""
 
     try:
@@ -649,6 +670,7 @@ def run_apply(args: argparse.Namespace) -> None:
     overrides_applied = track_names_applied = 0
     for proposal in payload["proposals"]:
         member = proposal["member"]
+        name: str | None
         if member in overrides:
             overrides_applied += 1
             name = overrides[member]
@@ -715,8 +737,8 @@ def run_apply(args: argparse.Namespace) -> None:
             image = read_image(image_dir / image_name)
             if image is None:
                 continue
-            entries = [(item["box"], item["name"]) for item in by_frame[(split, image_name)]]
-            thumbs.append(named_thumbnail(image, entries))
+            labels = [(item["box"], item["name"]) for item in by_frame[(split, image_name)]]
+            thumbs.append(named_thumbnail(image, labels))
         if thumbs:
             while len(thumbs) % 3:
                 thumbs.append(np.full_like(thumbs[0], 60))
@@ -779,5 +801,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
 

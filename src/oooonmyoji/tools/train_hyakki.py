@@ -10,7 +10,8 @@ from pathlib import Path
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=Path("datasets/hyakki/candidates/dataset.yaml"))
-    parser.add_argument("--base", type=str, default="yolo11n.pt",
+    checkpoint = Path("datasets/hyakki/weights/yolo11n.pt")
+    parser.add_argument("--base", type=str, default=str(checkpoint) if checkpoint.is_file() else "yolo11n.pt",
                         help="local pretrained checkpoint or Ultralytics model ID")
     parser.add_argument("--epochs", type=int, default=50)
     parser.add_argument("--imgsz", type=int, default=640)
@@ -30,7 +31,7 @@ def main() -> None:
         import torch
         from ultralytics import YOLO
     except ImportError as exc:
-        parser.error(f"install CUDA PyTorch and requirements-yolo.txt first: {exc}")
+        parser.error(f"install CUDA PyTorch and config/requirements/yolo.txt first: {exc}")
     if not torch.cuda.is_available() and args.device != "cpu":
         parser.error("CUDA is unavailable; pass --device cpu to use CPU training")
     args.output.mkdir(parents=True, exist_ok=True)
@@ -40,7 +41,7 @@ def main() -> None:
                 workers=4, patience=15, seed=42, deterministic=True, plots=True, exist_ok=True,
                 pretrained=True, cache=False)
     weights = args.output / "hyakki-experimental" / "weights" / "best.pt"
-    metrics = model.val(data=str(args.data.resolve()), split="val", imgsz=args.imgsz, device=args.device)
+    metrics = model.val(project=str(args.output.resolve()), name="validation", data=str(args.data.resolve()), split="val", imgsz=args.imgsz, device=args.device)
     report = {"weights": str(weights.resolve()), "dataset": str(args.data.resolve()),
               "labels_status": status.get("status", "user_dataset"), "device": args.device,
               "map50": float(metrics.box.map50), "map50_95": float(metrics.box.map),

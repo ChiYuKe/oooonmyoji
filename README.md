@@ -4,45 +4,44 @@
 后端，提供视觉识别、PaddleOCR、原生 Python 脚本、多实例调度和
 本机 CLI。ADB 是显式配置的兼容后端，并只在任务边界作为原生后端的降级选项。
 
+## 从 GitHub 开始开发
+
+Windows x64 需安装带 py 启动器的 Python 3.12、Node.js 24 和 Git。在同一父目录执行以下命令。
+
+```powershell
+git clone https://github.com/ChiYuKe/autoflow-device-sdk.git
+git clone https://github.com/ChiYuKe/oooonmyoji.git
+cd oooonmyoji
+.\setup-dev.bat
+.\desktop\start-desktop.bat
+```
+
+初始化脚本会建立虚拟环境、安装可编辑 SDK 和桌面依赖，并在缺少本机配置时复制示例。基础开发不包含 OCR 模型及推理引擎。按需安装下文所列 GPU 依赖，或在虚拟环境中安装 `paddleocr==3.7.0 paddlepaddle==3.3.1` 并将 `ocr.use_gpu` 设为 false。两种 Paddle 后端请选择其一。
+
+在 `desktop` 目录运行 `npm run package:win:initial` 生成轻量安装包。安装程序使用仓库中固定的资源清单，用户可在首次运行时选择 CPU 或 GPU。离线版和便携版还需要准备本地嵌入式 Python、运行依赖及 OCR 模型。
+
 ## 新建脚本
 
 [Python SDK 调试与离线回放](docs/python-sdk.md) 介绍弹窗处理、模拟设备、截图回放和错误定位。
 
-推荐直接编写 [Python 脚本](scripts/README.md)。在 `scripts/` 新建文件并定义 `run(game, ...)`，参数默认值会生成桌面表单。桌面端启动即打开「Python 脚本」，可以直接新建、编辑和调试。Ctrl+Enter 检查当前草稿，Ctrl+S 保存。选择「截图回放」可以用本地截图离线验证，勾选实例后点「运行」会控制真实设备。Python 入口直接使用设备、识别和进程调度，不经过 OWF 编译或行为树。
+推荐直接编写 [Python 脚本](scripts/README.md)。在 `scripts/` 新建文件并定义 `run(game, ...)`，参数默认值会生成桌面表单。桌面端启动即打开「Python 脚本」，可以直接新建、编辑和调试。Ctrl+Enter 检查当前草稿，Ctrl+S 保存。选择「截图回放」可以用本地截图离线验证，勾选实例后点「运行」会控制真实设备。Python 入口直接使用设备、识别和进程调度。
 
 - [活动循环](scripts/活动循环.py) 展示单实例脚本。
 - [御魂](scripts/御魂.py) 和 [觉醒](scripts/觉醒.py) 共用 [组队操作](scripts/_party.py)。
 - 运行 `.venv/Scripts/python.exe -m src.oooonmyoji run-script 御魂.py --check --set 轮数=1` 可以离线检查入口和参数。正式运行会执行本机 Python 代码，请只选择可信脚本。
 
-[框架重构交接](docs/python-refactor-plan.md) 记录当前的测试范围和待清理模块。下文包含旧图编辑器的开发资料，新脚本请按上方 Python 入口编写。
+[文档索引](docs/README.md) · [架构与开发约定](docs/ARCHITECTURE.md)
 
 ## 目录结构
 
-- `src/oooonmyoji/`：设备、视觉识别、Action、工作流引擎和运行时源码。
-- `workflows/`：工作流文件，磁盘上只有一种格式——**`.owf` 文本**（图文档 v6）：节点自带坐标
-  `at`，执行流与数据流都写成顶层 `edges` 显式边；加载时编译回 Behavior Tree v4 执行，
-  运行时语义不变。旧的 v4 Behavior Tree JSON 与 v5 图文档 JSON **一律不再加载**，
-  用 `scripts/migrate_workflows_to_owf.py`（默认只预览，`--apply` 才写盘并删旧 `.json`）
-  显式迁移。语法与规范形式见 [工作流文本格式 v6](docs/workflow-dsl-v6.md)，
-  图语义见 [节点图文档 v5](docs/graph-document-v5.md)。
-  桌面端读写 `.owf` 已接线完成：编辑器直接打开、编辑、保存 `.owf`（落盘唯一出口是
-  `emitRuntimeDocument`，语法错误会带行号列号标出来）。
-  - `entrypoints/`：可直接运行的入口工作流（活动循环、多开、御魂双开、觉醒三开、鬼兵演武、个人 / 寮结界突破）。
-  - `subflows/`：只被入口引用的子流程（御魂与觉醒的队长 / 队员、结界突破单场）。
-  - `samples/`：示例与起步模板（百鬼夜行采集 / 观察、`new_workflow`）。
-  - `functions/`：桌面端「封装为功能」写出的可复用功能，按需创建。
-  - `generated/`：编辑器与工具生成的临时工作流。
-- `desktop/`：独立的 Electron 桌面端（AutoFlow Studio）——工作流编辑器、脚本概览、运行日志
-  与画面工具，见 [desktop/README.md](desktop/README.md)。
-- `assets/templates/`：按功能和实例分组的游戏模板图。
-- `config/`：示例配置和本机运行配置。
-- `plugins/actions/`：可选的可信本地 Action。
-- `tests/`：单元测试、集成测试和设备测试工具。
-- `scripts/` 存放可直接运行的 Python 任务和共享函数。
-- `extensions/vscode-owf/`：`.owf` 的 VS Code 语言支持扩展（着色 / 诊断 / 大纲 / 跳转 / 补全），
-  解析器复用桌面端实现，详见 [它的 README](extensions/vscode-owf/README.md)。
-- `docs/`：工作流规范、设计研究和实现记录。
-- `artifacts/`、`logs/`：本地运行产物，已被 Git 忽略。
+- `integrations/soul-community/`：Cloudflare Worker 和数据库迁移。
+- `artifacts/cache/`：Ruff、mypy 和 pytest 的本地缓存。
+- `datasets/hyakki/`：百鬼夜行训练数据，预训练权重放在 `weights/`，本地验证结果放在 `runs/`。
+- `scripts/`：业务入口和共享 Python 模块。
+- `src/oooonmyoji/`：脚本 SDK、调度、设备和视觉识别。
+- `desktop/`：Electron 工作台及打包工具。
+- `assets/`：模板、画面定义与图标资源。
+- `config/`：设备配置和按用途拆分的依赖清单。
 
 ## 安装和配置
 
@@ -50,17 +49,14 @@
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r config/requirements/base.txt
 ```
 
 PaddleOCR 3.x 需要同时安装 PaddleOCR 包和 PaddlePaddle 推理引擎，二者已
-一并列在 `requirements.txt` 中。当前使用 CUDA 12.9 GPU 推理包；首次创建
+一并列在 `config/requirements/base.txt` 中。当前使用 CUDA 12.9 GPU 推理包；首次创建
 OCR 引擎时会下载中文模型，并在 OCR 工作进程中共享一份模型。
 
-复制 `config/config.example.json` 为 `config/config.json`，然后填写 MuMu
-安装路径和任务输入。应用配置使用
-`schema_version: 2`；v1 配置会明确提示迁移。启动前会校验 JSON 类型、实例
-和任务引用、所有工作流、Action 参数、资源路径及时区。
+首次配置时将 `config/config.example.json` 复制为 `config/config.json`，按本机情况设置设备。已有配置无需覆盖。
 
 `mumu_path` 可以留空，底座会在常见 MuMu 安装目录中查找原生 DLL 和
 `adb.exe`；需要固定 ADB 可执行文件时填写 `adb_path` 的绝对路径。ADB
@@ -92,144 +88,33 @@ OCR 引擎时会下载中文模型，并在 OCR 工作进程中共享一份模�
 ## 桌面端运行
 
 日常使用统一从独立的 **AutoFlow Studio** 桌面端（`desktop/`，Electron）操作。它直接读取项目
-根目录的 `workflows/`、`assets/`、`config/` 和 Python 引擎，不依赖 VS Code 或旧插件；双击
+根目录的 `scripts/`、`assets/`、`config/` 和 Python 引擎，不依赖 VS Code 或旧插件；双击
 `desktop/start-desktop.bat`，或在 `desktop/` 下执行 `npm install` 后 `npm start`
 （开发模式 `npm run dev`），细节见 [desktop/README.md](desktop/README.md)。
 
 - **停止**：协作取消当前运行。
 - **运行日志**：查看步骤和奖励统计。
-- **脚本概览**：在“工作流编辑器”旁提供全部工作流卡片；每张卡片可单独配置输入参数，按勾选顺序建立队列、调整先后并连续执行，某项失败或手动停止时不再启动剩余项。
-- **任务卡片**：画布上的任务节点按 Action 清单的 `card.rows` 固定显示端点（如「等待模板」固定为 模板 / 超时 / 存在性 / 允许超时 / 识别区域 / 匹配阈值 / 多尺度搜索），上行是端点名，下行是可见的输入框/控件，点一下就在原位改值。
-- **校验错误直接标在卡片上**：画布自己跑工作流校验（按文档版本缓存，改一次算一次），出错的参数那一行当场标红——标签、引脚、值框一起红，悬停给出校验原文；节点级错误（例如 Task 没定义 Action）把卡片描边点红并在标题旁点一个红点。填上值/改好之后红色立刻消失，顶部「N 个问题」徽标同步（宿主推送的问题与画布本地的取较大值）。
-- **节点输出引用**：任务卡右侧有一个输出口（Task 在 Behavior Tree 里是叶子，没有执行流输出，这个口是数据口）。把它拖到别的节点的参数端点上即可写入只读引用 `{"ref": "nodes.<节点id>.output.<字段>"}`，画成金色虚线引用边；参数行显示 `← <源节点名>.<字段>`。落点按**行带**判定——光标压在哪一行就绑哪一行，拖拽中目标卡片和落点行会实时亮起。输出是数组时（如 `vision.match_template` 的匹配数组，或 `vision.wait_template` 输出里的 `matches`）会给「整体输出」和「第 1–4 项（含每项字段）」候选，所以数组输出也能喂给只收单个对象/数值的参数（写成 `nodes.<id>.output.0`、`nodes.<id>.output.matches.0.confidence`），落点有多个候选就弹菜单让你挑。类型实在不兼容时会明确提示「某参数不接受某节点的输出类型」。右键输出口可以复制字段引用、从这里开始连线、一次性断开全部引用；Alt 点击引用边（或参数行右键 → 断开引用）可解绑。
-- **断开连线**：**Alt + 左键**点在执行顺序连线上（或连线中点的序号徽标上）就直接断开父子关系，不用先选中；也可以双击连线断开，或点选后按 Delete。断开计入历史，Ctrl+Z 可撤销，并且不会顺手选中这条连线、也不会触发 Alt + 拖拽的平移。变量连线和节点输出引用边上的 Alt + 左键同样是直接解绑（拖拽重连的小圆点优先于断开）。
-- 工作流编辑器标题栏的播放按钮可运行当前打开的工作流；编辑器自身读写的就是磁盘上的
-  `.owf` 文本（保存即规范形式，引用改写走结构级改写）。
 
 桌面端默认使用项目的 `.venv/Scripts/python.exe` 和 `config/config.json`，不需要另外填写
 解释器路径，也不需要单独打开终端。
 
-## `.owf` 的 VS Code 文本扩展
+## 脚本 CLI
 
-`extensions/vscode-owf/` 是一个独立的 VS Code 扩展，给 `.owf` 做**文本侧**支持（不提供画布，
-画布是上面的桌面端编辑器）：语义着色、解析诊断、结构大纲、引用跳转与悬停、
-引脚补全，以及把边表按执行顺序摊开的结构树命令。它的解析器不是重写的——`lib/graph-dsl.cjs`
-是桌面端 `desktop/src/shared/workflow/graph-dsl.ts` 的 esbuild 打包产物，所以报错文案与
-行列号跟 CLI、桌面端**逐字一致**，安装后也不需要 Node 或 `npm install`：
+在项目根目录运行。前两条用于查看脚本和 SDK，第三条检查脚本参数，最后一条查看设备：
 
 ```powershell
-cd extensions/vscode-owf
-npx vsce package --allow-missing-repository --skip-license
-code --install-extension owf-workflow-0.1.0.vsix
+$py = '.\.venv\Scripts\python.exe'
+& $py -m src.oooonmyoji list-scripts
+& $py -m src.oooonmyoji script-api
+& $py -m src.oooonmyoji run-script 活动循环.py --check
+& $py -m src.oooonmyoji --config config/config.json list-instances
 ```
 
-细节与验收方式见 [extensions/vscode-owf/README.md](extensions/vscode-owf/README.md)。
+`--check` 不会验证游戏画面或实际点击效果。需要验证识别分支时，请使用[截图回放](docs/python-sdk.md)。
 
-## CLI
+## MCP
 
-需要诊断或开发时，可以直接调用 Python CLI：
-
-```powershell
-.\.venv\Scripts\python.exe -m src.oooonmyoji.cli --config .\config\config.json validate
-.\.venv\Scripts\python.exe -m src.oooonmyoji.cli --config .\config\config.json list-instances
-.\.venv\Scripts\python.exe -m src.oooonmyoji.cli --config .\config\config.json list-workflows
-```
-
-`run-workflow` 会直接按 `workflows/` 下指定 `.owf` 的节点图运行，不需要先在
-`config.json` 的 `tasks` 中注册。工作流 `inputs` 定义中的默认值会自动生效；
-参数可以是工作流 ID、`.owf` 文件名或 `workflows/` 下的相对路径（包含子目录）——
-沿用旧习惯写 `活动循环.json` 也能解析到 `entrypoints/活动循环.owf`（非 `.owf` 后缀会被替换成 `.owf`），
-但推荐一律写 `.owf` 或直接写工作流 ID；需要覆盖输入时可传入 JSON 文件：
-
-```powershell
-.\.venv\Scripts\python.exe -m src.oooonmyoji.cli `
-  --config .\config\config.json `
-  run-workflow activity_loop --instance mumu-0 --inputs .\inputs.json
-```
-
-`tasks` 仍用于定时调度和为同一工作流保存多个固定任务配置。
-
-点击 Action 支持两个可选参数：`random_offset` 为像素最大偏移量，点击坐标
-会在 X/Y 轴分别随机偏移 `-N` 到 `N`；`random_interval` 为点击前的随机等待
-范围，单位是秒，格式为 `[最小值, 最大值]`。例如：
-
-```json
-{
-  "random_offset": 8,
-  "random_interval": [0.2, 0.6]
-}
-```
-
-这两个参数可用于 `input.tap` 和 `input.tap_match`，默认值为 `0` 和
-`[0, 0]`。
-
-```powershell
-.\.venv\Scripts\python.exe -m src.oooonmyoji.cli --config .\config\config.json validate
-.\.venv\Scripts\python.exe -m src.oooonmyoji.cli --config .\config\config.json doctor
-.\.venv\Scripts\python.exe -m src.oooonmyoji.cli --config .\config\config.json list-workflows
-.\.venv\Scripts\python.exe -m src.oooonmyoji.cli --config .\config\config.json show-workflow activity_loop
-.\.venv\Scripts\python.exe -m src.oooonmyoji.cli --config .\config\config.json list-actions
-.\.venv\Scripts\python.exe -m src.oooonmyoji.cli --config .\config\config.json list-instances
-.\.venv\Scripts\python.exe -m src.oooonmyoji.cli --config .\config\config.json serve
-.\.venv\Scripts\python.exe -m src.oooonmyoji.cli --config .\config\config.json status
-.\.venv\Scripts\python.exe -m src.oooonmyoji.cli cancel <run-id>
-```
-
-`serve` 使用本机 Windows 命名管道接收其他 CLI 命令。找不到运行中的
-监督器时，`run` 会进入一次性本地运行模式；若实例锁已存在，会直接失败。
-关闭时先协作取消并等待最多 10 秒，再终止无响应的实例进程。
-
-## 运行测试
-
-请在工作区根目录运行：
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q
-```
-
-默认测试不连接真实设备，真实设备测试必须显式开启。原生截图基准只测
-`MumuDevice.capture()`，不包含 PNG 编码、磁盘写入、OCR 或日志；每批预热
-5 次、测量 30 次，连续 3 批，输出平均值、P50、P95、最大值和 DLL/校验分段
-耗时。每一批 P95 都必须不超过 20 ms：
-
-```powershell
-.\.venv\Scripts\python.exe .\tests\tools\mumu_fast_benchmark.py --batches 3 --rounds 30 --warmup 5
-```
-
-需要保存截图或测试点击时，再显式添加 `--save` 或 `--tap X,Y`；这些操作不计入
-原生截图性能门槛。
-
-## 启动 TUI
-
-请在工作区根目录运行：
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m src.oooonmyoji.ui.tui
-```
-
-当前 TUI 已使用 Textual 实现，支持连接 MuMu、截图、点击坐标和断开连接。
-截图默认保存到
-`tests/artifacts/screenshots/tui_latest.png`。
-
-命令输入示例：
-
-```text
-连接 MuMu
-截图
-点击 960,895 50
-断开
-退出
-```
-
-参数说明：
-
-- `--package`：指定需要查找的游戏包名。
-- `--rounds`：正式测试次数。
-- `--tap X,Y`：测试指定坐标的点击操作。
-- `--hold-ms`：点击按住时间，设为 `0` 可测量纯调用耗时。
-- `--save`：保存一张原生截图。
+[客户端配置示例](docs/mcp-client-config.example.json) 使用本机 Python 进程。请按本机目录设置路径，并在批准写入前核对脚本内容。
 
 ## ROI 标注工具
 
@@ -284,320 +169,12 @@ python -m venv .venv
   --config .\config\config.json --instance mumu-0 --max-frame-width 640
 ```
 
-## 实时视觉监视
-
-“工具”菜单里的“实时视觉监视”回答的是另一个问题：**正在跑的工作流这一步看到了
-什么、按什么框去找、点到了哪里**。它不采集、不发送点击，只把运行时已经抓到的画面
-和这一步的判断依据显示出来，用来解释“这一步为什么这么走”。窗口左侧是画面，叠加：
-
-- **模板匹配框**：绿色框标出匹配位置与置信度，低于阈值的候选显示为琥珀色；
-- **ROI**：黄色虚线框标出这一步实际裁剪 / 搜索的区域（含 `required_text_roi` 等命名）；
-- **OCR 文字**：青色框标出文字识别结果与置信度；
-- **点击轨迹**：青色十字是参考坐标、红色圆圈是映射后的实际落点，两点连线表示偏移；
-- 顶部状态条是当前工作流路径、节点名、动作、状态与耗时；右侧列出全部匹配、文字、
-  ROI 与点击，点击匹配项可在画面上加亮。“保存画面”导出带标注的 PNG。
-
-状态条右侧可以调**刷新率**（100 ms–2000 ms，默认 250 ms，选择会记住）。实际帧率
-还受运行时抓图节奏限制：工作流等待条件时每轮都会抓图，画面跟着变快；步骤之间没有
-抓图时帧率自然降下来，状态条上的实测 fps 就是真实节奏。步骤收尾的那一帧不受刷新率
-限制、一定会写出去，所以点击、按键这类不抓屏的步骤也不会被节流吃掉。
-
-画面来自运行时自己的截图（`TaskContext.capture`），因此不需要为观看再开一路采集
-连接，也不会和运行中的工作流抢模拟器；实现见
-`src/oooonmyoji/runtime/live_view.py`。为了不给运行中的工作流增加无谓开销，预览通道
-默认关闭。桌面端打开窗口并且有运行时会写入观看请求
-（`artifacts/live/request.json`，含刷新率）。MCP 的 `get_live_workflow_frame`
-使用独立的 `artifacts/live/mcp-request.json`。运行时只在请求新鲜时写入
-`artifacts/live/live-<实例>.json` 和 `.jpg`，请求过期后停止保存预览。
-
-## Python 调用
-
-```python
-from src.oooonmyoji.devices.mumu import MumuDevice
-
-with MumuDevice(package="com.netease.onmyoji.wyzymnqsd_cps") as device:
-    frame = device.capture()
-    device.tap(960, 895, hold_ms=50)
-```
-
-`frame.pixels` 是可复用的 BGRA 缓冲区视图。如果需要在下一次截图后
-继续保留当前画面，请先复制该数据。坐标使用模拟器可见画面的方向，
-MuMu DLL 会自行处理内部旋转，不需要额外转换坐标。
-
-## 环境要求
-
-- Windows
-- MuMu Player 12 已启动
-- 64 位 Python 3.12
-- 当前 MuMu 安装目录中存在 `external_renderer_ipc.dll`
-
-## 工作流和 Action 开发
-
-工作流的**磁盘格式是 `.owf` 文本**（图文档 v6）：节点自带坐标、连接写成顶层 `edges`
-显式边，加载时编译成 Behavior Tree v4 交给运行时。语法、缩进块与规范形式见
-[工作流文本格式 v6](docs/workflow-dsl-v6.md)，图语义（节点/引脚/边/编译规则）见
-[节点图文档 v5](docs/graph-document-v5.md)，目录与入口约定见
-[workflows/README.md](workflows/README.md)。下面这份 `.owf` 查找模板并点击匹配结果：
-
-> 节点组（编辑器里的折叠图）采用 UE Collapse Graph 语义：跨组执行边真的经过
-> `group_entry` / `group_exit` 边界卡（`组外父 → 入口 → 组内子`、`组内父 → 出口 → 组外子`），
-> 运行时把它们当单子透传，展开折叠图后执行关系逐字节还原；旧文档首次加载自动补齐边界卡。
-> 详见[节点图文档 v5 · 节点组](docs/graph-document-v5.md)。
-
-```owf
-workflow my_workflow
-  version: 3.0.0
-  description: 查找目标并点击
-  resolution: [1920, 1080]
-  root: root
-
-  inputs:
-    模板:
-      type: asset
-      default: assets/templates/x.png
-
-  node root root 入口
-    at: [0, 0]
-
-  node main sequence
-    at: [200, 0]
-
-  node find task
-    at: [400, 0]
-    action: vision.match_template
-    params:
-      template: inputs.模板
-
-  node tap task
-    at: [600, 0]
-    action: input.tap_match
-    params:
-      match: nodes.find.output.0
-
-  edges:
-    root -> main
-    main -> find
-    main:then.1 -> tap
-```
-
-运行时执行的仍是编译出来的 Behavior Tree v4：`children` 表示有序父子关系，执行结果由
-`Selector`、`Sequence` 与 `Simple Parallel` 组合节点解释；节点载荷（`action` / `params` /
-`expression` / `fields` / `cases` / `runs` / 装饰器）的名字与形状不变，编译出的文档由
-`src/oooonmyoji/workflows/validator.py` 中的 JSON Schema 做执行语义校验。
-
-- `root` 恰好连接一个子节点；其他节点恰好有一个父节点，禁止环和孤立节点。
-- `Selector` 遇到成功即停止，`Sequence` 遇到失败即停止；`Simple Parallel` 的
-  第一个子节点必须是主 Task，第二个是后台分支。
-- `force_success` 装饰器把**被装饰节点的失败改写成成功**（对照 UE 的 `UBTDecorator_ForceSuccess`，
-  官方定位是 creating optional branches in sequence），于是 `Sequence` 会继续往下走，那一步就成了
-  「可选分支」。范围由挂载位置决定：挂在 Task 上只有这一步可选，挂在嵌套子图（如内层 `Sequence`）
-  上是整段可选，挂在 `Sequence` 自身等于整条链不中断。它只改写失败 —— 取消与需要重启工作进程的
-  致命失败照旧向上传递，`retry` / `repeat` 看的是真实结果；方向也是单向的（成功不会被改写成失败，
-  Epic 对反方向的说明是「对 sequence 没意义：后面的子节点永远不会跑」）。
-- 冷却、超时、重试、重复、只执行一次、强制成功都作为 `decorators` 挂在节点或子树上；
-  被改写的步骤在运行日志里状态记成成功，并带 `forced_success` 与原始失败（`original_error`）。
-  注意它**不会凭空产生输出**：真的失败过的那一步没有登记 `nodes.<id>.output`，下游引用会在运行时
-  报 `reference is unavailable`（UE 同样只改结果、不替任务写黑板）——所以别去引用一个"随时可能
-  失败还不算失败"的节点的输出。
-- 只读参数绑定直接写引用：输入用 `inputs.<键>`，运行变量用 `variables.<键>`，
-  节点结果用 `nodes.<节点id>.output.<字段>`（`inputs.` / `variables.` / `nodes.` 开头的裸词
-  就是引用，编译时落回运行时的 `{"ref": …}` 绑定）。
-- `bool_judge`（布尔判断卡片）是叶子节点：只有一个 `expression` 条件表达式，
-  运行时总是成功，并把求值结果登记为 `nodes.<id>.output.value`（boolean）。
-  判断节点的布尔条件口、Branch / Repeat Until 的结束条件都可以直接绑定这个引用，
-  同一张卡片能被多处复用（把它放在 `Sequence` 里、在任何使用者之前执行即可）。
-- `break`（拆分卡片）是叶子节点：绑定一张卡片的 object / array 输出（节点上的 `ref`，
-  如 `ref: nodes.find.output` 或嵌套路径 `ref: nodes.find.output.0`），
-  把它拆开成可单独引用的字段。可选的 `fields` 是 `输出字段名 → 来源路径` 的映射
-  （写成一个子块，如 `amount: value` / `top_score: 1.score`，点号逐层深入、数字是数组下标）；
-  不写 `fields` 时输出镜像来源，写了则输出按字段重新拼装的对象。
-  运行时总是成功并把结果登记为 `nodes.<id>.output.<字段>`。
-- 顶层可选字段 `description` 用于说明工作流用途，并显示在子工作流选择器中。
-- 每次运行使用启动时读取的不可变文件哈希快照；修改工作流文件只影响下一次运行。
-
-自定义 Action 放在 `plugins/actions/<name>/`，清单是 v2 manifest
-（`schema_version: 2`，字段为 `name`、`entry`、`parameters`、`outputs`、
-`effects`、可选的 `card`），与内置 Action 完全同构，运行时与编辑器读取同一份定义。
-入口类继承 `Action` 并实现：
-
-```python
-from src.oooonmyoji.actions.base import Action, ActionResult
-
-
-class ExampleAction(Action):
-    name = "example.inspect"
-
-    def execute(self, context, arguments):
-        return ActionResult.succeeded({"ok": True})
-```
-
-例如 `plugins/actions/example/action.json` 可以声明
-`{"schema_version":2,"name":"example.inspect","version":"1.0.0","entry":"action.py:ExampleAction","parameters":{"target":{"type":"string","required":true}}}`。
-Action 代码属于可信本地扩展；更新代码后需要重启监督器，工作流文件则在下一次运行时重新加载。
-
-### 固定卡片端点（`card`）
-
-清单里的可选 `card.rows` 决定这个 Action 在画布上的任务卡片固定显示哪些端点，
-顺序即卡片顺序，每行都能在卡片上直接改值：
-
-```json
-"card": { "rows": [
-  { "param": "template", "label": "模板" },
-  { "param": "timeout_seconds", "label": "超时" },
-  { "param": "present", "label": "存在性", "on_label": "等待出现", "off_label": "等待消失" },
-  { "param": "roi", "label": "识别区域" },
-  { "param": "threshold", "label": "匹配阈值" },
-  { "param": "scale_search", "label": "多尺度搜索", "on_label": "启用", "off_label": "关闭" }
-] }
-```
-
-- 声明了 `card` 的 Action 用双行行样式：上行是端点名，下行是**卡片上可见的输入框/控件**，
-  点一下就在原位输入（行内浮层贴在同一个矩形上、文字同样左对齐），没有折叠箭头；
-  `hidden: true` 可以把可选参数留在声明里但不画到卡片上。
-- 卡片内容对齐到一条左基准线（表头说明行、端点名、值行输入框都在 x=22，节点标题跟在
-  20px 图标后单独一列；值文字在框内缩进输入框内边距），标签在行带内居中、勾选框与
-  同一行的文字按光学中心对齐。
-- 值行的形态按参数类型决定：数值/文本/时长是实线输入框，布尔是框内的勾选框 + 状态名，
-  固定长度数组（`min_items == max_items`，如 `random_interval`）拆成并排的多个输入格，
-  资源与区域是实线框 + `›`（点开素材浏览器或框选），对象与长度不定的列表是虚线框 + `›`（去详情栏）。
-- 值区是一套统一网格：每个值框占一格（宽度 =（整行 − 4）/ 2），勾选框、对象/数组摘要、
-  数值、资源与区域全都一样宽、右边缘对齐；固定长度数组在**自己那一格**里再均分成 N 个小格
-  （两格时每格 53.5），整行宽度永远不超过一个值框。区域值用紧凑写法 `x,y 宽×高`，好让它
-  在半格内完整显示（悬停提示给出带空格的完整写法）。
-- 行的控件默认按参数类型推断：`asset` 开素材浏览器或从当前画面截取，`workflow`
-  开工作流浏览器（工作流变量卡双击也可快速重选），
-  `rect` 框选或手输四坐标，布尔直接切换，枚举/按键给选择器，数值/文本/时长/颜色
-  用行内输入框，固定长度数组拆成 N 个输入格（最多 3 格），其余对象与列表回详情栏。
-  `control` 显式声明可以覆盖推断结果（例如让数组参数用区域框选，或强制拆成输入格），
-  取值为 `asset`、`rect`、`toggle`、`enum`、`number`、`integer`、`duration`、
-  `string`、`key`、`color`、`point`、`tuple`、`inspector`。
-- 每个必填参数都必须出现在卡片端点里（且不能 `hidden`），否则 `validate` 直接报错，
-  编辑器也会拒绝加载这份清单（该 Action 不会出现在动作列表里），避免卡片悄悄少掉一个端点。
-- 没声明 `card` 的 Action 保持默认卡片：只显示必填与已配置参数，箭头展开清单里的全部参数。
-
-有输入副作用的 Action（`effects.retry: "unsafe"`）不可自动重试。模板和产物
-路径必须留在项目资源目录或当前运行的产物目录内；失败和中断会保存最后一帧、
-步骤历史及元数据。
-
-## AutoFlow Studio MCP
-
-MCP 通过 stdio 接入 AI 客户端。它可以制作图片模板、编写和调试工作流，
-读取运行现场，以及管理 CLI 监督器使用的任务配置。
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-mcp.txt
-
-$projectPath = (Get-Location).Path
-codex mcp add autoflow --env "PYTHONPATH=$projectPath" -- "$projectPath\.venv\Scripts\python.exe" -m src.oooonmyoji.mcp.server --project-root "$projectPath" --config "$projectPath\config\config.json"
-codex mcp get autoflow
-```
-
-在仓库根目录运行上述命令。其他使用 stdio 的客户端可以参考
-[配置示例](docs/mcp-client-config.example.json)。以当前客户端实际加载的工具为准，
-修改服务器代码、依赖或接入配置后，需让客户端重新启动该进程。
-
-| 用途 | 工具和用法 |
-| --- | --- |
-| 查询和诊断 | `list_actions`、`list_workflows`、`list_assets`、`list_instances` 与 `doctor`。枚举到实例不代表已经连上设备。 |
-| 截图和模板 | `capture_screen` 返回图片和 `capture_id`，`select_roi` 打开本地窗口，`create_template_asset` 保存到 `assets/templates/generated/`。 |
-| 编写和修改 | `validate_owf` 校验 v6 源文件，`save_owf_template` 保存到 `workflows/generated/`。旧版 v4 JSON 继续使用 `validate_workflow` 和 `save_workflow_template`。用 `edit_workflow_node` 预览现有节点的名称或参数改动，传预览的 `revision` 后保存。用 `get_workflow_history` 查历史。 |
-| 节点试验台 | `start_workflow_test` 支持磁盘截图离线复测视觉节点，或在指定实例上运行选中的节点。用 `get_workflow_test_status` 查看结果，`control_workflow_test` 支持暂停、单步、继续和停止。并行测试仅支持停止。 |
-| 运行和查看现场 | `run_workflow(wait=false)` 返回 `mcp_run_id`，交给 `get_run_status` 或 `cancel_run`。持久运行编号用于 `get_run_details`，可按节点查识别结果和截图。也可用 `list_run_history` 查历史、用 `read_project_image` 读取指定截图，用 `get_live_workflow_frame` 请求运行时预览。首次请求可能尚无画面。 |
-| 调度和监督器 | `get_supervisor_status` 与 `cancel_supervised_run` 面向同一配置的常驻 CLI 监督器。用 `list_schedules` 查配置及已保存的调度状态，用 `edit_schedule` 预览并保存任务。监督器需重启才采用新配置。传 `task=null` 预览删除，带上返回的 `revision` 才保存删除。 |
-
-`run_action` 是旧有的单动作快捷入口，依赖 OCR 的 Action 应通过节点试验台或完整工作流验证。
-完整运行会写入运行记录及事件文件。MCP 会话管理编号和节点测试编号仅对当前服务有效。
-
-默认使用 `--approval ask`。设备执行、任务取消、调试控制、读取运行数据及通用项目文件、
-保存编辑和删除等操作需本机审批。桌面端在线时使用 AutoFlow Studio 的确认窗口，
-否则打开独立窗口。拒绝、关闭窗口或超时返回 `approval_required`。
-`server_info` 显示当前策略、会话授权和审计日志路径。通用文件覆盖及删除前会备份到
-`artifacts/mcp-backups/`，受保护目录的写入和删除会被拒绝。
-
-## 调度和故障产物
-
-周期任务按上次结束时间加间隔计算下一次运行，不会因任务耗时而重叠。
-监督器重启时，停机期间到期的任务最多补跑一次；崩溃中的运行记录为
-`interrupted`，默认不自动重放。只有工作流中的 Action 都标记为安全且任务
-开启 `retry_enabled` 时，才会使用配置中的安全任务重试。
-
-事件写入 `logs/events-YYYY-MM-DD.jsonl`，同时输出控制台文本，默认保留
-14 天。运行器默认不保存步骤截图、缩略图或自动 `last-frame.png`；只需要原始
-步骤截图时可设置 `"save_screenshots": true` —— 它只给**任务节点**存（容器与值卡片
-自己既不抓屏也不点击，存下来只是上一帧的复制品）。排查坐标和识别问题时设置
-`"debug": {"enabled": true, "annotate_screenshots": true}`，运行器会在
-`artifacts/<instance-id>/<run-id>/debug/` 为每个任务节点保存唯一编号的截图，并标出 ROI、
-模板匹配度、原点击位置和随机偏移后的实际位置。桌面端可在“设置 > 运行 >
-调试截图”里用一个总开关切换，它同时写下面两个配置键 —— **关掉就一张截图都不写**：
-
-| 配置键 | 写出来的东西 |
-|---|---|
-| `save_screenshots` | `artifacts/<instance-id>/<run-id>/step-<节点id>.png`、`last-frame.png`，以及运行日志里的缩略图 |
-| `debug.enabled` | `artifacts/<instance-id>/<run-id>/debug/<序号>-<工作流>-<步骤>-<状态>.png`（带标注，由 `annotate_screenshots` 决定是否画 ROI/匹配度/点击位置） |
-
-只想留其中一份可以手改配置（总开关在读取时任一为真即算开着）。设置从下一次运行开始生效；
-打开设置页时开关按配置文件里的真实值回填，下面那行状态会把真实值写出来，读取或保存失败
-则显示红字，而不是默默留空让人以为开关失效。
-工作流显式使用 `core.save_frame` 时仍会保存指定截图。失败或中断运行写入
-`artifacts/<instance-id>/<run-id>/`，包括失败元数据、OCR/模板结果和一张最终现场图；选择器
-正常回退产生的中间失败不会保存截图。
-
-节点一多，「停在哪个节点」不足以定位问题，所以每个步骤事件都带执行路径：
-`node_path`（`root → … → 当前节点`的节点 id）、`node_path_names`（同样的路径，
-带节点显示名）与拼好的 `breadcrumb`；失败事件另外给 `error_path` / `error_breadcrumb`。
-运行记录里另有 `failed_node_id` 与 `failed_node_breadcrumb`，取的是**最深**的那条
-失败链路（容器节点在子节点失败后自己也会报一条泛化错误），被选择器回收的分支失败
-（`branch_miss`）不算失败位置。这三个字段在运行记录 JSON、运行事件 JSONL 与桌面端
-实时视图的步骤摘要里都能看到；`run-workflow` / `run` 结尾的摘要会在失败运行上多打印
-`failed_node` 与 `failed_path`。
-奖励统计截图按游戏实例跨运行滚动保留最近 10 局；OCR 尚未处理的截图不会提前
-删除，结构化奖励统计和运行事件日志不受截图清理影响。
-
-运行服务启动时会立即清理一次，运行期间每 24 小时清理一次：运行记录、关联事件日志和失败截图只保留最近 15 次运行；临时运行输入保留 1 天。UI 冒烟测试输出目录每次清理时都会清空。版本历史、训练数据、审批审计、结构化奖励统计和其他参考素材会保留。清理结果会记入运行日志目录 `logs/`。
-
-单元测试：
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q
-```
-
-有本地模型缓存且 MuMu 实例 0 已启动时，可运行真实 OCR 测试。测试会在运行时
-从 MuMu 抓取一帧，不依赖仓库内固定截图，也不会点击设备；MuMu 未启动时会给出
-明确的跳过原因：
-
-```powershell
-$env:OOOONMYOJI_RUN_REAL_OCR = "1"
-.\.venv\Scripts\python.exe -m pytest tests/test_vision_ocr.py -q
-```
-
-两台 MuMu ADB 实例可用时，可运行双实例监督器测试：
-
-```powershell
-$env:OOOONMYOJI_RUN_REAL_DEVICES = "1"
-.\.venv\Scripts\python.exe -m pytest tests/test_supervisor_integration.py::test_supervisor_runs_two_real_adb_instances -q
-```
-
-也可以用一个命令执行完整验收（默认测试、`mypy src`、`doctor`、实时 OCR、双
-ADB 和 3 批性能基准）：
-
-```powershell
-.\tests\tools\acceptance.ps1
-```
-
-验收过程产生的 `artifacts/`、`logs/` 和 OCR 模型缓存仅用于本地运行，不应提交。
-
-类型检查：
-
-```powershell
-.\.venv\Scripts\python.exe -m mypy src
-```
-
 ## 代码质量与 CI
 
 开发依赖（不含 GPU 推理）安装一次即可获得 pytest、mypy 与 ruff：
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pip install -r config/requirements/dev.txt
 .\.venv\Scripts\python.exe -m pre-commit install
 ```
 

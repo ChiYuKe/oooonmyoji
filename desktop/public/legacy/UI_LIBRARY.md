@@ -4,7 +4,7 @@
 
 ## 文件职责
 
-- `src/canvas/ui/elements.ts`：组件工厂、事件与浮层生命周期（原 `ui.js`，画布入口与展示页通过 `createUi()` 安装）。
+- `src/renderer/ui/elements.ts`：组件工厂、事件与浮层生命周期（原 `ui.js`，画布入口与展示页通过 `createUi()` 安装）。
 - `ui.css`：`--ui-*` 设计变量及通用组件样式，单独引用即可使用。
 - `inspector.css`：详情面板的栅格、间距、窄栏布局，禁止在这里另起一套控件颜色。
 - `workflow-editor.css`：旧画布和布局样式，放在 `legacy` 层，优先级低于组件库。
@@ -56,7 +56,7 @@ panel.appendChild(UI.rect({ value: [0, 0, 100, 100], onChange: save, onPick: pic
 
 节点基本信息使用 48px 标签列；顺序/选择节点直接展示执行说明，不额外套一层复合节点标题。子节点行使用 18px 序号及三个 22px 操作位，保留 `.child-row` 结构以兼容排序拖拽。Retry 明示尝试次数和间隔单位，Repeat 来源与公开按钮同排、值独占下一行，其他时长控件显示秒单位；装饰器标题使用中性文字。
 
-修改组件时同步展示页（`src/renderer/ui-showcase.html` 与 `src/canvas/ui/elements.ts`）；不要向旧样式文件末尾追加一轮覆盖。先改 `--ui-*`，必要时改组件规则，布局适配只放在 `inspector.css`。
+修改组件时同步展示页（`src/renderer/ui-showcase.html` 与 `src/renderer/ui/elements.ts`）；不要向旧样式文件末尾追加一轮覆盖。先改 `--ui-*`，必要时改组件规则，布局适配只放在 `inspector.css`。
 
 运行日志布局放在 `../runtime-log/run-log.css`。步骤用原生 details / summary，默认显示名称、结果、耗时及操作摘要；参数、输出、调用路径、开始时间与截图在展开区。错误原因不得隐藏。展开状态和阅读位置按实例保存，统计不受 300 条显示上限影响。运行日志工具栏复用 `ui-button`、`ui-segmented`、`ui-checkbox`，不能另写亮色选中样式。
 

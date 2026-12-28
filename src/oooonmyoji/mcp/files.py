@@ -17,6 +17,7 @@ import codecs
 import json
 import os
 import tempfile
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,8 @@ MAX_ARTIFACT_ENTRIES = 200
 DEFAULT_TAIL_LINES = 200
 
 # 永不允许写入 / 删除的目录（相对项目根）。
-PROTECTED_DIRS = (".git", ".venv", "artifacts/mcp-approvals")
+SCRIPT_LOCK = ".scripts-write.lock"
+PROTECTED_DIRS = (".git", ".venv", "artifacts/mcp-approvals", SCRIPT_LOCK)
 # 大目录不做备份，写入会被拒绝而不是"备份失败还照写"。
 _SKIP_BACKUP_NAMES = ("node_modules",)
 
@@ -47,6 +49,52 @@ class FileError(Exception):
 
     def payload(self) -> dict[str, Any]:
         return {"ok": False, "code": self.code, "error": self.message}
+
+
+class ScriptWrite(AbstractContextManager[None]):
+    """Capture before approval. Lock only for publication, before any child mkdir."""
+
+    def __init__(self, files: ProjectFiles, path: str) -> None:
+        if not isinstance(path, str) or not path.strip():
+            raise FileError('invalid_path', 'path must be a non-empty string')
+        self.files = files
+        self.path = path
+        self.target = files.resolve(path)
+        self.lock = files.project_root / SCRIPT_LOCK
+        self.script = self.target.is_relative_to(files.project_root / 'scripts')
+        self.identity = self._identity() if self.script else None
+
+    def _identity(self) -> tuple[Path, int, int]:
+        parent = self.target.parent
+        while True:
+            try:
+                info = parent.stat()
+            except FileNotFoundError:
+                if parent == self.files.project_root:
+                    raise FileError('file_changed', '项目目录已改变') from None
+                parent = parent.parent
+                continue
+            if not info.st_ino or not parent.is_dir():
+                raise FileError('file_changed', '无法确认脚本目录身份')
+            return parent, info.st_dev, info.st_ino
+
+    def __enter__(self) -> None:
+        if self.script:
+            try:
+                self.lock.mkdir()
+            except FileExistsError:
+                raise FileError('file_busy', '脚本正在保存，请稍后重试') from None
+        try:
+            if self.files.resolve(self.path) != self.target or (self.script and self._identity() != self.identity):
+                raise FileError('file_changed', '脚本目录已改变，请重新确认路径')
+        except BaseException:
+            if self.script:
+                self.lock.rmdir()
+            raise
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        if self.script:
+            self.lock.rmdir()
 
 
 class ProjectFiles:
@@ -118,6 +166,10 @@ class ProjectFiles:
     def write_text(self, path: str, content: str, *, overwrite: bool = False, expected: bytes | None = None) -> dict[str, Any]:
         if not isinstance(path, str) or not path.strip():
             raise FileError("invalid_path", "path must be a non-empty string")
+        with ScriptWrite(self, path):
+            return self.write_locked(path, content, overwrite=overwrite, expected=expected)
+
+    def write_locked(self, path: str, content: str, *, overwrite: bool = False, expected: bytes | None = None) -> dict[str, Any]:
         if not isinstance(content, str):
             raise FileError("invalid_content", "content must be a string")
         encoded = content.encode("utf-8")
@@ -184,6 +236,10 @@ class ProjectFiles:
     def delete(self, path: str) -> dict[str, Any]:
         if not isinstance(path, str) or not path.strip():
             raise FileError("invalid_path", "path must be a non-empty string")
+        with ScriptWrite(self, path):
+            return self.delete_locked(path)
+
+    def delete_locked(self, path: str) -> dict[str, Any]:
         resolved = self.resolve(path)
         self._guard(resolved, writing=True)
         if resolved.is_dir():

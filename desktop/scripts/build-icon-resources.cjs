@@ -2,7 +2,7 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const asar = require('@electron/asar');
 const project = path.resolve(__dirname, '../..');
 const folders = ['hero-icons', 'skill-icons', 'soul-icons'];
-const archive = path.join(project, 'resources/onmyoji-icons.asar');
+const archive = path.join(project, 'artifacts/resources/onmyoji-icons.asar');
 
 async function buildIconResources() {
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'onmyoji-icon-pack-'));

@@ -86,7 +86,7 @@ def read_image(path: Path) -> Any:
     try:
         import cv2
         import numpy as np
-    except ImportError as exc:  # pragma: no cover - dependencies are installed by requirements.txt
+    except ImportError as exc:  # pragma: no cover - dependencies are installed by config/requirements/base.txt
         raise VisionError("OpenCV and numpy are required for the ROI editor") from exc
     try:
         payload = path.read_bytes()
@@ -103,7 +103,7 @@ def write_png(path: Path, image: Any) -> Path:
 
     try:
         import cv2
-    except ImportError as exc:  # pragma: no cover - dependencies are installed by requirements.txt
+    except ImportError as exc:  # pragma: no cover - dependencies are installed by config/requirements/base.txt
         raise VisionError("OpenCV is required for the ROI editor") from exc
     encoded, payload = cv2.imencode(".png", image)
     if not encoded:
@@ -121,7 +121,7 @@ def encode_png(image: Any) -> bytes:
 
     try:
         import cv2
-    except ImportError as exc:  # pragma: no cover - dependencies are installed by requirements.txt
+    except ImportError as exc:  # pragma: no cover - dependencies are installed by config/requirements/base.txt
         raise VisionError("OpenCV is required for the ROI editor") from exc
     encoded, payload = cv2.imencode(".png", image)
     if not encoded:
@@ -413,7 +413,7 @@ class RoiEditor:
         tk.Label(
             side,
             text=(
-                "拖动框选识别区域，确认后返回工作流编辑器。"
+                "拖动框选识别区域，确认后返回所选区域的坐标。"
                 if self.select_only
                 else "ROI 标注模式：框选后填写名称并加入 ROI 列表。\n截取区模式：框选一个独立区域，用于裁剪 PNG。"
             ),

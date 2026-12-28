@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import pytest
 
-from src.oooonmyoji import cli
+from src.oooonmyoji import script_cli as cli
 from src.oooonmyoji.runtime.scripts import invoke, read_script
 from src.oooonmyoji.sdk import CancelledError, RecoveryError, ScreenTimeout, ScriptTimeoutError
 from src.oooonmyoji.sdk.testing import Replay
@@ -24,9 +24,9 @@ def test_priority_then_recapture_never_uses_underlying_stale_coordinates():
         ]
     )
     for key, priority in [("popup", 1), ("retry", 10)]:
-        replay.on_screen(key, lambda hit: replay.tap(hit.x, hit.y), priority=priority)
+        replay.on_screen(key, lambda hit: replay.tap(hit.x, hit.y, random_offset=0), priority=priority)
     with replay.step("outer"):
-        assert replay.click("target", until="done")
+        assert replay.click("target", until="done", random_offset=0)
     assert replay.taps == [(8, 9), (6, 7), (10, 11)]
     assert replay.device.captures == 4
     assert replay.steps[0]["step_path"] == ["py_1", "py_2"]
@@ -35,7 +35,7 @@ def test_priority_then_recapture_never_uses_underlying_stale_coordinates():
 
 def test_handlers_can_call_sdk_without_reentry_and_can_be_removed():
     replay = Replay([{"popup": (2, 3)}, {"popup": (4, 5)}, {}, {"popup": (6, 7)}])
-    remove = replay.on_screen("popup", lambda hit: replay.click(hit.target), limit=1)
+    remove = replay.on_screen("popup", lambda hit: replay.click(hit.target, random_offset=0), limit=1)
     with pytest.raises(RecoveryError):
         replay.frame()
     remove()
@@ -47,7 +47,7 @@ def test_handlers_can_call_sdk_without_reentry_and_can_be_removed():
 def test_interrupt_limit_is_bounded_even_when_two_targets_alternate():
     replay = Replay([{"a": (1, 1)}, {"b": (2, 2)}, {"a": (3, 3)}])
     for key in ("a", "b"):
-        replay.on_screen(key, lambda hit: replay.tap(hit.x, hit.y), limit=1)
+        replay.on_screen(key, lambda hit: replay.tap(hit.x, hit.y, random_offset=0), limit=1)
     with pytest.raises(RecoveryError):
         replay.wait("complete")
     assert replay.taps == [(1, 1), (2, 2)]
@@ -74,7 +74,7 @@ def test_deadlines_are_nested_and_virtual_time_does_not_block():
 def test_no_repeat_after_button_consumed_and_destination_missing():
     replay = Replay([{"go": (13, 15)}, {}])
     with pytest.raises(ScreenTimeout):
-        replay.click("go", until="done", timeout=3, attempts=5)
+        replay.click("go", until="done", timeout=3, attempts=5, random_offset=0)
     assert replay.taps == [(13, 15)]
 
 
@@ -104,7 +104,7 @@ def test_cli_replay_uses_real_matcher_without_supervisor(tmp_path, monkeypatch, 
     (scripts / "demo.py").write_text(
         "from src.oooonmyoji.sdk import Image\ndef run(game):\n"
         '    with game.step("demo"):\n'
-        '        return game.click(Image("tile.png", (90, 180, 100, 90)), attempts=1)\n',
+        '        return game.click(Image("tile.png", (90, 180, 100, 90)), attempts=1, random_offset=0)\n',
         encoding="utf8",
     )
     frames = tmp_path / "frames"
@@ -134,7 +134,7 @@ def test_cli_replay_uses_real_matcher_without_supervisor(tmp_path, monkeypatch, 
 def test_ocr_interruption_uses_recovered_frame():
     text = OcrResult("ok", 0.99, ((10, 10), (20, 10), (20, 20), (10, 20)))
     replay = Replay([{"popup": (20, 30)}, {}], ocr=[[text]])
-    replay.on_screen("popup", lambda hit: replay.tap(hit.x, hit.y))
+    replay.on_screen("popup", lambda hit: replay.tap(hit.x, hit.y, random_offset=0))
     assert replay.text("ok", (0, 0, 30, 30)) == (15, 15)
     assert replay.taps == [(20, 30)]
     assert replay.device.captures == 2

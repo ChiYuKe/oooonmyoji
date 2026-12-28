@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const root = path.join(__dirname, '../public/runtime-log');
 
 // Event/DOM harness only: no desktop window, browser automation or screenshot.
-function harness() {
+function harness(storage = new Map()) {
   const doc = {events:{}, activeElement:null};
   const attachEvents = target => {
     target.addEventListener = (name, fn) => (target.events[name] ||= []).push(fn);
@@ -32,6 +32,7 @@ function harness() {
     get scrollHeight() { return this.children.length*60; }
     appendChild(child) { child.parentElement=this; this.children.push(child); return child; }
     append(...children) { children.forEach(child=>this.appendChild(child)); }
+    replaceChildren(...children) { this.innerHTML=''; this.append(...children); }
     setAttribute(name,value) {
       this.attrs[name]=String(value);
       if(name==='class') this.className=String(value);
@@ -72,7 +73,7 @@ function harness() {
     node.disabled=node.attrs.disabled!==undefined; node.checked=node.attrs.checked!==undefined;
     stack.at(-1).appendChild(node); if(!voidTags.has(tag)) stack.push(node);
   }
-  const sent=[]; const win={events:{},parent:{postMessage:message=>sent.push(message)},localStorage:{getItem(){return null;},setItem(){}}}; attachEvents(win);
+  const sent=[]; const win={events:{},parent:{postMessage:message=>sent.push(message)},localStorage:{getItem:key=>storage.get(key) ?? null,setItem:(key,value)=>storage.set(key,value)}}; attachEvents(win);
   const ctx=vm.createContext({window:win,document:doc,Element,Node:Element,MutationObserver:class {observe(){}},setInterval(){},Date});
   vm.runInContext(fs.readFileSync(path.join(root,'run-log.js'),'utf8'),ctx);
   return {doc,win,sent,$:id=>doc.getElementById(id),send:data=>win.fire('message',{data}),api:win.__runLog};
@@ -128,6 +129,23 @@ test('expanded rows and reading position survive live refresh and source switchi
   assert.equal(h.$('step-list').children[0].open,false);
   h.$('source-tabs').children[0].click(); assert.equal(h.doc.body.classList.contains('status-succeeded'),true);
   assert.equal(h.$('step-list').children[0].open,true); assert.equal(h.$('step-list').scrollTop,42);
+});
+
+test('执行记录可跟随和独立清空，保留步骤和引擎输出',()=>{
+  const h=harness(); init(h,[step('ok')]);
+  const trace=h.doc.createElement('div'); trace.className='py-trace';
+  trace.appendChild(h.doc.createElement('button'));
+  const view=h.$('trace-view'); view.appendChild(trace);
+  h.$('tab-trace').click();
+  assert.equal(h.$('tab-trace').getAttribute('aria-selected'),'true');
+  assert.equal(view.classList.contains('hidden'),false);
+  assert.equal(view.scrollTop,view.scrollHeight);
+  assert.equal(h.$('filters').classList.contains('hidden'),true);
+  const count=h.sent.length;
+  h.$('btn-clear').click();
+  assert.equal(trace.children.length,0); assert.equal(h.sent.length,count);
+  h.$('tab-steps').click(); assert.equal(h.$('step-list').children.length,1);
+  h.$('tab-engine').click(); assert.equal(h.$('engine-output').textContent,'engine');
 });
 
 test('filters, engine tab and clear do not lose or mutate log data',()=>{
@@ -198,4 +216,42 @@ test('runtime layout shares UI styles and parses without legacy overrides',()=>{
   for(const name of ['run-log.css','showcase.css']) postcss.parse(fs.readFileSync(path.join(root,name),'utf8'));
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8'); assert.match(html,/\.\.\/legacy\/ui\.css/);
   assert.match(html,/class="ui-button ui-segment/);
+});
+
+test('manual log preferences survive reload and automatic view requests',()=>{
+  const storage=new Map();
+  const h=harness(storage); init(h);
+  h.win.fire('studio-show-trace');
+  assert.equal(h.api.state.view,'trace');
+  assert.equal(storage.size,0);
+  h.win.fire('studio-show-steps');
+  assert.equal(h.api.state.view,'steps');
+  h.win.fire('studio-show-trace');
+  assert.equal(h.api.state.view,'trace');
+  // Starting a live run automatically returns to Steps when no manual tab preference is locked.
+  h.send({type:'init',descriptor:{script:'结界突破.py',status:'running',sources:[{id:'a',label:'mumu-1',status:'running',startedAt:start*1000}]},events:[],engineOutput:''});
+  assert.equal(h.api.state.view,'steps');
+  assert.equal(h.$('tab-steps').getAttribute('aria-selected'),'true');
+  h.$('tab-steps').click();
+  h.$('filters').children[2].click();
+  h.$('auto-scroll').checked=false;
+  h.$('auto-scroll').fire('change');
+  const next=harness(storage); init(next);
+  next.win.fire('studio-show-trace');
+  next.send({type:'processFinished',code:1});
+  assert.equal(next.$('tab-steps').getAttribute('aria-selected'),'true');
+  assert.equal(next.$('filters').children[2].getAttribute('aria-pressed'),'true');
+  assert.equal(next.$('auto-scroll').checked,false);
+  next.$('tab-engine').click();
+  const last=harness(storage); init(last);
+  assert.equal(last.$('tab-engine').getAttribute('aria-selected'),'true');
+});
+
+test('live script run prioritizes steps view instead of jumping to trace',()=>{
+  const scriptsSource = fs.readFileSync(
+    path.resolve(__dirname, '../src/renderer/features/overview/scripts.ts'),
+    'utf8',
+  );
+  assert.match(scriptsSource, /await api\.runScript\([\s\S]*?showLogSteps\(false\);/);
+  assert.doesNotMatch(scriptsSource, /await api\.runScript\([\s\S]*?showTrace\(false\);/);
 });

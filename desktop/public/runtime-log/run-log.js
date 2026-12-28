@@ -17,12 +17,23 @@
     runningDurationNodes: [],
   };
 
-  try {
-    const savedView = window.localStorage.getItem('onmyoji-studio.runtime-log-view');
-    if (savedView === 'steps' || savedView === 'engine') state.view = savedView;
-  } catch { /* 独立打开或受限环境下忽略 */ }
-
   const $ = (id) => document.getElementById(id);
+  const prefix = 'onmyoji-studio.runtime-log-';
+  function readPreference(key) {
+    try { return window.localStorage.getItem(prefix + key); }
+    catch { return null; }
+  }
+  function savePreference(key, value) {
+    try { window.localStorage.setItem(prefix + key, value); }
+    catch { /* Keep in-memory preferences when storage is unavailable. */ }
+  }
+
+  const savedView = readPreference('view');
+  let hasPreferredView = ['steps', 'trace', 'engine'].includes(savedView);
+  if (hasPreferredView) state.view = savedView;
+  const savedFilter = readPreference('filter');
+  if (['tasks', 'all', 'failed'].includes(savedFilter)) state.filter = savedFilter;
+  $('auto-scroll').checked = readPreference('follow') !== 'false';
 
   // 统一 tooltip 由 public/shared/tooltip.js 提供；嵌入时把提示位置转发给父窗口。
   if (window.StudioTooltip) {
@@ -193,7 +204,7 @@
         setStatus(status, run, false);
       }
     }
-    if (status === 'failed'
+    if (!hasPreferredView && status === 'failed'
       && [...state.runs.values()].every((run) => run.rows.length === 0)
       && state.engineOutput.trim()) state.view = 'engine';
   }
@@ -791,15 +802,17 @@
     renderRewardSummary();
     renderSteps();
     $('engine-output').textContent = cleanOutput(state.engineOutput);
-    $('steps-view').classList.toggle('hidden', state.view !== 'steps');
-    $('engine-view').classList.toggle('hidden', state.view !== 'engine');
-    $('tab-steps').classList.toggle('active', state.view === 'steps');
-    $('tab-engine').classList.toggle('active', state.view === 'engine');
-    $('tab-steps').setAttribute('aria-selected', String(state.view === 'steps'));
-    $('tab-engine').setAttribute('aria-selected', String(state.view === 'engine'));
+    for (const view of ['steps', 'trace', 'engine']) {
+      $(`${view}-view`).classList.toggle('hidden', state.view !== view);
+      $(`tab-${view}`).classList.toggle('active', state.view === view);
+      $(`tab-${view}`).setAttribute('aria-selected', String(state.view === view));
+    }
     $('filters').classList.toggle('hidden', state.view !== 'steps');
     $('cap-note').classList.toggle('hidden', state.view !== 'steps');
-    if (state.view === 'engine' && $('auto-scroll').checked) $('engine-view').scrollTop = $('engine-view').scrollHeight;
+    if (state.view !== 'steps' && $('auto-scroll').checked) {
+      const view = $(`${state.view}-view`);
+      view.scrollTop = view.scrollHeight;
+    }
   }
 
   let lightboxTrigger = null;
@@ -813,38 +826,59 @@
   function closeLightbox() { $('lightbox').classList.add('hidden'); if (lightboxTrigger?.isConnected) lightboxTrigger.focus(); }
 
   $('step-list').addEventListener('scroll', () => { activeRun().scrollTop = $('step-list').scrollTop; });
-  $('auto-scroll').addEventListener('change', () => { if ($('auto-scroll').checked) render(); });
+  window.addEventListener('studio-show-steps', () => {
+    if (hasPreferredView) return;
+    state.view = 'steps';
+    render();
+  });
+  window.addEventListener('studio-show-trace', () => {
+    if (hasPreferredView) return;
+    state.view = 'trace';
+    render();
+  });
+  $('auto-scroll').addEventListener('change', () => {
+    savePreference('follow', String($('auto-scroll').checked));
+    if ($('auto-scroll').checked) render();
+  });
   document.addEventListener('keydown', event => {
     if ($('lightbox').classList.contains('hidden')) return;
     if (event.key === 'Escape') closeLightbox();
     if (event.key === 'Tab') { event.preventDefault(); $('lightbox-close').focus(); }
   });
 
-  $('tab-steps').addEventListener('click', () => {
-    state.view = 'steps';
-    try { window.localStorage.setItem('onmyoji-studio.runtime-log-view', 'steps'); } catch { /* ignore */ }
-    render();
-  });
-  $('tab-engine').addEventListener('click', () => {
-    state.view = 'engine';
-    try { window.localStorage.setItem('onmyoji-studio.runtime-log-view', 'engine'); } catch { /* ignore */ }
-    render();
-  });
+  for (const view of ['steps', 'trace', 'engine']) {
+    $(`tab-${view}`).addEventListener('click', () => {
+      state.view = view;
+      hasPreferredView = true;
+      savePreference('view', view);
+      render();
+    });
+  }
   $('btn-stop').addEventListener('click', () => {
     if (!$('btn-stop').disabled) {
       desktopHost.postMessage({ type: 'stopScriptInstance', sourceId: state.activeSource });
     }
   });
-  $('btn-clear').addEventListener('click', () => desktopHost.postMessage({ type: 'clear' }));
+  $('btn-clear').addEventListener('click', () => {
+    if (state.view === 'trace') $('trace-view').querySelector('.py-trace')?.replaceChildren();
+    else desktopHost.postMessage({ type: 'clear' });
+  });
   $('lightbox-close').addEventListener('click', closeLightbox);
   $('lightbox').addEventListener('click', (event) => { if (event.target === $('lightbox')) closeLightbox(); });
-  for (const button of document.querySelectorAll('#filters button')) {
+  const filterButtons = document.querySelectorAll('#filters button');
+  function syncFilterButtons() {
+    for (const item of filterButtons) {
+      const selected = item.dataset.filter === state.filter;
+      item.classList.toggle('active', selected);
+      item.setAttribute('aria-pressed', String(selected));
+    }
+  }
+  syncFilterButtons();
+  for (const button of filterButtons) {
     button.addEventListener('click', () => {
       state.filter = button.dataset.filter || 'tasks';
-      for (const item of document.querySelectorAll('#filters button')) {
-        item.classList.toggle('active', item === button);
-        item.setAttribute('aria-pressed', String(item === button));
-      }
+      savePreference('filter', state.filter);
+      syncFilterButtons();
       renderSteps();
     });
   }
@@ -867,6 +901,9 @@
     const data = message.data || {};
     if (data.type === 'init') {
       resetRun(data.descriptor);
+      if (!hasPreferredView && data.descriptor && data.descriptor.status === 'running') {
+        state.view = 'steps';
+      }
       state.engineOutput = String(data.engineOutput || '');
       for (const event of Array.isArray(data.events) ? data.events : []) acceptEvent(event, true);
       applyProcessResult(data.processResult);

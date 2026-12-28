@@ -7,13 +7,13 @@ import type { HeroProfile, PanelKey } from '../../../shared/soul-optimizer';
 import { appendPickerPortrait, appendHeroRarity, HERO_RARITIES } from '../souls/optimizer/picker';
 import { heroSkillTerms } from '../../../shared/hero-skill-terms';
 import { installShikigamiSkillTerms } from './skill-terms';
-import type { OnmyojiDesktopApi, SoulInstance } from '../../../shared/contracts';
+import type { StudioApi, SoulInstance } from '../../../shared/contracts';
 import { readHeroOwnership, type HeroOwnershipSnapshot } from '../../../shared/hero-ownership';
 import { installShikigamiOwnedDetail } from './owned-detail';
 import { installShikigamiShare } from './share';
 
 const PERCENT = new Set<PanelKey>(['crit', 'critDamage', 'hit', 'resist']);
-type OwnershipApi = Pick<OnmyojiDesktopApi, 'listHeroInstances' | 'loadHeroOwnership' | 'detectHeroOwnership' | 'cancelHeroDetection' | 'onHeroDetectionProgress' | 'readLayout' | 'writeLayout'> & Partial<Pick<OnmyojiDesktopApi, 'loadHeroBasePanel' | 'saveCanvas' | 'readAssetData' | 'copyImageToClipboard'>>;
+type OwnershipApi = Pick<StudioApi, 'listHeroInstances' | 'loadHeroOwnership' | 'detectHeroOwnership' | 'cancelHeroDetection' | 'onHeroDetectionProgress' | 'readLayout' | 'writeLayout'> & Partial<Pick<StudioApi, 'loadHeroBasePanel' | 'saveCanvas' | 'readAssetData' | 'copyImageToClipboard'>>;
 
 /** Browse the same fixed hero profiles used for soul calculations, without a device. */
 export function installShikigamiAtlas(root: HTMLElement, api?: OwnershipApi): () => void {
@@ -330,7 +330,7 @@ export function installShikigamiAtlas(root: HTMLElement, api?: OwnershipApi): ()
 }
 
 /** Mount the shikigami atlas in its dock panel. */
-export function installTeamBuilderPages(container: HTMLElement, api: Pick<OnmyojiDesktopApi, 'readLayout' | 'writeLayout'> & Partial<OwnershipApi>): () => void {
+export function installTeamBuilderPages(container: HTMLElement, api: Pick<StudioApi, 'readLayout' | 'writeLayout'> & Partial<OwnershipApi>): () => void {
   const atlas = container.querySelector<HTMLElement>('#team-builder-shikigami-atlas')!;
   return installShikigamiAtlas(atlas, api as OwnershipApi);
 }

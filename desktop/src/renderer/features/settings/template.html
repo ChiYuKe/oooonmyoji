@@ -16,7 +16,7 @@
               <h2>外观</h2><p class="settings-intro">选择工作台的配色，立即应用到所有窗口。</p>
               <h3 class="settings-section-title">颜色主题</h3>
               <div class="theme-options" role="radiogroup" aria-label="颜色主题">
-                <label class="theme-option"><input type="radio" name="appearance-theme" value="dark" checked><span class="theme-preview preview-dark" aria-hidden="true"><i></i><b><em></em><em></em><em></em></b></span><span class="theme-caption"><strong>墨黑</strong><span>黑灰白 · 经典默认</span></span></label>
+                <label class="theme-option"><input type="radio" name="appearance-theme" value="dark" checked><span class="theme-preview preview-dark" aria-hidden="true"><i></i><b><em></em><em></em><em></em></b></span><span class="theme-caption"><strong>深空</strong><span>蓝灰色 · 经典默认</span></span></label>
                 <label class="theme-option"><input type="radio" name="appearance-theme" value="light"><span class="theme-preview preview-light" aria-hidden="true"><i></i><b><em></em><em></em><em></em></b></span><span class="theme-caption"><strong>浅色</strong><span>柔和浅灰 · 清晰明亮</span></span></label>
                 <label class="theme-option"><input type="radio" name="appearance-theme" value="graphite"><span class="theme-preview preview-graphite" aria-hidden="true"><i></i><b><em></em><em></em><em></em></b></span><span class="theme-caption"><strong>柔灰</strong><span>柔和灰阶 · 低反差</span></span></label>
                 <label class="theme-option"><input type="radio" name="appearance-theme" value="warm"><span class="theme-preview preview-warm" aria-hidden="true"><i></i><b><em></em><em></em><em></em></b></span><span class="theme-caption"><strong>暖炭</strong><span>温暖炭灰 · 米白文字</span></span></label>
@@ -53,7 +53,7 @@
               <h2>AI 编写脚本</h2>
               <p class="settings-intro">通过 MCP 让本机 AI 客户端读取 SDK 签名，检查脚本并在你批准后保存。检查草稿不会执行代码。</p>
               <h3 class="settings-section-title">连接到本项目</h3>
-              <p class="settings-footnote">在安装了 requirements-mcp.txt 的 Python 环境下，将项目根目录设为工作目录，使用以下命令启动标准输入输出服务。</p>
+              <p class="settings-footnote">在安装了 config/requirements/mcp.txt 的 Python 环境下，将项目根目录设为工作目录，使用以下命令启动标准输入输出服务。</p>
               <pre class="settings-footnote">python -m src.oooonmyoji.mcp</pre>
               <h3 class="settings-section-title">常用工具</h3>
               <p class="settings-footnote">get_script_sdk 查询当前 SDK，check_python_script 检查草稿，list_python_scripts 列出入口。覆盖已有文件时，先调用 read_python_script，把返回的 hash 作为 save_python_script 的 expected_hash。</p>

@@ -176,9 +176,24 @@ test('Python scripts reserve ordered instances without parsing or saving a graph
   assert.deepEqual(args.slice(args.indexOf('run-script'), args.indexOf('--events-file')),
     ['run-script', '御魂.py', '--instance', 'b', '--instance', 'a', '--source-hash', hash, '--inputs', '-']);
   assert.deepEqual(JSON.parse(h.processes[0].stdin.read()), {次数: 2});
+  assert.deepEqual(args.slice(-4).filter((_, i) => i % 2 === 0), ['--events-file', '--cancel-file']);
+  assert.match(args.at(-3), /desktop-events-.*\.jsonl$/);
+  assert.equal(args.at(-1), args.at(-3).replace('desktop-events-', 'desktop-cancel-'));
   await assert.rejects(h.run('a'), /正在运行/);
   await assert.rejects(run('../outside.py', ['c']), /有效/);
   await assert.rejects(run('御魂.py', ['c', 'c']), /无效/);
   await run('活动循环.py', ['c']);
   assert.equal(h.processes.length, 2);
+});
+
+test('回放保持目录参数、标准输入及超时，且不启动设备进程', async t => {
+  const h = harness(t);
+  const hash = 'a'.repeat(64);
+  const folder = '离线 回放';
+  h.runtime.scriptCommand = async (...args) => args;
+  assert.deepEqual(await h.runtime.replayScript('御魂.py', hash, {次数: 2}, folder), [
+    ['run-script', '御魂.py', '--source-hash', hash, '--inputs', '-', '--replay', folder],
+    '{"次数":2}', 120000,
+  ]);
+  assert.equal(h.processes.length, 0);
 });

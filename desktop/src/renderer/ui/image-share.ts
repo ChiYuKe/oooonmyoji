@@ -1,6 +1,6 @@
-import type { OnmyojiDesktopApi } from '../../shared/contracts';
+import type { StudioApi } from '../../shared/contracts';
 
-export type ImageShareApi = Partial<Pick<OnmyojiDesktopApi, 'saveCanvas' | 'readAssetData' | 'copyImageToClipboard'>>;
+export type ImageShareApi = Partial<Pick<StudioApi, 'saveCanvas' | 'readAssetData' | 'copyImageToClipboard'>>;
 
 /** The same canvas is previewed, saved and copied, including all scrollable content. */
 export function installImageShare(root: HTMLElement, api: ImageShareApi | undefined,

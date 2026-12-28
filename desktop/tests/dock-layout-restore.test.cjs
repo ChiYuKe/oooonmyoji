@@ -65,40 +65,24 @@ test('清掉坏布局时两份存储一起删', () => {
 
 test('默认脚手架只出现在首次运行与恢复默认布局', () => {
   const docking = read('src/renderer/shell/docking/index.ts');
-  const section = (start, end) => docking.slice(docking.indexOf(start), docking.indexOf(end));
-  // 恢复过布局就不再补面板：用户关掉的固定面板不该重启后自己回来。
-  assert.match(docking, /restoredLayout = api\.totalPanels > 0/);
-  assert.match(
-    section('const ensureLayout', 'const resetLayout'),
-    /if \(!restoredLayout\) \{\s*\n\s*DEFAULT_PANEL_ORDER\.forEach\(addPanel\);\s*\n\s*restoredLayout = true;\s*\n\s*\}/,
-  );
-  assert.equal(
-    (docking.match(/DEFAULT_PANEL_ORDER\.forEach\(addPanel\)/g) || []).length, 2,
-    'DEFAULT_PANEL_ORDER.forEach(addPanel) 只允许在 ensureLayout 的首次运行分支与 resetLayout 里出现',
-  );
-  // 「恢复默认布局」重建后同样回到「已经有脚手架」的状态，避免下一次 ensureLayout 再铺一遍。
-  assert.match(
-    section('const resetLayout', 'const layoutDisposable'),
-    /DEFAULT_PANEL_ORDER\.forEach\(addPanel\);\s*\n\s*restoredLayout = true;/,
-  );
-  // 没有可恢复布局时仍然保证「至少有一个工作流画布」。
-  const ensure = section('const ensureLayout', 'const resetLayout');
-  assert.match(ensure, /if \(documentPanels\(\)\.length === 0 && fallbackDocument\) openDocument\(/);
-  assert.match(ensure, /if \(documentPanels\(\)\.length === 0\) \{/);
-  assert.equal(
-    (docking.match(/clearPersistedLayout\(/g) || []).length, 2,
-    '内层与外层两份坏布局都要清掉',
-  );
+  assert.match(docking, /const restored = restoreLayout\(\);\s*if \(!restored\) resetLayout\(\);/);
+  assert.match(docking, /return api\.totalPanels > 0/);
+  const reset = docking.slice(docking.indexOf('const resetLayout'), docking.indexOf('const restoreLayout'));
+  assert.match(reset, /DEFAULT_WORKBENCH_PANEL_ORDER\.forEach\(addPanel\)/);
+  assert.equal((docking.match(/DEFAULT_WORKBENCH_PANEL_ORDER\.forEach\(addPanel\)/g) || []).length, 1);
+  assert.match(docking, /clearPersistedLayout\(pythonLayoutKey\)/);
 });
 
 test('兜底根模块保留，其余面板关掉就是关掉', () => {
   const docking = read('src/renderer/shell/docking/index.ts');
   assert.match(docking, /else if \(!api\.getPanel\('overview'\)\) addPanel\('overview'\)/, 'Python 工作台必须始终存在');
-  assert.match(docking, /DEFAULT_WORKBENCH_PANEL_ORDER: WorkbenchPanelId\[\] = \['overview'\]/);
+  assert.match(docking, /DEFAULT_WORKBENCH_PANEL_ORDER: WorkbenchPanelId\[\] = \['overview', 'runConfig', 'runtime'\]/);
+  assert.match(docking, /if \(pythonLayoutKey === editLayoutKey\) addPanel\('contentBrowser'\)/);
+  assert.match(docking, /if \(restored && pythonLayoutKey === runLayoutKey && !readPersistedLayout\(runConfigMigrationKey\)\)/);
   assert.doesNotMatch(docking, /addPanel\('workflow'\)/);
   // 内容依赖本次会话的面板仍旧不恢复成空白面板。
   assert.match(docking, /const restoredReferenceViewer = api\.getPanel\('referenceViewer'\);\s*\n\s*if \(restoredReferenceViewer\) restoredReferenceViewer\.api\.close\(\);/);
   // 设置面板恢复用户自己停靠的位置：恢复流程不再把它挪回标签。
   assert.equal(/restoredSettings/.test(docking), false);
-  assert.match(docking, /if \(panelId === 'settings' && !settingsTabbedWithWorkflow\(\)\) \{/, '从菜单打开时仍归位到 Python 工作台那一行');
+  assert.doesNotMatch(docking, /settingsTabbedWithWorkflow/);
 });

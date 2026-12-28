@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const publicEntries = [
-  'fonts/harmonyos-sans-sc', 'legacy/ui.css', 'settings/settings.css', 'shared/tooltip.js',
+  'fonts/harmonyos-sans-sc', 'legacy/ui.css', 'settings/settings.css', 'settings/settings.js', 'shared/tooltip.js',
   'shortcuts/shortcuts.js', 'workbench/workbench.css',
   'theme/theme.css', 'theme/theme.js', 'theme/log-light.css', 'theme/workbench-light.css',
   'runtime-log/index.html', 'runtime-log/run-log.css', 'runtime-log/run-log.js',

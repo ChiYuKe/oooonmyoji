@@ -77,4 +77,5 @@ class SoulAcquisitionTests(unittest.TestCase):
         self.assertIsNone(normalize_record('id', {})['position'])
 
 
-if __name__ == '__main__': unittest.main()
+if __name__ == '__main__':
+    unittest.main()

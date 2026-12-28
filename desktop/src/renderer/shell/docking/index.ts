@@ -1,13 +1,4 @@
-/**
- * 停靠布局：工作流 Dockview（内层）与工作台 Dockview（外层）的组装。
- *
- * 拆分为按职责的模块，本文件只保留类型、面板定义、渲染器类与两个创建函数：
- * - `docking/layout.ts`：布局存储键与读写、标签拖放覆盖模型；
- * - `docking/documents.ts`：工作流文档面板（画布容器、标签、未保存圆点）；
- * - `docking/gestures.ts`：拖回主窗口/拖出弹窗/拖拽让位/标签条拖动区切换手势；
- * - `docking/shared-panels.ts`：共享面板定义、层选择与跨层转移桥接。
- * 对外导出面不变（本文件再导出拆分出的符号），外部引用无需改动。
- */
+/** Python 工作台面板、布局与弹窗。 */
 import {
   createDockview,
   DockviewGroupPanel,
@@ -23,10 +14,12 @@ import {
   type TabPartInitParameters,
 } from 'dockview';
 import { createElement, ExternalLink } from 'lucide';
+import { isStudioPage } from '../studio-navigation';
 import {
   LAYOUT_STORAGE_KEY,
   WORKBENCH_LAYOUT_STORAGE_KEY,
   POPOUT_ALWAYS_ON_TOP_STORAGE_KEY,
+  WORKBENCH_MODE_KEY,
   clearPersistedLayout,
   mergeCommunityComparisonLayout,
   persistLayout,
@@ -35,15 +28,6 @@ import {
   stripHiddenGroupHeaders,
 } from './layout';
 import {
-  DOCUMENT_COMPONENT,
-  DOCUMENT_TAB_COMPONENT,
-  WorkflowCanvasRenderer,
-  WorkflowDocumentTab,
-  documentPanelId,
-  documentUriFromPanelId,
-  groupContainsWorkflow,
-} from './documents';
-import {
   registerDockBackGesture,
   registerDraggedSourceGroupVacancy,
   registerOutsidePopoutGesture,
@@ -51,7 +35,6 @@ import {
 } from './gestures';
 import { installPopoutAlwaysOnTop } from './popout-topmost';
 import { installGroupRelayout } from './relayout';
-import { SHARED_PANEL_DEFINITIONS } from './shared-panels';
 import type { PopoutTopmostStorage } from './popout-topmost';
 
 /** 顶置偏好读写：JSON 存在布局存储里，两套 dockview 实例共用同一份。 */
@@ -66,19 +49,14 @@ const popoutTopmostStorage = (): PopoutTopmostStorage => ({
   write: (flags) => persistLayout(POPOUT_ALWAYS_ON_TOP_STORAGE_KEY, JSON.stringify(flags)),
 });
 
-export type DockPanelId = 'structure' | 'palette' | 'variables' | 'details' | 'runtime' | 'contentBrowser' | 'variableReferences';
-export type SharedDockPanelId = 'contentBrowser' | 'runtime' | 'variableReferences';
-export type WorkbenchPanelId = 'workflow' | 'overview' | 'settings' | 'onmyojiTeamBuilder' | 'soulCalculator' | 'soulOptimizer' | 'soulCommunityUpload' | 'duelPrediction' | 'referenceViewer' | SharedDockPanelId;
+export type SharedDockPanelId = 'contentBrowser' | 'runtime';
+export type WorkbenchPanelId = 'overview' | 'settings' | 'onmyojiTeamBuilder' | 'soulCalculator' | 'soulOptimizer' | 'soulCommunityUpload' | 'duelPrediction' | 'referenceViewer' | 'runConfig' | SharedDockPanelId;
 
-export type SharedDockSurface = 'inner' | 'outer';
-
-/** “工作流画布”面板的引用占位符：实际指向当前打开的第一个文档面板。 */
-type PanelReference = DockPanelId | WorkbenchPanelId | 'editor';
 
 export interface DockPanelDefinition {
   title: string;
   moduleElementId: string;
-  reference?: PanelReference;
+  reference?: WorkbenchPanelId;
   direction?: 'within' | 'left' | 'right' | 'above' | 'below';
   initialWidth?: number;
   initialHeight?: number;
@@ -87,37 +65,10 @@ export interface DockPanelDefinition {
   inactive?: boolean;
 }
 
-/** 壳层为每个工作流文档建立画布时注入的宿主回调。 */
-export interface DocumentPanelHooks {
-  onFrameCreated(panelId: string, uri: string, frame: HTMLIFrameElement): void;
-  onFrameDisposed(panelId: string): void;
-  onCloseRequested(uri: string): void;
-}
-
-export interface DockingController {
-  readonly dockviewApi: DockviewApi;
-  /** 补齐缺失的固定面板；有传参时顺带保证至少有一个文档面板。 */
-  ensureLayout(fallbackDocument?: { uri: string; title: string }): void;
-  openDocument(uri: string, title: string): void;
-  closeDocument(uri: string): void;
-  /** 把已打开的文档面板设为激活项（不存在时返回 false）。 */
-  focusDocument(uri: string): boolean;
-  isDocumentOpen(uri: string): boolean;
-  documentUris(): string[];
-  activeDocumentUri(): string | undefined;
-  onDidRemoveDocument(listener: (uri: string) => void): { dispose(): void };
-  isOpen(panelId: DockPanelId): boolean;
-  showPanel(panelId: DockPanelId): void;
-  togglePanel(panelId: DockPanelId): void;
-  popoutPanel(panelId: DockPanelId): void;
-  popoutActivePanel(): void;
-  resetLayout(): void;
-  markDragHandled(): void;
-  dispose(): void;
-}
-
 export interface WorkbenchFrameController {
   readonly dockviewApi: DockviewApi;
+  setEditing(editing: boolean): void;
+  setWriting(writing: boolean): void;
   isOpen(panelId: WorkbenchPanelId): boolean;
   show(panelId: WorkbenchPanelId): void;
   /** 首次打开时浮动；再次打开时保留已有停靠位置。 */
@@ -130,104 +81,9 @@ export interface WorkbenchFrameController {
   dispose(): void;
 }
 
-export interface SharedPanelDockBridge {
-  surface(panelId: SharedDockPanelId): SharedDockSurface | undefined;
-  show(panelId: SharedDockPanelId): void;
-  toggle(panelId: SharedDockPanelId): void;
-  /** 关掉面板（不论它此刻在哪一层）。 */
-  close(panelId: SharedDockPanelId): void;
-  resetSurfaces(): void;
-  dispose(): void;
-}
-
-const PANEL_DEFINITIONS: Record<DockPanelId, DockPanelDefinition> = {
-  details: {
-    title: '详细信息',
-    moduleElementId: 'module-details',
-    // 不相对某一个局部面板拆分，而是在工作流内部网格的最右侧建立整高列。
-    direction: 'right',
-    initialWidth: 320,
-    minimumWidth: 280,
-    minimumHeight: 260,
-  },
-  structure: {
-    title: '结构',
-    moduleElementId: 'module-structure',
-    reference: 'editor',
-    direction: 'left',
-    initialWidth: 260,
-    minimumWidth: 190,
-    minimumHeight: 180,
-  },
-  palette: {
-    title: '节点',
-    moduleElementId: 'module-palette',
-    reference: 'structure',
-    direction: 'within',
-    minimumWidth: 190,
-    minimumHeight: 180,
-    inactive: true,
-  },
-  variables: {
-    title: '变量',
-    moduleElementId: 'module-variables',
-    reference: 'structure',
-    direction: 'below',
-    initialHeight: 250,
-    minimumWidth: 190,
-    minimumHeight: 150,
-  },
-  runtime: {
-    ...SHARED_PANEL_DEFINITIONS.runtime,
-    reference: 'editor',
-    direction: 'below',
-    initialHeight: 180,
-  },
-  contentBrowser: {
-    ...SHARED_PANEL_DEFINITIONS.contentBrowser,
-    reference: 'runtime',
-    direction: 'within',
-  },
-  variableReferences: {
-    ...SHARED_PANEL_DEFINITIONS.variableReferences,
-    // 与内容浏览器叠成同一个标签组（和运行日志同一套路）：这就是它的默认位置。
-    reference: 'contentBrowser',
-    direction: 'within',
-  },
-};
-
-const DEFAULT_PANEL_ORDER: DockPanelId[] = ['structure', 'palette', 'variables', 'runtime', 'contentBrowser', 'details'];
-const EMPTY_CANVAS_PANEL = 'empty-workflow-canvas';
-
-class EmptyWorkflowCanvasRenderer implements IContentRenderer {
-  readonly element = document.createElement('section');
-
-  constructor() {
-    this.element.className = 'dock-module editor-surface empty-workflow-canvas';
-    this.element.setAttribute('aria-label', '空工作流画布');
-  }
-
-  init(): void {}
-}
-
-class EmptyWorkflowCanvasTab implements ITabRenderer {
-  readonly element = document.createElement('div');
-
-  init(): void {
-    this.element.className = 'dv-default-tab';
-    this.element.textContent = '工作流画布';
-  }
-}
-
 const WORKBENCH_PANEL_DEFINITIONS: Record<WorkbenchPanelId, DockPanelDefinition> = {
-  workflow: {
-    title: '工作流编辑器',
-    moduleElementId: 'module-workbench',
-    minimumWidth: 480,
-    minimumHeight: 360,
-  },
   overview: {
-    title: 'Python 脚本',
+    title: '任务与脚本',
     moduleElementId: 'module-overview',
     minimumWidth: 480,
     minimumHeight: 360,
@@ -299,28 +155,36 @@ const WORKBENCH_PANEL_DEFINITIONS: Record<WorkbenchPanelId, DockPanelDefinition>
     minimumWidth: 320,
     minimumHeight: 240,
   },
-  variableReferences: {
-    ...SHARED_PANEL_DEFINITIONS.variableReferences,
-    // 共享面板：默认开在内层、与内容浏览器叠成同一个标签组；被拖到外层时同样叠在
-    // 内容浏览器旁边（外层定义与内层保持一致），所以两层都写 `within`。
-    reference: 'contentBrowser',
-    direction: 'within',
-  },
   contentBrowser: {
-    ...SHARED_PANEL_DEFINITIONS.contentBrowser,
+    title: '脚本与素材',
+    moduleElementId: 'module-content-browser',
     reference: 'overview',
-    direction: 'below',
-    initialHeight: 230,
+    direction: 'left',
+    initialWidth: 256,
+    minimumWidth: 210,
+    minimumHeight: 260,
+  },
+  runConfig: {
+    title: '运行参数',
+    moduleElementId: 'module-run-config',
+    reference: 'runtime',
+    direction: 'within',
+    initialWidth: 390,
+    minimumWidth: 240,
+    minimumHeight: 180,
   },
   runtime: {
-    ...SHARED_PANEL_DEFINITIONS.runtime,
-    reference: 'overview',
+    title: '运行日志',
+    moduleElementId: 'module-runtime',
+    minimumHeight: 110,
+    reference: 'runConfig',
     direction: 'below',
-    initialHeight: 180,
+    minimumWidth: 280,
+    initialHeight: 300,
   },
 };
 
-const DEFAULT_WORKBENCH_PANEL_ORDER: WorkbenchPanelId[] = ['overview'];
+const DEFAULT_WORKBENCH_PANEL_ORDER: WorkbenchPanelId[] = ['overview', 'runConfig', 'runtime'];
 
 // Remove the source tab from its old slot for the duration of a drag. The
 // drag ghost remains visible under the pointer and the real tab returns only
@@ -445,319 +309,14 @@ class PopoutHeaderAction implements IHeaderActionsRenderer {
   }
 }
 
-export function createDockingWorkspace(
-  onLayoutChange?: () => void,
-  onPopoutFailure?: () => void,
-  hooks?: Partial<DocumentPanelHooks>,
-): DockingController {
-  const container = document.querySelector<HTMLElement>('#dock-workspace')!;
-  const moduleStore = document.querySelector<HTMLElement>('#dock-module-store')!;
-  const documentHooks: DocumentPanelHooks = {
-    onFrameCreated: hooks?.onFrameCreated ?? (() => undefined),
-    onFrameDisposed: hooks?.onFrameDisposed ?? (() => undefined),
-    onCloseRequested: hooks?.onCloseRequested ?? (() => undefined),
-  };
-  const modules = new Map<string, HTMLElement>();
-  for (const definition of Object.values(PANEL_DEFINITIONS)) {
-    modules.set(definition.moduleElementId, document.querySelector<HTMLElement>(`#${definition.moduleElementId}`)!);
-  }
-
-  const api = createDockview(container, {
-    theme: ONMYOJI_DOCKVIEW_THEME,
-    className: 'onmyoji-dockview onmyoji-inner-dockview',
-    defaultRenderer: 'always',
-    popoutUrl: '/popout.html',
-    floatingGroupDragHandle: 'titlebar',
-    dndStrategy: 'auto',
-    dndEdges: false,
-    // 关闭 dockview 的 tab 溢出下拉（组头部右侧的“∨ 数量”角标）。
-    disableTabsOverflowList: true,
-    dropOverlayModel: ({ location }) => resolveDropOverlayModel(location),
-    createRightHeaderActionComponent: () => new PopoutHeaderAction(() => true),
-    createComponent: ({ name }) => name === DOCUMENT_COMPONENT
-      ? new WorkflowCanvasRenderer(documentHooks)
-      : name === EMPTY_CANVAS_PANEL
-        ? new EmptyWorkflowCanvasRenderer()
-        : new ExistingModuleRenderer(modules, moduleStore),
-    createTabComponent: ({ name }) => name === DOCUMENT_TAB_COMPONENT
-      ? new WorkflowDocumentTab((panelId) => {
-        const uri = documentUriFromPanelId(panelId);
-        if (uri) documentHooks.onCloseRequested(uri);
-      })
-      : name === EMPTY_CANVAS_PANEL ? new EmptyWorkflowCanvasTab() : undefined,
-  });
-
-  let suspendPersistence = true;
-  let temporaryDragLayout = false;
-
-  const isDocumentPanel = (panel: IDockviewPanel): boolean => Boolean(documentUriFromPanelId(panel.api.id));
-
-  const documentPanels = (): IDockviewPanel[] => api.panels.filter(isDocumentPanel);
-
-  /** 文档面板始终作为同一组的标签加入，保证打开新工作流时复用标签栏。 */
-  const anchorDocumentPanel = (): IDockviewPanel | undefined => documentPanels()[0]
-    ?? api.getPanel(EMPTY_CANVAS_PANEL);
-
-  const ensureEmptyCanvas = (reference?: IDockviewPanel): void => {
-    if (api.getPanel(EMPTY_CANVAS_PANEL)) return;
-    const center = reference ?? api.getPanel('contentBrowser') ?? api.getPanel('runtime');
-    const side = api.getPanel('structure') ?? api.getPanel('variables');
-    api.addPanel({
-      id: EMPTY_CANVAS_PANEL,
-      title: '工作流画布',
-      component: EMPTY_CANVAS_PANEL,
-      tabComponent: EMPTY_CANVAS_PANEL,
-      minimumWidth: 420,
-      minimumHeight: 260,
-      position: center
-        ? { referencePanel: center, direction: reference ? 'within' : 'above' }
-        : side
-          ? { referencePanel: side, direction: 'right' }
-          : api.getPanel('details')
-            ? { referencePanel: api.getPanel('details')!, direction: 'left' }
-            : undefined,
-    });
-  };
-
-  /** “editor” 是占位引用，实际落在第一个打开的文档面板上。 */
-  const resolveReference = (reference?: PanelReference): IDockviewPanel | undefined => {
-    if (!reference) return undefined;
-    if (reference === 'editor') return documentPanels()[0] ?? api.getPanel(EMPTY_CANVAS_PANEL);
-    return api.getPanel(reference) ?? undefined;
-  };
-
-  const addPanel = (panelId: DockPanelId): void => {
-    if (api.getPanel(panelId)) return;
-    const definition = PANEL_DEFINITIONS[panelId];
-    const reference = resolveReference(definition.reference);
-    api.addPanel({
-      id: panelId,
-      title: definition.title,
-      component: 'existing-module',
-      params: { moduleElementId: definition.moduleElementId },
-      renderer: 'always',
-      initialWidth: definition.initialWidth,
-      initialHeight: definition.initialHeight,
-      minimumWidth: definition.minimumWidth,
-      minimumHeight: definition.minimumHeight,
-      inactive: definition.inactive,
-      position: definition.direction
-        ? reference
-          ? { referencePanel: reference, direction: definition.direction }
-          // 「within」必须有参照面板：参照当前不在（例如内容浏览器被拖到了外层）时，
-          // 交给 Dockview 放进当前活动分组，别凭空多出一个独立分组——那样面板看着
-          // 就像“跑到了别处”，而不是叠在它该在的标签组里。
-          : definition.direction === 'within'
-            ? undefined
-            : { direction: definition.direction }
-        : undefined,
-    });
-  };
-
-  const openDocument = (uri: string, title: string): void => {
-    if (!uri) return;
-    if (documentPanels().length === 0) ensureEmptyCanvas();
-    const panelId = documentPanelId(uri);
-    const existing = api.getPanel(panelId);
-    if (existing) {
-      existing.api.setActive();
-      return;
-    }
-    const anchor = anchorDocumentPanel();
-    api.addPanel({
-      id: panelId,
-      title,
-      component: DOCUMENT_COMPONENT,
-      tabComponent: DOCUMENT_TAB_COMPONENT,
-      params: { uri },
-      renderer: 'always',
-      minimumWidth: 420,
-      minimumHeight: 260,
-      position: anchor ? { referencePanel: anchor, direction: 'within' } : undefined,
-    });
-    api.getPanel(EMPTY_CANVAS_PANEL)?.api.close();
-  };
-
-  const closeDocument = (uri: string): void => {
-    const panel = api.getPanel(documentPanelId(uri));
-    if (!panel) return;
-    // 先占住最后一个文档的分组，避免关闭后其他面板吞掉画布空间。
-    if (documentPanels().length === 1) ensureEmptyCanvas(panel);
-    panel.api.close();
-  };
-
-  const focusDocument = (uri: string): boolean => {
-    const panel = api.getPanel(documentPanelId(uri));
-    if (!panel) return false;
-    panel.api.setActive();
-    panel.focus();
-    return true;
-  };
-
-  const saveLayout = (): void => {
-    if (suspendPersistence || temporaryDragLayout) return;
-    persistLayout(LAYOUT_STORAGE_KEY, JSON.stringify(api.toJSON()));
-    onLayoutChange?.();
-  };
-
-  const applyDefaultSizes = (): void => {
-    api.getPanel('structure')?.api.group.api.setSize({ width: 260 });
-    api.getPanel('variables')?.api.group.api.setSize({ width: 260, height: 400 });
-    api.getPanel('details')?.api.group.api.setSize({ width: 320 });
-    api.getPanel('runtime')?.api.group.api.setSize({ height: 260 });
-  };
-
-  // 布局恢复只负责重建面板；文档由壳层根据会话逐条打开。
-  const savedLayout = readPersistedLayout(LAYOUT_STORAGE_KEY);
-  let restoredLayout = false;
-  if (savedLayout) {
-    try {
-      const layout = JSON.parse(savedLayout) as ReturnType<DockviewApi['toJSON']>;
-      // 存档里如果带着 hideHeader，恢复出来的分组就没有标签栏（面板内容顶到分组顶部）。
-      stripHiddenGroupHeaders(layout);
-      api.fromJSON(layout);
-      restoredLayout = api.totalPanels > 0;
-    } catch (error) {
-      console.error('恢复停靠布局失败，改用默认布局', error);
-      clearPersistedLayout(LAYOUT_STORAGE_KEY);
-    }
-  }
-  suspendPersistence = false;
-
-  const ensureLayout = (fallbackDocument?: { uri: string; title: string }): void => {
-    suspendPersistence = true;
-    if (documentPanels().length === 0 && fallbackDocument) openDocument(fallbackDocument.uri, fallbackDocument.title);
-    if (documentPanels().length === 0) {
-      ensureEmptyCanvas();
-    } else {
-      api.getPanel(EMPTY_CANVAS_PANEL)?.api.close();
-    }
-    const hadScaffolding = DEFAULT_PANEL_ORDER.some((panelId) => api.getPanel(panelId));
-    // 只有「没有可恢复的布局」（首次运行、布局被清掉）才铺默认脚手架：用户关掉的
-    // 面板已经不在持久化布局里，重启后不该自己回来。恢复过布局时这里只保证
-    // 「至少有一个工作流画布」——那是画布容器本身，不是可关闭的功能面板。
-    if (!restoredLayout) {
-      DEFAULT_PANEL_ORDER.forEach(addPanel);
-      restoredLayout = true;
-    }
-    suspendPersistence = false;
-    saveLayout();
-    if (!hadScaffolding) window.requestAnimationFrame(applyDefaultSizes);
-  };
-
-  const resetLayout = (): void => {
-    const documents = documentPanels().map((panel) => ({
-      uri: documentUriFromPanelId(panel.api.id)!,
-      title: panel.title ?? '',
-    }));
-    const activeUri = api.activePanel ? documentUriFromPanelId(api.activePanel.api.id) : undefined;
-    const document = documents[0] ?? (activeUri ? { uri: activeUri, title: '' } : undefined);
-    suspendPersistence = true;
-    api.clear();
-    if (document) openDocument(document.uri, document.title);
-    else ensureEmptyCanvas();
-    DEFAULT_PANEL_ORDER.forEach(addPanel);
-    restoredLayout = true;
-    suspendPersistence = false;
-    saveLayout();
-    if (activeUri) focusDocument(activeUri);
-    window.requestAnimationFrame(applyDefaultSizes);
-  };
-
-  const layoutDisposable = api.onDidLayoutChange(saveLayout);
-  const panelDisposable = api.onDidActivePanelChange(() => {
-    // 切换激活标签页/激活组也属于布局状态（activeView/activeGroup 参与序列化），
-    // 与结构变化一起持久化，保证重启后恢复最后激活的标签页。
-    saveLayout();
-    onLayoutChange?.();
-  });
-
-  const showPanel = (panelId: DockPanelId): void => {
-    addPanel(panelId);
-    const panel = api.getPanel(panelId);
-    panel?.api.setActive();
-    panel?.focus();
-    onLayoutChange?.();
-  };
-
-  const popoutPanel = (panelId: DockPanelId): void => {
-    const panel = api.getPanel(panelId);
-    if (!panel || panel.api.location.type === 'popout') return;
-    void api.addPopoutGroup(panel, { popoutUrl: '/popout.html' }).then((opened) => {
-      if (!opened) onPopoutFailure?.();
-    });
-  };
-
-  const popoutActivePanel = (): void => {
-    const panel = api.activePanel;
-    if (!panel) return;
-    popoutPanel(panel.api.id as DockPanelId);
-  };
-
-  const popoutFailureDisposable = api.onDidOpenPopoutWindowFail(() => onPopoutFailure?.());
-  const outsidePopoutDisposable = registerOutsidePopoutGesture(api, container, onPopoutFailure);
-  const dockBackDisposable = registerDockBackGesture(api);
-  const groupRelayoutDisposable = installGroupRelayout(api, container);
-  const sourceGroupVacancyDisposable = registerDraggedSourceGroupVacancy(api, (active) => {
-    temporaryDragLayout = active;
-    if (!active) {
-      saveLayout();
-      // 拖拽让位会把分组隐藏，标签栏高度与容器矩形都可能留下过期测量值，
-      // 松手后补一次重排（同时兜底修回被隐藏的标签栏）。
-      groupRelayoutDisposable.requestRelayout();
-    }
-  });
-  const popoutTopmostDisposable = installPopoutAlwaysOnTop(api, popoutTopmostStorage());
-
-  return {
-    dockviewApi: api,
-    ensureLayout,
-    openDocument,
-    closeDocument,
-    focusDocument,
-    isDocumentOpen: (uri) => Boolean(api.getPanel(documentPanelId(uri))),
-    documentUris: () => documentPanels().map((panel) => documentUriFromPanelId(panel.api.id)!),
-    activeDocumentUri: () => {
-      const active = api.activePanel;
-      return active ? documentUriFromPanelId(active.api.id) : undefined;
-    },
-    onDidRemoveDocument: (listener) => {
-      const disposable = api.onDidRemovePanel((panel) => {
-        const uri = documentUriFromPanelId(panel.api.id);
-        if (uri) listener(uri);
-      });
-      return { dispose: () => disposable.dispose() };
-    },
-    isOpen: (panelId) => Boolean(api.getPanel(panelId)),
-    showPanel,
-    togglePanel: (panelId) => {
-      const panel = api.getPanel(panelId);
-      if (panel) panel.api.close();
-      else showPanel(panelId);
-    },
-    popoutPanel,
-    popoutActivePanel,
-    resetLayout,
-    markDragHandled: outsidePopoutDisposable.markHandled,
-    dispose: () => {
-      popoutTopmostDisposable.dispose();
-      groupRelayoutDisposable.dispose();
-      sourceGroupVacancyDisposable.dispose();
-      dockBackDisposable.dispose();
-      saveLayout();
-      layoutDisposable.dispose();
-      panelDisposable.dispose();
-      popoutFailureDisposable.dispose();
-      outsidePopoutDisposable.dispose();
-      api.dispose();
-    },
-  };
-}
-
 export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailure?: () => void): WorkbenchFrameController {
   installTabStripWindowDragToggle();
   const container = document.querySelector<HTMLElement>('#workbench-frame')!;
-  const pythonLayoutKey = WORKBENCH_LAYOUT_STORAGE_KEY + '.python';
+  const runLayoutKey = WORKBENCH_LAYOUT_STORAGE_KEY + '.python';
+  const editLayoutKey = runLayoutKey + '.editor';
+  let pythonLayoutKey = readPersistedLayout(WORKBENCH_MODE_KEY) === 'edit' ? editLayoutKey : runLayoutKey;
+  const layouts = new Map<string, string>();
+  const runConfigMigrationKey = 'onmyoji-studio.run-config-dock-migrated.v1';
   const moduleStore = document.querySelector<HTMLElement>('#workbench-module-store')!;
   const modules = new Map<string, HTMLElement>();
   for (const definition of Object.values(WORKBENCH_PANEL_DEFINITIONS)) {
@@ -775,13 +334,12 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
     // 关闭 dockview 的 tab 溢出下拉（组头部右侧的“∨ 数量”角标）。
     disableTabsOverflowList: true,
     dropOverlayModel: ({ location }) => resolveDropOverlayModel(location),
-    createRightHeaderActionComponent: () => new PopoutHeaderAction((group) => !groupContainsWorkflow(group)),
+    createRightHeaderActionComponent: () => new PopoutHeaderAction((group) => !group.panels.some(panel => panel.api.id === 'overview')),
     createTabComponent: ({ name }) => name === 'fixed-workbench' ? new FixedWorkbenchTab() : undefined,
     createComponent: () => new ExistingModuleRenderer(modules, moduleStore),
   });
 
   let suspendPersistence = true;
-  let temporaryDragLayout = false;
 
   const addPanel = (panelId: WorkbenchPanelId): void => {
     if (api.getPanel(panelId)) return;
@@ -789,12 +347,23 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
     // 参照面板可能还没打开（例如内容浏览器被拖到了外侧容器）：按回退链挑第一个
     // 存在的，全都找不到时才退回Python 工作台，避免面板静默地不出现。
     // 本来就没有参照面板的（Python 工作台本身）不参与这条链，否则会去参照自己。
-    const reference = definition.reference
-      ? api.getPanel(definition.reference)
-        ?? api.getPanel('contentBrowser')
-        ?? api.getPanel('runtime')
-        ?? api.getPanel('overview')
-      : undefined;
+    // 运行参数优先与运行日志叠在同一个标签组；若运行日志未打开，则停靠在任务与脚本右侧，
+    // 避免误叠进内容浏览器或任务与脚本。
+    const runtimePanel = panelId === 'runConfig' ? api.getPanel('runtime') : undefined;
+    const compactTree = panelId === 'contentBrowser' && container.clientWidth < 1080 && api.getPanel('runConfig');
+    const reference = compactTree || (panelId === 'soulOptimizer'
+      ? api.getPanel('soulCalculator') ?? api.getPanel('overview')
+      : panelId === 'runConfig'
+      ? runtimePanel ?? api.getPanel('overview')
+      : definition.reference
+        ? api.getPanel(definition.reference)
+          ?? api.getPanel('contentBrowser')
+          ?? api.getPanel('runtime')
+          ?? api.getPanel('overview')
+        : undefined);
+    const direction = compactTree ? 'within' : panelId === 'runConfig'
+      ? (runtimePanel ? 'within' : 'right')
+      : definition.direction;
     api.addPanel({
       id: panelId,
       title: definition.title,
@@ -806,16 +375,19 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
       initialHeight: definition.initialHeight,
       minimumWidth: definition.minimumWidth,
       minimumHeight: definition.minimumHeight,
-      inactive: definition.inactive,
-      position: reference && definition.direction
-        ? { referencePanel: reference, direction: definition.direction }
+      inactive: compactTree && suspendPersistence ? true : definition.inactive,
+      position: reference && direction
+        ? { referencePanel: reference, direction }
         : undefined,
     });
   };
 
   const saveLayout = (): void => {
-    if (suspendPersistence || temporaryDragLayout) return;
-    persistLayout(pythonLayoutKey, JSON.stringify(api.toJSON()));
+    if (suspendPersistence) return;
+    const snapshot = JSON.stringify(api.toJSON());
+    if (layouts.get(pythonLayoutKey) === snapshot) return;
+    layouts.set(pythonLayoutKey, snapshot);
+    persistLayout(pythonLayoutKey, snapshot);
     onLayoutChange?.();
   };
 
@@ -823,13 +395,21 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
     suspendPersistence = true;
     api.clear();
     DEFAULT_WORKBENCH_PANEL_ORDER.forEach(addPanel);
+    if (pythonLayoutKey === editLayoutKey) addPanel('contentBrowser');
+    api.layout(container.clientWidth, container.clientHeight);
+    if (container.clientWidth >= 1080) api.getPanel('contentBrowser')?.group.api.setSize({ width: 256 });
+    const width = Math.min(382, Math.max(280, Math.round(container.clientWidth * .26)));
+    api.getPanel('runConfig')?.group.api.setSize({ width, height: Math.round(container.clientHeight * .52) });
+    api.getPanel('overview')?.api.setActive();
+    if (pythonLayoutKey === runLayoutKey) persistLayout(runConfigMigrationKey, '1');
     suspendPersistence = false;
     saveLayout();
   };
 
-  let restored = false;
-  const savedLayout = readPersistedLayout(pythonLayoutKey);
-  if (savedLayout) {
+  const restoreLayout = (): boolean => {
+    const savedLayout = layouts.get(pythonLayoutKey) ?? readPersistedLayout(pythonLayoutKey);
+    if (!savedLayout) return false;
+    suspendPersistence = true;
     try {
       const layout = JSON.parse(savedLayout) as ReturnType<DockviewApi['toJSON']>;
       // 同上：外层工作台的标签栏也不能被存档里的 hideHeader 关掉。
@@ -837,17 +417,34 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
       // 社区和计算共用配装工作区；旧的外层社区栏迁入内部停靠布局。
       mergeCommunityComparisonLayout(layout);
       api.fromJSON(layout);
-      restored = api.totalPanels > 0;
+      if (container.clientWidth > 0 && container.clientHeight > 0) {
+        api.layout(container.clientWidth, container.clientHeight, true);
+      }
+      return api.totalPanels > 0;
     } catch (error) {
       console.error('恢复工作台布局失败，改用默认布局', error);
+      layouts.delete(pythonLayoutKey);
       clearPersistedLayout(pythonLayoutKey);
+      return false;
+    } finally {
+      suspendPersistence = false;
     }
-  }
+  };
+  const restored = restoreLayout();
   if (!restored) resetLayout();
   // 「Python 工作台」是兜底根模块，任何布局里都必须在；其余面板关掉就是关掉，
   // 不再无条件补回来（要开走顶部「窗口」菜单）。
   else if (!api.getPanel('overview')) addPanel('overview');
   suspendPersistence = false;
+  // 升级后首次恢复已有布局时，把从右侧边栏拆出的「运行参数」一次性放进运行日志标签组；
+  // 写入迁移标记后，若用户手动关闭该面板，下次启动不会再次弹出。
+  if (restored && pythonLayoutKey === runLayoutKey && !readPersistedLayout(runConfigMigrationKey)) {
+    persistLayout(runConfigMigrationKey, '1');
+    if (!api.getPanel('runConfig')) {
+      addPanel('runConfig');
+      api.getPanel('runConfig')?.api.setActive();
+    }
+  }
 
   // 设置默认与Python 工作台叠在同一行标签（见 settings.direction 与 show()）；但恢复
   // 布局时尊重用户自己停靠的位置，只关掉内容依赖本次会话的面板。
@@ -855,39 +452,70 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
   if (restoredReferenceViewer) restoredReferenceViewer.api.close();
   // 「变量引用」同理（它现在可以停在内层或外层），由 connectSharedPanelDocking 统一清理。
 
-  const layoutDisposable = api.onDidLayoutChange(saveLayout);
+  // The selected tab in the overview group owns the tools even when a tool has focus.
+  const taskTools = new Set<string>(['runConfig', 'runtime', 'contentBrowser']);
+  let writing = false;
+  const syncTaskTools = (): void => {
+    const overview = api.getPanel('overview');
+    if (!overview || suspendPersistence) return;
+    const visible = !writing && overview.group.activePanel === overview;
+    for (const group of api.groups) {
+      // The rail replaces tabs for top-level pages. Keep real tool tabs draggable.
+      const pageOnly = group === overview.group && group.panels.every(panel => isStudioPage(panel.id));
+      if (pageOnly !== group.element.classList.contains('studio-page-group')) {
+        group.element.classList.toggle('studio-page-group', pageOnly);
+        group.header.hidden = pageOnly;
+        group.relayout();
+      }
+      if (group === overview.group || group.api.location.type !== 'grid') continue;
+      if (group.panels.length && group.panels.every(panel => taskTools.has(panel.id))
+        && group.api.isVisible !== visible) group.api.setVisible(visible);
+    }
+  };
+  syncTaskTools();
+  const layoutDisposable = api.onDidLayoutChange(() => {
+    syncTaskTools();
+    saveLayout();
+  });
   const panelDisposable = api.onDidActivePanelChange(() => {
+    syncTaskTools();
     // 切换激活标签页/激活组也属于布局状态（activeView/activeGroup 参与序列化），
     // 与结构变化一起持久化，保证重启后恢复最后激活的标签页。
     saveLayout();
     onLayoutChange?.();
   });
 
-  const settingsTabbedWithWorkflow = (): boolean => {
-    const settings = api.getPanel('settings');
-    const workflow = api.getPanel('overview');
-    return Boolean(settings && workflow && settings.group === workflow.group);
-  };
-
   const show = (panelId: WorkbenchPanelId): void => {
-    // 「设置」的落点是Python 工作台那一行标签：从菜单打开时先把它从别处收回，
-    // 再按定义叠进去。用户手动拖到别处/弹出后，重启恢复的是他自己放的位置。
-    if (panelId === 'settings' && !settingsTabbedWithWorkflow()) {
-      api.getPanel('settings')?.api.close();
-    }
+    if (taskTools.has(panelId)) api.getPanel('overview')?.api.setActive();
     addPanel(panelId);
     const panel = api.getPanel(panelId);
-    // 从扩展入口打开计算或配队时回到主窗口标签行，复用已有页面状态。
-    const workflow = api.getPanel('overview');
-    if ((panelId === 'soulCalculator' || panelId === 'onmyojiTeamBuilder') && panel && workflow && panel.group !== workflow.group) {
-      panel.api.moveTo({ group: workflow.group, position: 'center' });
-    }
     panel?.api.setActive();
+    if (panel?.api.location.type === 'popout') panel.group.api.getWindow().focus();
     panel?.focus();
     onLayoutChange?.();
   };
 
+  const geometryListeners = [
+    api.onDidPopoutGroupPositionChange(saveLayout),
+    api.onDidPopoutGroupSizeChange(saveLayout),
+    api.onDidMaximizedGroupChange(saveLayout),
+  ];
   const pendingPopouts = new Set<WorkbenchPanelId>();
+  const setEditing = (editing: boolean): void => {
+    persistLayout(WORKBENCH_MODE_KEY, editing ? 'edit' : 'run');
+    const next = editing ? editLayoutKey : runLayoutKey;
+    // Rebuilding Dockview closes independent windows. Keep the live layout while detached.
+    if (next === pythonLayoutKey || pendingPopouts.size || api.groups.some(g => g.api.location.type === 'popout')) return;
+    saveLayout();
+    pythonLayoutKey = next;
+    if (!restoreLayout()) resetLayout();
+    if (!api.getPanel('overview')) addPanel('overview');
+    syncTaskTools();
+    container.scrollTop = 0;
+    container.scrollLeft = 0;
+    groupRelayoutDisposable.relayoutNow();
+    saveLayout();
+  };
   const popout = (panelId: WorkbenchPanelId): void => {
     if (panelId === 'overview') return;
     const panel = api.getPanel(panelId);
@@ -918,24 +546,22 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
 
   const popoutFailureDisposable = api.onDidOpenPopoutWindowFail(() => onPopoutFailure?.());
   const outsidePopoutDisposable = registerOutsidePopoutGesture(api, container, onPopoutFailure, (item) => {
-    if (item instanceof DockviewGroupPanel) return !groupContainsWorkflow(item);
+    if (item instanceof DockviewGroupPanel) return !item.panels.some(panel => panel.api.id === 'overview');
     return item.api.id !== 'overview';
   });
   const groupRelayoutDisposable = installGroupRelayout(api, container);
-  const sourceGroupVacancyDisposable = registerDraggedSourceGroupVacancy(api, (active) => {
-    temporaryDragLayout = active;
-    if (!active) {
-      saveLayout();
-      // 拖拽让位会把分组隐藏，标签栏高度与容器矩形都可能留下过期测量值，
-      // 松手后补一次重排（同时兜底修回被隐藏的标签栏）。
-      groupRelayoutDisposable.requestRelayout();
-    }
-  });
+  // Keep the source group in the grid until Dockview commits the drop.
+  // Hiding it during drag conflicts with task-tool visibility and changes hit targets.
   const dockBackDisposable = registerDockBackGesture(api);
   const popoutTopmostDisposable = installPopoutAlwaysOnTop(api, popoutTopmostStorage());
 
   return {
     dockviewApi: api,
+    setEditing,
+    setWriting(next) {
+      writing = next;
+      syncTaskTools();
+    },
     isOpen: (panelId) => Boolean(api.getPanel(panelId)),
     show,
     showFloating: (panelId) => {
@@ -965,9 +591,9 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
     dispose: () => {
       popoutTopmostDisposable.dispose();
       groupRelayoutDisposable.dispose();
-      sourceGroupVacancyDisposable.dispose();
       dockBackDisposable.dispose();
       saveLayout();
+      geometryListeners.forEach(listener => listener.dispose());
       layoutDisposable.dispose();
       panelDisposable.dispose();
       popoutFailureDisposable.dispose();
@@ -978,9 +604,6 @@ export function createWorkbenchFrame(onLayoutChange?: () => void, onPopoutFailur
 }
 
 // 再导出拆分出的符号，保持对外导入面不变。
-export { documentPanelId, documentUriForPanelId, documentUriFromPanelId, setDocumentPanelDirty, groupContainsWorkflow } from './documents';
-export { isSharedDockPanelId, connectSharedPanelDocking } from './shared-panels';
 export { registerDockBackGesture, registerOutsidePopoutGesture, registerDraggedSourceGroupVacancy, installTabStripWindowDragToggle } from './gestures';
 export { LAYOUT_STORAGE_KEY, WORKBENCH_LAYOUT_STORAGE_KEY, readPersistedLayout, persistLayout, resolveDropOverlayModel, stripHiddenGroupHeaders, moveLayoutPanel } from './layout';
 export { installGroupRelayout } from './relayout';
-export { SHARED_PANEL_DEFINITIONS, DEFAULT_SHARED_PANEL_SURFACES, COMPANION_SHARED_PANELS, SHARED_PANEL_SURFACE_KEYS } from './shared-panels';

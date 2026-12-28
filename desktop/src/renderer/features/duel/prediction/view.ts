@@ -92,6 +92,9 @@ export function installDuelPredictionPanel(root: HTMLElement): () => void {
   let closePicker = (): void => {};
   let teams: HTMLElement | null = null;
 
+  const pageKey = STORAGE_KEY + '.page';
+  let savedPage: string | null = null;
+  try { savedPage = localStorage.getItem(pageKey); } catch { /* Optional preference. */ }
   const selectPage = (selected: HTMLButtonElement): void => {
     closePicker();
     for (const tab of tabs) {
@@ -101,6 +104,11 @@ export function installDuelPredictionPanel(root: HTMLElement): () => void {
       const pageId = tab.getAttribute('aria-controls');
       const page = pageId ? root.querySelector<HTMLElement>(`#${pageId}`) : null;
       if (page) page.hidden = !active;
+    }
+    const page = selected.getAttribute('aria-controls');
+    if (page && page !== savedPage) {
+      savedPage = page;
+      try { localStorage.setItem(pageKey, page); } catch { /* Optional preference. */ }
     }
     if (title) title.textContent = selected.textContent?.trim() ?? '';
   };
@@ -116,7 +124,8 @@ export function installDuelPredictionPanel(root: HTMLElement): () => void {
     event.preventDefault(); selectPage(tabs[next]); tabs[next].focus();
   };
   for (const tab of tabs) { tab.addEventListener('click', tabClick); tab.addEventListener('keydown', tabKeydown); }
-  selectPage(tabs.find(tab => tab.getAttribute('aria-selected') === 'true') ?? tabs[0]);
+  selectPage(tabs.find(tab => savedPage && tab.getAttribute('aria-controls') === savedPage)
+    ?? tabs.find(tab => tab.getAttribute('aria-selected') === 'true') ?? tabs[0]);
 
   const simulator = root.querySelector<HTMLElement>('[data-duel-simulator]');
   const doc = root.ownerDocument;

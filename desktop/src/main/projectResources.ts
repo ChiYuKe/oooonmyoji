@@ -1,7 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AssetImage, SaveTemplateRequest } from '../shared/contracts';
-import { encodeResourcePath, isPathInside, normalizeProjectRelative } from './core/contentPaths';
+import type { AssetImage, MoveContentResult, SaveTemplateRequest } from '../shared/contracts';
+import { isPathInside, normalizeContentName, normalizeProjectRelative } from './core/contentPaths';
+import type { ContentReferenceMapping, RewritePlan } from './core/contentReferences';
+import {
+  buildCatalogAssetRewritePlans,
+  buildPythonAssetRewritePlans,
+  summarizeRewritePlans,
+  type AssetFolderMapping,
+} from './core/pythonAssetRewrite';
+import { resourceUrl, resolveResourceUrl } from './core/resourceUrl';
 import { iconResourcePath, isIconSourcePath } from './iconResources';
 
 const IMAGE_MIME = new Map([
@@ -21,22 +29,11 @@ export class ProjectResources {
   }
 
   resourceUrl(candidate: string): string {
-    const absolutePath = path.resolve(candidate);
-    if (!isPathInside(this.projectRoot, absolutePath)) return '';
-    const relative = path.relative(this.projectRoot, absolutePath);
-    return `onmyoji-resource://project/${encodeResourcePath(relative)}`;
+    return resourceUrl(this.projectRoot, candidate);
   }
 
   resolveResourceUrl(rawUrl: string): string | undefined {
-    try {
-      const resource = new URL(rawUrl);
-      if (resource.protocol !== 'onmyoji-resource:' || resource.hostname !== 'project') return undefined;
-      const relative = decodeURIComponent(resource.pathname).replace(/^[/\\]+/, '');
-      const absolutePath = path.resolve(this.projectRoot, relative);
-      return isPathInside(this.projectRoot, absolutePath) ? iconResourcePath(this.projectRoot, relative) ?? absolutePath : undefined;
-    } catch {
-      return undefined;
-    }
+    return resolveResourceUrl(this.projectRoot, rawUrl);
   }
 
   async listAssets(): Promise<AssetImage[]> {
@@ -66,7 +63,227 @@ export class ProjectResources {
     return images;
   }
 
-  /** 构建引用图：给定项目相对路径（工作流或模板图片），返回谁引用了它、它引用了谁。 */
+  private resolveAssetEntry(rawPath: string): { relative: string; absolute: string } {
+    const relative = normalizeProjectRelative(rawPath);
+    if (relative !== 'assets' && !relative.startsWith('assets/')) {
+      throw new Error('只能管理 assets 目录下的资源');
+    }
+    if (isIconSourcePath(relative)) throw new Error('内置图标目录不支持修改');
+    const absolute = path.resolve(this.projectRoot, ...relative.split('/'));
+    if (!isPathInside(this.assetsRoot, absolute)) throw new Error('资源路径无效');
+    return { relative, absolute };
+  }
+
+  private async collectAssetFiles(directory: string): Promise<string[]> {
+    const files: string[] = [];
+    const visit = async (dir: string): Promise<void> => {
+      let entries: fs.Dirent[];
+      try {
+        entries = await fs.promises.readdir(dir, { withFileTypes: true });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+        throw error;
+      }
+      for (const entry of entries) {
+        if (entry.isSymbolicLink()) continue;
+        const absolute = path.join(dir, entry.name);
+        if (isIconSourcePath(path.relative(this.projectRoot, absolute))) continue;
+        if (entry.isDirectory()) await visit(absolute);
+        else if (entry.isFile() && IMAGE_MIME.has(path.extname(entry.name).toLowerCase())) {
+          files.push(path.relative(this.projectRoot, absolute).split(path.sep).join('/'));
+        }
+      }
+    };
+    await visit(directory);
+    return files;
+  }
+
+  private async buildAssetRewritePlans(
+    mappings: ContentReferenceMapping[],
+    folderMapping?: AssetFolderMapping,
+  ): Promise<RewritePlan[]> {
+    const [pythonPlans, catalogPlans] = await Promise.all([
+      buildPythonAssetRewritePlans(path.join(this.projectRoot, 'scripts'), mappings, folderMapping),
+      buildCatalogAssetRewritePlans(this.projectRoot, mappings),
+    ]);
+    return [...pythonPlans, ...catalogPlans];
+  }
+
+  private async commitAssetMoveWithRewrites(
+    sourceRelative: string,
+    sourceAbsolute: string,
+    targetRelative: string,
+    targetAbsolute: string,
+    mappings: ContentReferenceMapping[],
+    folderMapping?: AssetFolderMapping,
+  ): Promise<MoveContentResult> {
+    const plans = await this.buildAssetRewritePlans(mappings, folderMapping);
+    const written: RewritePlan[] = [];
+    let moved = false;
+    try {
+      await fs.promises.mkdir(path.dirname(targetAbsolute), { recursive: true });
+      await fs.promises.rename(sourceAbsolute, targetAbsolute);
+      moved = true;
+      for (const plan of plans) {
+        await fs.promises.writeFile(plan.absolute, plan.updated, 'utf8');
+        written.push(plan);
+      }
+    } catch (error) {
+      for (const plan of written.reverse()) {
+        try { await fs.promises.writeFile(plan.absolute, plan.original, 'utf8'); } catch { /* 尽力回滚 */ }
+      }
+      if (moved) {
+        try { await fs.promises.rename(targetAbsolute, sourceAbsolute); } catch { /* 尽力回滚 */ }
+      }
+      throw error;
+    }
+    return {
+      sourcePath: sourceRelative,
+      targetPath: targetRelative,
+      updatedFiles: plans.length,
+      updatedReferences: plans.reduce((sum, plan) => sum + plan.references, 0),
+      rewritten: summarizeRewritePlans(this.projectRoot, plans),
+    };
+  }
+
+  async listAssetFolders(): Promise<string[]> {
+    const folders: string[] = [];
+    const visit = async (dir: string): Promise<void> => {
+      let entries: fs.Dirent[];
+      try {
+        entries = await fs.promises.readdir(dir, { withFileTypes: true });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+        throw error;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+        const absolute = path.join(dir, entry.name);
+        const relative = path.relative(this.projectRoot, absolute).split(path.sep).join('/');
+        if (isIconSourcePath(relative)) continue;
+        folders.push(relative);
+        await visit(absolute);
+      }
+    };
+    await visit(this.assetsRoot);
+    return folders.sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  }
+
+  async createAssetFolder(parentPath: string, name: string): Promise<string> {
+    const parent = this.resolveAssetEntry(parentPath || 'assets');
+    const folderName = normalizeContentName(name);
+    const targetRelative = path.posix.join(parent.relative, folderName);
+    const target = this.resolveAssetEntry(targetRelative);
+    if (await fs.promises.stat(target.absolute).then(() => true).catch(() => false)) {
+      throw new Error('同名文件夹已存在');
+    }
+    await fs.promises.mkdir(target.absolute, { recursive: true });
+    return target.relative;
+  }
+
+  async moveAsset(sourcePath: string, targetFolder: string): Promise<MoveContentResult> {
+    const source = this.resolveAssetEntry(sourcePath);
+    if (source.relative === 'assets') throw new Error('不能移动 assets 根目录');
+    const stat = await fs.promises.lstat(source.absolute);
+    if (!stat.isFile() || stat.isSymbolicLink() || !IMAGE_MIME.has(path.extname(source.relative).toLowerCase())) {
+      throw new Error('仅支持移动模板图片文件');
+    }
+    const folder = this.resolveAssetEntry(targetFolder || 'assets');
+    const folderStat = await fs.promises.lstat(folder.absolute).catch(() => undefined);
+    if (!folderStat?.isDirectory() || folderStat.isSymbolicLink()) throw new Error('目标文件夹不存在');
+    const targetRelative = path.posix.join(folder.relative, path.posix.basename(source.relative));
+    const target = this.resolveAssetEntry(targetRelative);
+    if (target.relative.toLowerCase() === source.relative.toLowerCase()) {
+      return { sourcePath: source.relative, targetPath: target.relative, updatedFiles: 0, updatedReferences: 0, rewritten: [] };
+    }
+    if (await fs.promises.stat(target.absolute).then(() => true).catch(() => false)) {
+      throw new Error('目标位置已存在同名图片');
+    }
+    const mappings: ContentReferenceMapping[] = [{ oldRelative: source.relative, newRelative: target.relative, kind: 'asset' }];
+    return this.commitAssetMoveWithRewrites(source.relative, source.absolute, target.relative, target.absolute, mappings);
+  }
+
+  async moveAssetFolder(sourcePath: string, targetFolder: string): Promise<MoveContentResult> {
+    const source = this.resolveAssetEntry(sourcePath);
+    if (source.relative === 'assets') throw new Error('不能移动 assets 根目录');
+    const stat = await fs.promises.lstat(source.absolute);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('源文件夹无效');
+    const folder = this.resolveAssetEntry(targetFolder || 'assets');
+    const folderStat = await fs.promises.lstat(folder.absolute).catch(() => undefined);
+    if (!folderStat?.isDirectory() || folderStat.isSymbolicLink()) throw new Error('目标文件夹不存在');
+    if (folder.relative === source.relative || folder.relative.startsWith(`${source.relative}/`)) {
+      throw new Error('不能将文件夹移动到自身内部');
+    }
+    const targetRelative = path.posix.join(folder.relative, path.posix.basename(source.relative));
+    const target = this.resolveAssetEntry(targetRelative);
+    if (target.relative.toLowerCase() === source.relative.toLowerCase()) {
+      return { sourcePath: source.relative, targetPath: target.relative, updatedFiles: 0, updatedReferences: 0, rewritten: [] };
+    }
+    if (await fs.promises.stat(target.absolute).then(() => true).catch(() => false)) {
+      throw new Error('目标位置已存在同名文件夹');
+    }
+    const files = await this.collectAssetFiles(source.absolute);
+    const mappings: ContentReferenceMapping[] = files.map((oldRelative) => ({
+      oldRelative,
+      newRelative: path.posix.join(target.relative, oldRelative.slice(source.relative.length + 1)),
+      kind: 'asset',
+    }));
+    return this.commitAssetMoveWithRewrites(
+      source.relative,
+      source.absolute,
+      target.relative,
+      target.absolute,
+      mappings,
+      { oldRelative: source.relative, newRelative: target.relative },
+    );
+  }
+
+  async renameAsset(sourcePath: string, newName: string): Promise<MoveContentResult> {
+    const source = this.resolveAssetEntry(sourcePath);
+    if (source.relative === 'assets') throw new Error('不能重命名 assets 根目录');
+    const stat = await fs.promises.lstat(source.absolute);
+    if (stat.isSymbolicLink()) throw new Error('不能重命名链接');
+    const cleanName = normalizeContentName(newName);
+    const parentRelative = path.posix.dirname(source.relative);
+    const targetRelative = path.posix.join(parentRelative, cleanName);
+    const target = this.resolveAssetEntry(targetRelative);
+    if (source.relative === target.relative) {
+      return { sourcePath: source.relative, targetPath: target.relative, updatedFiles: 0, updatedReferences: 0, rewritten: [] };
+    }
+    if (source.relative.toLowerCase() !== target.relative.toLowerCase()
+      && await fs.promises.stat(target.absolute).then(() => true).catch(() => false)) {
+      throw new Error('目标位置已存在同名内容');
+    }
+    if (stat.isFile()) {
+      const ext = path.extname(source.relative).toLowerCase();
+      if (path.extname(cleanName).toLowerCase() !== ext) throw new Error('不能修改文件扩展名');
+      const mappings: ContentReferenceMapping[] = [{ oldRelative: source.relative, newRelative: target.relative, kind: 'asset' }];
+      return this.commitAssetMoveWithRewrites(source.relative, source.absolute, target.relative, target.absolute, mappings);
+    }
+    const files = await this.collectAssetFiles(source.absolute);
+    const mappings: ContentReferenceMapping[] = files.map((oldRelative) => ({
+      oldRelative,
+      newRelative: path.posix.join(target.relative, oldRelative.slice(source.relative.length + 1)),
+      kind: 'asset',
+    }));
+    return this.commitAssetMoveWithRewrites(
+      source.relative,
+      source.absolute,
+      target.relative,
+      target.absolute,
+      mappings,
+      { oldRelative: source.relative, newRelative: target.relative },
+    );
+  }
+
+  async trashAsset(relativePath: string, recycle: (target: string) => Promise<void>): Promise<void> {
+    const target = this.resolveAssetEntry(relativePath);
+    if (target.relative === 'assets') throw new Error('不能删除 assets 根目录');
+    const stat = await fs.promises.lstat(target.absolute);
+    if (stat.isSymbolicLink()) throw new Error('不能删除链接');
+    await recycle(target.absolute);
+  }
+
   async readAssetData(paths: string[]): Promise<Array<{ path: string; dataUrl: string }>> {
     const items: Array<{ path: string; dataUrl: string }> = [];
     for (const raw of paths.slice(0, 64)) {

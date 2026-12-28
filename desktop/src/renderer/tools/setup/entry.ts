@@ -9,7 +9,6 @@ const bar = document.querySelector<HTMLElement>('#bar')!;
 const status = document.querySelector<HTMLElement>('#status')!;
 const detail = document.querySelector<HTMLElement>('#detail')!;
 const options = document.querySelector<HTMLElement>('#runtime-options')!;
-const retry = document.querySelector<HTMLButtonElement>('#retry')!;
 const installButton = document.querySelector<HTMLButtonElement>('#install')!;
 let selected: RuntimeResourceVariantId = 'cpu';
 let current: RuntimeResourceStatus | undefined;
@@ -46,62 +45,68 @@ function renderOptions(): void {
     input.addEventListener('change', () => {
       if (!input.checked || busy) return;
       selected = item.id;
-      status.textContent = `已选择${item.label}`;
-      detail.textContent = size(item.downloadBytes);
       renderOptions();
+      showSelection(item);
     });
     options.appendChild(label);
   }
   installButton.disabled = busy || !selectedVariant()?.supported;
 }
 
+function showSelection(item: RuntimeResourceVariantStatus): void {
+  const receivedBytes = item.cachedBytes ?? 0;
+  renderProgress({ variant: item.id, phase: 'checking', receivedBytes, totalBytes: item.downloadBytes,
+    message: receivedBytes ? '已保留上次下载进度' : `已选择${item.label}` });
+}
+
 function renderProgress(event: RuntimeResourceProgress): void {
   if (event.variant !== selected) return;
-  status.textContent = event.message;
+  const item = selectedVariant();
+  if (item) item.cachedBytes = event.receivedBytes;
+  status.textContent = status.title = event.message;
   const ratio = event.totalBytes > 0 ? Math.min(1, event.receivedBytes / event.totalBytes) : 0;
-  bar.style.width = event.phase === 'extracting' ? '96%' : event.phase === 'ready' ? '100%' : `${ratio * 92}%`;
-  detail.textContent = event.phase === 'downloading'
-    ? `${size(event.receivedBytes)} / ${size(event.totalBytes)}`
-    : event.phase === 'failed' ? '请检查网络连接后重试。' : '';
-  retry.style.display = event.phase === 'failed' ? 'block' : 'none';
+  bar.style.width = `${ratio * 100}%`;
+  detail.textContent = `${size(event.receivedBytes)} / ${size(event.totalBytes)}`;
+  if (event.phase === 'checking' || event.phase === 'failed') {
+    installButton.textContent = ratio === 1 ? '继续安装' : ratio > 0 ? '继续下载'
+      : event.phase === 'failed' ? '重试' : '安装并继续';
+  }
 }
 
 async function install(): Promise<void> {
   const item = selectedVariant();
   if (!item || !item.supported || busy) return;
   busy = true;
-  retry.style.display = 'none';
   installButton.textContent = '正在安装…';
   renderOptions();
   try {
-    renderProgress({ variant: selected, phase: 'downloading', receivedBytes: 0, totalBytes: item.downloadBytes, message: '正在连接资源服务器…' });
+    renderProgress({ variant: selected, phase: 'downloading', receivedBytes: item.cachedBytes ?? 0, totalBytes: item.downloadBytes, message: '正在检查本地资源…' });
     if (!item.ready) await window.onmyoji.installRuntimeResources(selected);
     await window.onmyoji.activateRuntimeResources(selected);
   } catch (error) {
     renderProgress({
-      variant: selected, phase: 'failed', receivedBytes: 0, totalBytes: item.downloadBytes,
-      message: error instanceof Error ? error.message : String(error),
+      variant: selected, phase: 'failed', receivedBytes: item.cachedBytes ?? 0, totalBytes: item.downloadBytes,
+      message: (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''),
     });
     busy = false;
-    installButton.textContent = '安装并继续';
     renderOptions();
   }
 }
 
 async function initialize(): Promise<void> {
   current = await window.onmyoji.getRuntimeResourceStatus();
-  const preferred = current.variants.find((item) => item.id === current?.activeVariant && item.supported)
+  const preferred = current.variants.find((item) => item.cachedBytes && item.supported)
+    ?? current.variants.find((item) => item.id === current?.activeVariant && item.supported)
     ?? current.variants.find((item) => item.id === 'cpu' && item.supported)
     ?? current.variants.find((item) => item.supported);
   if (preferred) selected = preferred.id;
   renderOptions();
   const item = selectedVariant();
-  status.textContent = item ? `请选择运行环境后继续` : '没有可用的运行环境';
-  detail.textContent = item ? size(item.downloadBytes) : '';
+  if (item) showSelection(item);
+  else status.textContent = '没有可用的运行环境';
 }
 
 window.onmyoji.onRuntimeResourceProgress(renderProgress);
-retry.addEventListener('click', () => void install());
 installButton.addEventListener('click', () => void install());
 void initialize().catch((error) => {
   status.textContent = error instanceof Error ? error.message : String(error);

@@ -56,15 +56,38 @@ export function installGroupRelayout(
     });
   };
 
+  const overlayOutOfBounds = (): boolean => {
+    if (!container || typeof container.getBoundingClientRect !== 'function' || typeof container.querySelectorAll !== 'function') return false;
+    const hostRect = container.getBoundingClientRect();
+    if (hostRect.width < 8 || hostRect.height < 8) return false;
+    const ownDockview = typeof container.querySelector === 'function' ? container.querySelector('.dv-dockview') : null;
+    return Array.from(container.querySelectorAll<HTMLElement>('.dv-render-overlay')).some((overlay) => {
+      if (ownDockview && overlay.closest('.dv-dockview') !== ownDockview) return false;
+      if (overlay.style.visibility === 'hidden') return false;
+      if (!overlay.style.top || !overlay.style.left) return true;
+      const rect = overlay.getBoundingClientRect();
+      if (rect.width < 4 || rect.height < 4) return false;
+      return rect.top < hostRect.top - 1
+        || rect.left < hostRect.left - 1
+        || rect.bottom > hostRect.bottom + 1
+        || rect.right > hostRect.right + 1;
+    });
+  };
+
+  const hostScrolled = (): boolean =>
+    Boolean(container && ((container.scrollTop ?? 0) !== 0 || (container.scrollLeft ?? 0) !== 0));
+
   const needsRepair = (): boolean => {
     for (const group of api.groups) {
       try {
-        if (group.header?.hidden) return true;
+        if (group.header?.hidden && !group.element.classList.contains('studio-page-group')) return true;
       } catch {
         // 分组可能正好在被销毁或迁移到独立窗口。
       }
     }
+    if (hostScrolled() || overlayOutOfBounds()) return true;
     return domGroups().some((group) => {
+      if (group.classList.contains('studio-page-group')) return false;
       const header = headerOf(group);
       if (!header) return false;
       return header.getBoundingClientRect().height < 4 || stripCovered(group);
@@ -91,7 +114,7 @@ export function installGroupRelayout(
       try {
         // `header.hidden` 是 dockview 的公开接口；标签栏被隐藏时分组的标签栏高度是 0，
         // 面板内容会顶到分组顶部。这里先放回来，再重新测量高度并重排。
-        if (group.header?.hidden) group.header.hidden = false;
+        if (group.header?.hidden && !group.element.classList.contains('studio-page-group')) group.header.hidden = false;
       } catch {
         // 分组可能正好在被销毁或迁移到独立窗口，跳过就好。
       }
@@ -101,8 +124,17 @@ export function installGroupRelayout(
         // 同上。
       }
     }
+    const outOfBounds = overlayOutOfBounds();
+    const covered = domGroups().some((group) => stripCovered(group));
+    if (container) {
+      if (container.scrollTop) container.scrollTop = 0;
+      if (container.scrollLeft) container.scrollLeft = 0;
+      if ((outOfBounds || covered) && container.clientWidth > 0 && container.clientHeight > 0 && typeof api.layout === 'function') {
+        try { api.layout(container.clientWidth, container.clientHeight, true); } catch { /* ignore */ }
+      }
+    }
     // 内容层错位不在分组布局里，得靠宿主尺寸变化逼 dockview 重定位。
-    if (domGroups().some((group) => stripCovered(group))) nudgeHost();
+    if (covered || outOfBounds) nudgeHost();
   };
 
   const requestRelayout = (): void => {

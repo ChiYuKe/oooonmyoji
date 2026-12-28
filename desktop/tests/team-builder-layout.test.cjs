@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { installTeamBuilderResizer } = require('../dist-test-renderer/renderer/team-builder-layout.js');
+const { installTeamBuilderResizer } = require('../dist-test-renderer/renderer/features/souls/components/team-builder-layout.js');
 
 function harness(stored = null) {
   const events = new Map(), classes = new Set(), attributes = {}, captures = new Set(), writes = [];

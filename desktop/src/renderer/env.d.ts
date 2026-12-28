@@ -1,4 +1,4 @@
-import type { OnmyojiDesktopApi } from '../shared/contracts';
+import type { StudioApi } from '../shared/contracts';
 
 export interface StudioShortcutDefinition {
   id: string;
@@ -58,7 +58,8 @@ export interface StudioTooltipApi {
 
 declare global {
   interface Window {
-    onmyoji: OnmyojiDesktopApi;
+    onmyoji: StudioApi;
+    UI?: import('./ui/elements').Ui;
     StudioShortcuts: StudioShortcutsApi;
     StudioTooltip?: StudioTooltipApi;
   }

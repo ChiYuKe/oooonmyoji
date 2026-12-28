@@ -1,10 +1,10 @@
 import type { HeroProfile } from '../../../shared/soul-optimizer';
 import type { HeroOwnershipSnapshot } from '../../../shared/hero-ownership';
-import type { OnmyojiDesktopApi } from '../../../shared/contracts';
+import type { StudioApi } from '../../../shared/contracts';
 import { HERO_RARITIES } from '../souls/optimizer/picker';
 
 /** Render one complete, exportable image; preview and saved PNG use the same pixels. */
-export function installShikigamiShare(root: HTMLElement, heroes: HeroProfile[], saveImage?: OnmyojiDesktopApi['saveCanvas'], loadArtwork?: OnmyojiDesktopApi['readAssetData'], copyImage?: OnmyojiDesktopApi['copyImageToClipboard']): {
+export function installShikigamiShare(root: HTMLElement, heroes: HeroProfile[], saveImage?: StudioApi['saveCanvas'], loadArtwork?: StudioApi['readAssetData'], copyImage?: StudioApi['copyImageToClipboard']): {
   show(snapshot: HeroOwnershipSnapshot | null, instanceName: string, origin: HTMLElement): void;
   close(): void; dispose(): void;
 } {

@@ -1,4 +1,4 @@
-import type { OnmyojiDesktopApi } from '../../../../shared/contracts';
+import type { StudioApi } from '../../../../shared/contracts';
 
 const WIDTH_KEY = 'onmyoji-studio.team-builder.sidebar-width';
 
@@ -6,7 +6,7 @@ const WIDTH_KEY = 'onmyoji-studio.team-builder.sidebar-width';
 export function installTeamBuilderResizer(
   container: HTMLElement,
   handle: HTMLElement,
-  storage: Pick<OnmyojiDesktopApi, 'readLayout' | 'writeLayout'>,
+  storage: Pick<StudioApi, 'readLayout' | 'writeLayout'>,
 ): () => void {
   const stored = Number(storage.readLayout(WIDTH_KEY));
   let preferredWidth: number | undefined = Number.isFinite(stored) && stored > 0 ? stored : undefined;

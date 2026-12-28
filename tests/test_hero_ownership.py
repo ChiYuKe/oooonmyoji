@@ -54,7 +54,8 @@ class HeroOwnershipTests(unittest.TestCase):
         valid = dict(_level=1, _star=2, _awake=0, skillList=[[2171, 1]], _equips=[])
         for changes in [{"_level": None}, {"_level": 0}, {"_star": 7}, {"skillList": [[2171, 0]]},
                         {"skillList": [[2171, 1], [2171, 2]]}, {"_equips": ["same", "same"]}]:
-            with self.assertRaises(ValueError): hero_details([hero("x", **{**valid, **changes})])
+            with self.assertRaises(ValueError):
+                hero_details([hero("x", **{**valid, **changes})])
         self.assertEqual(hero_details([hero("material", 12, **{**valid, "_level": 60})])[0]['level'], 60)
 
     def test_duplicate_types_and_cross_bag_uids(self):
@@ -68,8 +69,10 @@ class HeroOwnershipTests(unittest.TestCase):
 
     def test_invalid_and_changing_rows_abort(self):
         for row in [("x", {"heroId": 217}), ("x", {"heroId": True, "heroUid": "x"}), hero("x", 0)]:
-            with self.assertRaises(ValueError): count_heroes([row])
-        with self.assertRaises(ValueError): count_heroes([hero("same", 217), hero("same", 389)])
+            with self.assertRaises(ValueError):
+                count_heroes([row])
+        with self.assertRaises(ValueError):
+            count_heroes([hero("same", 217), hero("same", 389)])
 
     def test_illustration_has_owned_is_not_inventory(self):
         self.assertEqual(count_heroes([hero("x", has_owned=False)]), {"217": 1})
@@ -96,4 +99,5 @@ class HeroOwnershipTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "加载完成"): ensure_hero_screen(objects, {"uiMgr": "ui"})
 
 
-if __name__ == "__main__": unittest.main()
+if __name__ == "__main__":
+    unittest.main()

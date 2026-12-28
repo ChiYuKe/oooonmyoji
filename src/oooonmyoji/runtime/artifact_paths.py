@@ -1,16 +1,12 @@
-"""Paths for runtime output, grouped by emulator instance."""
+"""Reserve additional host service directories."""
 
 from pathlib import Path
 
-from ..naming import safe_name
+from autoflow.runtime.artifact_paths import instance_artifact_dir as _instance_dir
 
 
 def instance_artifact_dir(root: Path, instance_id: str) -> Path:
-    name = safe_name(instance_id).strip(".") or "unknown"
-    # Keep instance output separate from shared runtime services.
-    if name.lower() in {"runs", "locks", "signals", "live", "tests", "reward-stats", "mcp-runs"}:
-        name = f"instance-{name}"
-    return root / name
+    return _instance_dir(root, instance_id, reserved=frozenset({"reward-stats", "mcp-runs"}))
 
 
 def run_artifact_dir(root: Path, instance_id: str, run_id: str) -> Path:

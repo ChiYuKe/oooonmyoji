@@ -38,7 +38,7 @@ test('standalone previews use browser storage and react to other preview tabs',(
   b.fire('storage',{key:'onmyoji-studio.appearance',newValue:'dark'}); assert.equal(b.win.StudioTheme.get(),'dark');
 });
 test('all production surfaces initialize theme before content and load scoped adapters',()=>{
-  const files=['src/renderer/index.html','src/renderer/popout.html','src/renderer/vision-test.html','src/renderer/workflow-test.html','src/renderer/live-view.html','src/renderer/canvas.html','public/runtime-log/index.html'];
+  const files=['src/renderer/index.html','src/renderer/popout.html','src/renderer/vision-test.html','src/renderer/live-view.html','public/runtime-log/index.html'];
   for(const file of files) {
     const filename=path.join(root,file);
     const html=file==='src/renderer/index.html' ? readExpandedHtml(filename) : fs.readFileSync(filename,'utf8');
@@ -62,15 +62,8 @@ test('light adapters are current, scoped, parseable and do not invert image pixe
   assert.equal(convert('#dddddd','foreground'),'#262626');
   for(const file of ['public/theme/theme.css','public/settings/settings.css']) postcss.parse(fs.readFileSync(path.join(root,file),'utf8'));
 });
-test('light graph metadata remains dark and opaque panels never become black overlays',()=>{
-  const {generate,convert}=require('../scripts/build-light-palette.cjs');
-  const css=postcss.parse(generate(['public/legacy/workflow-editor.css']));
-  for(const selector of ['.node-meta','.node-type','.instance-run-card-instance','.instance-variable-value','.variable-card-value']) {
-    let fill;
-    css.walkRules(rule=>{ if(rule.selector===`:root[data-theme="light"] ${selector}`) rule.walkDecls('fill',decl=>{fill=decl.value;}); });
-    assert.match(fill,/^#[0-9a-f]{6}$/);
-    assert(parseInt(fill.slice(1,3),16)<120,`${selector} must be foreground, not a pale shape`);
-  }
+test('opaque panels never become black overlays',()=>{
+  const {convert}=require('../scripts/build-light-palette.cjs');
   assert.equal(convert('rgba(24, 24, 24, .94)','background'),'rgba(243, 243, 243, 0.94)');
   assert.equal(convert('rgba(255, 255, 255, .05)','background'),'rgba(0, 0, 0, 0.05)');
 });
@@ -101,7 +94,7 @@ test('settings exposes the Python SDK and separates all categories',()=>{
     assert.equal((html.match(new RegExp(`id="${id}"`,'g')) || []).length,1);
   }
   const css=fs.readFileSync(path.join(root,'public/settings/settings.css'),'utf8');
-  assert.match(css,/#module-settings.settings-module \{ display: grid; grid-template-columns: 132px minmax\(0, 1fr\)/);
+  assert.match(css,/#module-settings.settings-module \{ display: grid; grid-template-columns: clamp\(112px, 19%, 186px\) minmax\(0, 1fr\)/);
 });
 test('一个总开关同时管住两份截图输出',()=>{
   const html=readExpandedHtml(path.join(root,'src/renderer/index.html'));
@@ -165,6 +158,44 @@ test('every palette persists, synchronizes and retains the appropriate base styl
   assert.equal(first.win.StudioTheme.set('unknown'),false);
   assert.equal(first.win.StudioTheme.get(),'light');
   assert.equal(themeWindow(null,{'onmyoji-studio.appearance':'removed-theme'}).win.StudioTheme.get(),'dark');
+});
+
+test('studio, native backgrounds and settings previews follow all six palettes',()=>{
+  const native = require('../dist-electron/shared/appearance.js');
+  const styles = new Map();
+  for (const file of ['public/theme/theme.css','public/settings/settings.css','src/renderer/styles/studio.css']) {
+    postcss.parse(fs.readFileSync(path.join(root,file),'utf8')).walkRules(rule=>{
+      const values = styles.get(rule.selector) || {};
+      rule.walkDecls(decl=>{
+        if (decl.prop.startsWith('--studio-')) assert.match(decl.value,/^var\(--ui-/,decl.prop);
+        values[decl.prop] = decl.value;
+      });
+      styles.set(rule.selector,values);
+    });
+  }
+  for (const id of native.appearanceThemes) {
+    const base = `:root[data-theme="${native.themeColorScheme(id)}"]`;
+    const tokens = {...styles.get(base), ...styles.get(`${base}[data-palette="${id}"]`), ...styles.get('.studio-shell')};
+    const resolve = key => {
+      const value = tokens[key];
+      const alias = /^var\((--[\w-]+)\)$/.exec(value);
+      return alias ? resolve(alias[1]) : value;
+    };
+    const preview = styles.get(`.preview-${id}`);
+    assert.equal(native.themeBackground(id),resolve('--studio-bg'),id);
+    assert.equal(preview['--preview-body'],resolve('--studio-bg'),id);
+    assert.equal(preview['--preview-side'],resolve('--studio-panel'),id);
+    assert.equal(preview['--preview-row'],resolve('--studio-selected'),id);
+    const luminance = key => {
+      const rgb = resolve(key).slice(1).match(/../g).map(channel=>parseInt(channel,16)/255)
+        .map(v=>v<=.04045 ? v/12.92 : ((v+.055)/1.055)**2.4);
+      return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+    };
+    for (const pair of [['--ui-on-primary','--studio-accent'],['--ui-selected-text','--studio-selected'],['--studio-text','--studio-panel']]) {
+      const values = pair.map(luminance);
+      assert((Math.max(...values)+.05)/(Math.min(...values)+.05)>=4.5,`${id}: ${pair}`);
+    }
+  }
 });
 
 test('native and browser palette validation agree and native appearance stays dark or light',()=>{

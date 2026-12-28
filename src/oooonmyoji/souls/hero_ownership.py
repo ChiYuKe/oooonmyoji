@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime
 import struct
 from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from .acquisition import temporary_root, process_report, _write_json, normalize_record
@@ -14,23 +15,29 @@ BORROWED_FLAGS = ("_isHelpHero", "_isGuildHelpHero", "_isFiveRecallShareHero",
                   "_xhl_help_hero", "is_pvp_rent_hero", "is_temporary", "is_trial_hero")
 DETAIL_FIELDS = {"_level", "_star", "_awake", "skillList", "_equips", "lock"}
 
+_HeroRecord = tuple[str, Mapping[str, object]]
 
-def hero_details(records):
+
+def hero_details(records: Sequence[_HeroRecord]) -> list[dict[str, object]]:
     """Keep actual per-copy configuration, excluding borrowed/trial copies."""
     count_heroes(records)  # Validate identity and conflicting duplicates first.
-    result, seen = [], set()
+    result: list[dict[str, object]] = []
+    seen: set[str] = set()
     for uid, row in records:
-        if uid in seen or any(row.get(flag) for flag in BORROWED_FLAGS): continue
+        if uid in seen or any(row.get(flag) for flag in BORROWED_FLAGS):
+            continue
         seen.add(uid)
         # Materials (e.g. hero 12) can be level 60, unlike combat heroes.
         for name, lo, hi in (("_level", 1, 60), ("_star", 1, 6), ("_awake", 0, 1)):
-            if type(row.get(name)) is not int or not lo <= row[name] <= hi:
-                raise ValueError(f"式神 {row['heroId']} 的 {name} 值 {row.get(name)!r} 不受支持，请重新检测")
+            value = row.get(name)
+            if type(value) is not int or not lo <= value <= hi:
+                raise ValueError(f"式神 {row['heroId']} 的 {name} 值 {value!r} 不受支持，请重新检测")
         skills, equips = row.get("skillList"), row.get("_equips")
         if not isinstance(skills, list) or any(not isinstance(s, list) or len(s) != 2
                 or type(s[0]) is not int or s[0] <= 0 or type(s[1]) is not int or not 1 <= s[1] <= 20 for s in skills):
             raise ValueError("式神技能等级尚未加载，请重新检测")
-        if len({s[0] for s in skills}) != len(skills): raise ValueError("式神技能数据重复，请重新检测")
+        if len({s[0] for s in skills}) != len(skills):
+            raise ValueError("式神技能数据重复，请重新检测")
         if not isinstance(equips, list) or len(equips) > 6 or any(not isinstance(s, str) or not s for s in equips) or len(set(equips)) != len(equips):
             raise ValueError("式神御魂装配尚未加载，请重新检测")
         result.append({"id": uid, "heroId": row["heroId"], "level": row["_level"],
@@ -77,9 +84,10 @@ def read_equipped_souls(objects, fields, equip_module, heroes, progress):
     return souls, (address, header, fingerprints)
 
 
-def count_heroes(records):
+def count_heroes(records: Iterable[_HeroRecord]) -> dict[str, int]:
     """UIDs deduplicate across the main bag and storage; failed rows abort a scan."""
-    counts, seen = Counter(), {}
+    counts: Counter[str] = Counter()
+    seen: dict[str, Mapping[str, object]] = {}
     for uid, row in records:
         hero_id = row.get("heroId")
         identity = row.get("heroUid") or row.get("uid")
@@ -88,10 +96,12 @@ def count_heroes(records):
         if isinstance(hero_id, bool) or not isinstance(hero_id, int) or not 0 < hero_id < 1_000_000_000:
             raise ValueError("式神种类无法识别，请重新检测")
         if uid in seen:
-            if seen[uid] != row: raise ValueError("检测期间式神仓库发生变化，请重新检测")
+            if seen[uid] != row:
+                raise ValueError("检测期间式神仓库发生变化，请重新检测")
             continue
         seen[uid] = row
-        if any(row.get(flag) for flag in BORROWED_FLAGS): continue
+        if any(row.get(flag) for flag in BORROWED_FLAGS):
+            continue
         counts[str(hero_id)] += 1
     return dict(counts)
 

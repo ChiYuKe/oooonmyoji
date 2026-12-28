@@ -12,10 +12,14 @@ test('便携版与安装版携带主进程 AJV 依赖及其传递依赖', () => 
   assert.match(script, /appRoot, 'node_modules'/);
 });
 
-test('初始安装资源同时生成 CPU 与可分片下载的 NVIDIA GPU 版本', () => {
-  assert.match(initialScript, /schemaVersion:\s*2/);
-  assert.match(initialScript, /id:\s*'cpu'/);
-  assert.match(initialScript, /id:\s*'gpu'/);
-  assert.match(initialScript, /gpuCoreAssetName/);
-  assert.match(initialScript, /gpuMathAssetName/);
+test('初始安装包引用已发布的 CPU 和 GPU 分片，不能重打同名资源', () => {
+  assert.doesNotMatch(initialScript, /tar\.exe|package-runtime-assets/);
+  assert.match(initialScript, /verify-initial-stage/);
+  assert.match(script, /runtime-v\$\{/);
+  const manifest = require(`../scripts/runtime-v${require('../package.json').version}.json`);
+  const cpu = manifest.variants.find(item => item.id === 'cpu');
+  const gpu = manifest.variants.find(item => item.id === 'gpu');
+  assert.deepEqual(cpu.artifacts, gpu.artifacts.slice(0, 1));
+  assert.equal(gpu.artifacts.length, 3);
+  if (cpu.version === '0.1.0') assert.deepEqual(gpu.artifacts.map(item => item.size), [1111872229, 1320096979, 990749440]);
 });

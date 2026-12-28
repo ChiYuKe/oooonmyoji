@@ -13,7 +13,7 @@ export const LIVE_VIEW_INDEX_FILE = 'index.json';
 export const LIVE_VIEW_REQUEST_MAX_AGE_MS = 12_000;
 export const LIVE_VIEW_REQUEST_HEARTBEAT_MS = 2_000;
 /** 刷新率与 Python ``runtime/live_view.py`` 的 MIN/MAX_INTERVAL_MS 对应。 */
-export const LIVE_VIEW_MIN_INTERVAL_MS = 50;
+export const LIVE_VIEW_MIN_INTERVAL_MS = 33;
 export const LIVE_VIEW_MAX_INTERVAL_MS = 5_000;
 export const LIVE_VIEW_DEFAULT_INTERVAL_MS = 250;
 
@@ -38,7 +38,7 @@ function atomicWriteJson(filename: string, payload: Record<string, unknown>): vo
  * 实时视觉监视的观看请求。
  *
  * Python 运行时只有在 ``artifacts/live/request.json`` 存在且时间戳新鲜时才会写
- * 预览帧，因此“有人看”这件事由桌面端显式声明：工作流启动前登记，进程存续期间
+ * 预览帧，因此“有人看”这件事由桌面端显式声明：脚本启动前登记，进程存续期间
  * 心跳，运行结束后撤销。这样即使实时视觉窗口开着，没有运行时也不会有任何额外
  * 的文件写入。
  */
@@ -132,7 +132,7 @@ export class LiveViewRequest {
         interval_ms: this.intervalMs,
       });
     } catch {
-      // 预览帧是可选能力，落盘失败不应影响工作流。
+      // 预览帧是可选能力，落盘失败不应影响脚本。
     }
   }
 }
@@ -208,7 +208,7 @@ function readSnapshot(files: SnapshotFiles): { frame: LiveViewFrame; seq: number
   return { frame, seq };
 }
 
-export const LIVE_VIEW_IDLE_MESSAGE = '还没有画面。实时视觉监视需要真正跑一次工作流：运行时抓到的帧才会写到这里。';
+export const LIVE_VIEW_IDLE_MESSAGE = '还没有画面。实时视觉监视需要真正跑一次脚本：运行时抓到的帧才会写到这里。';
 
 /**
  * 下发给 Python 运行时的预览通道参数。
@@ -228,7 +228,7 @@ export function createLiveViewEnvironment(directory: string, intervalMs?: number
  * 读取运行时写下的最新预览帧。
  *
  * 同一个实例的帧可能来自已完成的上一次运行（文件残留），因此调用方拿到后仍应
- * 依据工作流状态决定是否显示。
+ * 依据脚本状态决定是否显示。
  */
 export function readLiveViewFrame(directory: string, instanceId: string, afterSeq = -1): LiveViewPollResult {
   const files = snapshotFiles(directory, instanceId);

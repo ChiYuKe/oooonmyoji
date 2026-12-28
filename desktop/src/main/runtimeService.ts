@@ -18,8 +18,9 @@ import type {
   TemplateCheckRequest,
   TemplateCheckResult,
 } from '../shared/contracts';
-import { validateScriptName } from './scriptFiles';
+import { ScriptFiles, validateEditableName, validateScriptName } from './scriptFiles';
 import { parseRuntimeInstances, pythonUtf8Environment, resolvePythonRuntime } from './core/runtimeInstances';
+import { launchArgs, replayArgs } from './core/scriptCommand';
 import { createLiveViewEnvironment, LIVE_VIEW_DEFAULT_INTERVAL_MS } from './liveView';
 import type { ProjectResources } from './projectResources';
 
@@ -72,7 +73,7 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
     return resolvePythonRuntime(this.project.projectRoot);
   }
 
-  private get configPath(): string {
+  protected get configPath(): string {
     const configured = path.join(this.project.projectRoot, 'config', 'config.json');
     if (fs.existsSync(configured)) return configured;
     return path.join(this.project.projectRoot, 'config', 'config.example.json');
@@ -156,19 +157,22 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
   }
 
   inspectScript(name: string, source: string): Promise<LocalScript> {
-    validateScriptName(name);
+    validateEditableName(name);
     return this.scriptCommand(['inspect-script', name], source, 15000);
   }
 
   replayScript(name: string, hash: string, inputs: Record<string, unknown>, folder: string): Promise<ScriptReplay> {
     validateScriptName(name);
     validateHash(hash);
-    return this.scriptCommand(['run-script', name, '--source-hash', hash, '--inputs', '-', '--replay', folder], JSON.stringify(inputs), 120000);
+    return this.scriptCommand(replayArgs(name, hash, folder), JSON.stringify(inputs), 120000);
   }
 
   async scriptWorkspace(): Promise<ScriptWorkspace> {
     const data = await this.scriptCommand<ScriptWorkspace>(['list-scripts', '--with-api'], '', 15000);
     if (!Array.isArray(data.scripts) || !data.api?.Game) throw new Error('无法读取 Python 脚本和 SDK 签名');
+    // Match the script CLI's project directory for both config layouts.
+    const folder = path.dirname(this.configPath);
+    data.modules = new ScriptFiles(path.basename(folder) === 'config' ? path.dirname(folder) : folder).listModules();
     return data;
   }
 
@@ -374,13 +378,7 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
       instanceId,
       file: instances.length === 1 ? eventsFile : path.join(runDirectory, 'desktop-events-' + stamp + '-' + instanceId + '.jsonl'),
     })));
-    const args = [
-      '-m', 'src.oooonmyoji', '--config', this.configPath,
-      'run-script', name, ...instances.flatMap(id => ['--instance', id]),
-      '--source-hash', hash, '--inputs', '-',
-      '--events-file', eventsFile,
-      '--cancel-file', cancelFile,
-    ];
+    const args = launchArgs({ configPath: this.configPath, name, hash, instances, eventsFile, cancelFile });
     // 预览通道默认关闭：只有 artifacts/live/request.json 存在且新鲜时运行时才写帧，
     // 该文件由主进程在运行开始时登记（见 main.ts）。
     const child = spawn(this.pythonPath, args, {
@@ -676,12 +674,41 @@ export class RuntimeService extends RuntimeWorker {
   }>();
   private readonly logSources = new Map<string, NonNullable<RuntimeStateEvent['sources']>[number]>();
   private continuing = false;
+  private tapping = false;
+
+  get tappingStep(): boolean { return this.tapping; }
+
+  async tapStep(instanceId: string, x: number, y: number): Promise<void> {
+    if (typeof instanceId !== 'string' || !instanceId || instanceId !== instanceId.trim()
+      || instanceId.length > 160 || /[\x00-\x1f\x7f]/.test(instanceId)) throw new Error('请选择有效的模拟器实例');
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= 1920 || y < 0 || y >= 1080) {
+      throw new Error('录制点击必须是 1920 × 1080 画面内的整数坐标');
+    }
+    if (this.running || this.recognizingDuelScreen) throw new Error('请先停止任务或等待设备操作完成，再录制点击');
+    // Reserve before yielding; never retry a tap whose outcome is unknown.
+    this.tapping = true;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        execFile(resolvePythonRuntime(this.project.projectRoot), [
+          '-m', 'src.oooonmyoji.tools.tap_step', '--config', this.configPath,
+          `--instance=${instanceId}`, '--x', String(x), '--y', String(y),
+        ], {
+          cwd: this.project.projectRoot, windowsHide: true, encoding: 'utf8', timeout: 15_000,
+          env: pythonUtf8Environment(process.env, this.project.projectRoot),
+        }, (error, _stdout, stderr) => {
+          if (error) reject(new Error(stderr.trim() || '录制点击未确认，请检查模拟器画面'));
+          else resolve();
+        });
+      });
+    } finally { this.tapping = false; }
+  }
 
   override get running(): boolean {
-    return this.sessions.size > 0;
+    return this.tapping || this.sessions.size > 0;
   }
 
   override async launch(request: RunScriptRequest): Promise<void> {
+    if (this.tapping) throw new Error('正在录制点击，请稍后再运行');
     if (this.recognizingDuelScreen) throw new Error('正在识别模拟器画面，请稍后再运行');
     const instances = new Set(request.instances);
     for (const session of this.sessions.values()) {
@@ -703,7 +730,10 @@ export class RuntimeService extends RuntimeWorker {
       const instance = String(event.instance_id || '');
       const source = session.sources.find(item => item.instance === instance);
       if (source && !this.logSources.has(source.id)) return;
-      if (source) event.log_source = source.id;
+      if (source) {
+        event.log_source = source.id;
+        event.instance_label = source.label;
+      }
       // Each Python instance has one terminal event, independent of its siblings.
       if (source && event.type === 'run_finished') {
         source.status = String(event.status || 'failed');

@@ -186,5 +186,71 @@
       "assets/templates/wait_for_empty_party_slot_1-templates.png",
       "assets/templates/souls/party/awakening-victory.png"
     ]
+  },
+  "souls_floor": {
+    "name": "souls_floor",
+    "template": "assets/templates/souls/party/souls_floor.png",
+    "roi": [
+      1394,
+      850,
+      240,
+      188
+    ],
+    "threshold": 0.82
+  },
+  "souls_home": {
+    "name": "souls_home",
+    "template": "assets/templates/souls/party/souls_home.png",
+    "roi": [
+      601,
+      911,
+      173,
+      151
+    ],
+    "threshold": 0.82
+  },
+  "souls_map": {
+    "name": "souls_map",
+    "template": "assets/templates/souls/party/souls_map.png",
+    "roi": [
+      144,
+      965,
+      185,
+      113
+    ],
+    "threshold": 0.82
+  },
+  "souls_invite": {
+    "name": "souls_invite",
+    "template": "assets/templates/souls/party/souls_invite.png",
+    "roi": [
+      616,
+      800,
+      268,
+      127
+    ],
+    "threshold": 0.82
+  },
+  "souls_private": {
+    "name": "souls_private",
+    "template": "assets/templates/souls/party/souls_private.png",
+    "roi": [
+      1074,
+      703,
+      440,
+      111
+    ],
+    "threshold": 0.82
+  },
+  "souls_tick": {
+    "name": "souls_tick",
+    "template": "assets/templates/souls/party/souls_tick.png",
+    "roi": [
+      875,
+      245,
+      550,
+      496
+    ],
+    "threshold": 0.82
   }
 }

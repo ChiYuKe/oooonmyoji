@@ -1,4 +1,4 @@
-import type { McpApprovalDecision, OnmyojiDesktopApi } from '../../shared/contracts';
+import type { McpApprovalDecision, StudioApi } from '../../shared/contracts';
 import type { ImpactConfirm } from './impact-confirm';
 
 /**
@@ -8,7 +8,7 @@ import type { ImpactConfirm } from './impact-confirm';
  * 交给已有的 `impact-confirm`（标题、影响清单、等宽预览、危险样式都复用它），
  * 再把用户的答案原样交给主进程写回文件信箱。
  */
-export function registerMcpApproval(api: OnmyojiDesktopApi, confirm: ImpactConfirm): () => void {
+export function registerMcpApproval(api: StudioApi, confirm: ImpactConfirm): () => void {
   return api.onMcpApprovalRequest((request) => {
     void (async () => {
       const dialog = request.dialog;

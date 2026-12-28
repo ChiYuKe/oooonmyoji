@@ -3,7 +3,7 @@
  *
  * 把 HTML 控件的原生 title 提示迁移成统一的 .app-tooltip 浮层，并支持三种角色：
  * - host：顶层窗口，接收子 iframe 通过 postMessage 发来的提示并渲染（main.ts / popout.ts）。
- * - embedded sender：位于 iframe 内，把提示位置转发给父窗口（workflow-editor.js / run-log.js）。
+ * - embedded sender：位于 iframe 内，把提示位置转发给父窗口（run-log.js）。
  * - standalone：不在 iframe 内，直接本地渲染（直接在浏览器打开这些页面时）。
  *
  * 位置常量、事件顺序与 .app-tooltip 类名与迁移前的各处实现保持一致。

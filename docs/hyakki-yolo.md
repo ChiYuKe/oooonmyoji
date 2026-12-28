@@ -1,6 +1,6 @@
 # 百鬼夜行 YOLO 架构与接入
 
-已实现从截图到检测、跟踪、落点预判、受限投豆、日志回放的运行链路，并提供采样节点及工作流样例。模型权重、式神类别和实际界面区域需要用自己的游戏素材配置。仓库没有附带训练完成的百鬼夜行模型，也没有经过实机命中率验证。
+已实现从截图到检测、跟踪、落点预判、受限投豆、日志回放的运行链路。模型权重、式神类别和实际界面区域需要用自己的游戏素材配置。仓库没有附带训练完成的百鬼夜行模型，也没有经过实机命中率验证。
 
 ## 模块边界
 
@@ -36,7 +36,7 @@ flowchart LR
 
 ## 坐标与时间
 
-所有公开检测框、跟踪速度和投豆位置使用**工作流参考分辨率**。流程为：参考 ROI → 设备 ROI → 裁剪推理 → 恢复裁剪原点 → 逆缩放至参考坐标 → `context.tap` 映射到设备坐标。禁止把检测框直接当设备坐标再交给 `context.tap`，否则会重复缩放。分辨率发生变化时拒绝推理，需要重新连接设备。
+所有公开检测框、跟踪速度和投豆位置使用**脚本参考分辨率**。流程为：参考 ROI → 设备 ROI → 裁剪推理 → 恢复裁剪原点 → 逆缩放至参考坐标 → `context.tap` 映射到设备坐标。禁止把检测框直接当设备坐标再交给 `context.tap`，否则会重复缩放。分辨率发生变化时拒绝推理，需要重新连接设备。
 
 框格式为 `[x1,y1,x2,y2]`，区域参数仍为 `[x,y,width,height]`。`vision.detect_objects` 同时输出 `class_id / label / confidence / box / center / x / y / width / height`，可以通过节点数据引用传给后续节点。
 
@@ -55,12 +55,12 @@ y = 框顶部 + 框高度 × aim_y + vy × lead
 在项目根目录安装可选依赖：
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-yolo.txt
+.\.venv\Scripts\python.exe -m pip install -r config/requirements/yolo.txt
 ```
 
 默认 `device: cpu`；确认 PyTorch 和本机显卡适配后可设为 `"0"`。ONNX 默认使用 CPU runtime；GPU ONNX 需要另外配置对应 runtime。基础应用不在启动时导入 Ultralytics；未安装依赖不影响已有 OpenCV/OCR 节点。安装前检查现有 Paddle/PyTorch/OpenCV 环境兼容性，架构实现没有修改当前已安装的依赖。
 
-运行 `workflows/samples/百鬼夜行_采集.owf`，在真实活动画面采集多场截图。结果位于任务产物目录的 `datasets/hyakki/<session>/`，包括完整 PNG 和 `frames.jsonl`。采样可能持续到结算，结算及空画面可作为负样本。
+采集时保留完整截图，按场次分目录存放。训练时也要包含结算和空画面作为负样本。
 
 使用支持 YOLO 检测格式的标注工具，框住可投掷的式神主体。类别可以按具体式神区分，也可以按策略类别区分；`priorities` 必须和模型中的类别名精确一致。不要把 `SSR` 等稀有度当成已有模型自动知道的类别。不同皮肤、朝向、遮挡、特效、缩放和空画面需要在素材中覆盖。
 
@@ -123,35 +123,15 @@ names:
 
 ```powershell
 .\.venv\Scripts\yolo.exe detect train model=models/hyakki/base.pt data=datasets/hyakki/data.yaml epochs=100 imgsz=640 device=cpu project=artifacts/hyakki-training name=run1
-.\.venv\Scripts\yolo.exe detect val model=artifacts/hyakki-training/run1/weights/best.pt data=datasets/hyakki/data.yaml split=test device=cpu
+.\.venv\Scripts\yolo.exe detect val model=artifacts/hyakki-training/run1/weights/best.pt data=datasets/hyakki/data.yaml split=test device=cpu project=datasets/hyakki/runs
 .\.venv\Scripts\yolo.exe export model=artifacts/hyakki-training/run1/weights/best.pt format=onnx imgsz=640
 ```
 
 训练轮数和尺寸是起步配置，需按素材验证；ONNX 导出可选。将最终 `best.pt` 或导出的 ONNX 及其元数据放到 `models/hyakki/`。运行时只接受项目内已存在的 `.pt/.onnx` 文件，不通过模型名自动下载权重。推理参数和结果字段依据 [Ultralytics Predict 文档](https://docs.ultralytics.com/modes/predict/)，训练、评估和导出分别参见 [Train](https://docs.ultralytics.com/modes/train/)、[Val](https://docs.ultralytics.com/modes/val/)、[Export](https://docs.ultralytics.com/modes/export/)。
 
-## 工作流接入与校准
+## 离线校准
 
-先使用 `workflows/samples/百鬼夜行_观察.owf`，修改：
-
-1. `resolution`：制作工作流时的参考分辨率。
-2. `model`：模型路径。
-3. `roi`：实际式神经过、允许投豆的区域。示例的整屏区域只是占位，需要收窄到游戏区域。
-4. `priorities`：按优先级排列的模型类别名，例如 `[priority_target, target]`。
-5. `active_template`、`end_template`：用自己的截图配置活动进行中和结算标志，避免界面切换后继续投豆。
-
-默认 `dry_run: true`，只计算和记录落点。确认类别、区域和预判方向后，再设为 `false`。`max_throws` 统计点击操作次数；一次点击消耗多少豆、当前剩余豆数都没有由它推断。可在外层流程用现有 OCR 读取豆数并给节点传入预算；节点内部没有专用豆数 OCR 或增益状态逻辑。
-
-外层完整活动流程使用现有工作流节点组合：
-
-```text
-OpenCV/OCR 确认活动入口
-→ 已有点击节点进入并等待活动进行中标志
-→ hyakki.play 执行一轮
-→ 根据 reason 判断停止原因
-→ OpenCV/OCR 确认结算，点击退出或继续
-```
-
-入口和结算按钮的模板、位置需要真实画面，样例没有虚构这些点击坐标。单轮会话遇到结算模板、活动标志消失、无目标超时、最长时长或操作预算耗尽时结束；返回 `reason` 供外层分支处理。无目标超时和时长耗尽只是会话停止，不能视为游戏已结算。
+使用已有的会话记录验证模型类别、有效区域、优先级和预判方向。实际命中率需要在游戏内另行验证。
 
 每轮输出产物路径 `trace`，所在目录有 `config.json` 和逐帧 `decisions.jsonl`。日志包含时间、检测框、决策落点及观察标记；不自动保存每帧图片。采样帧可单独用于观察模型效果。
 
@@ -166,6 +146,6 @@ OpenCV/OCR 确认活动入口
 
 ## 验证与当前限制
 
-`tests/test_hyakki.py` 覆盖 ROI 坐标恢复、延迟加载、路径约束、速度预判、优先级、冷却、遮挡、离场、慢推理、投豆上限、取消、界面终止、采集、清单注册、工作流加载和决策回放一致性。测试使用替代检测结果，不下载权重，也不向真实游戏投豆。
+`tests/test_hyakki.py` 覆盖 ROI 坐标恢复、延迟加载、路径约束、速度预判、优先级、冷却、遮挡、离场、慢推理、投豆上限、取消、界面终止、采集和决策回放一致性。测试使用替代检测结果，不下载权重，也不向真实游戏投豆。
 
 当前不包含预训练活动模型、自动标注界面、自动识别所有式神、游戏增益识别、实机测得的投掷物理参数或自动开始下一场。原生模型推理正在执行时取消需等待这一调用返回，返回后会在任何点击前检查取消；采样等待可及时取消。任务上下文缓存的模型随上下文释放，不持有应用级全局模型池。

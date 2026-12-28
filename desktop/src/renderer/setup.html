@@ -26,20 +26,21 @@
     <main class="setup-stage">
       <section class="setup-panel">
         <header class="setup-panel-header">
-          <span class="setup-step-dot"></span>
-          <div><strong>准备运行环境</strong><span>首次启动配置</span></div>
+          <strong>准备运行环境</strong><span>首次启动配置</span>
         </header>
         <div class="setup-panel-body">
           <p>选择适合这台电脑的 OCR 运行环境。CPU 兼容性最好，NVIDIA GPU 处理速度更快。</p>
           <div id="runtime-options" class="setup-runtime-options" role="radiogroup" aria-label="OCR 运行环境"></div>
           <div class="setup-resource-row">
             <div class="setup-resource-icon">OCR</div>
-            <div class="setup-resource-copy"><strong>视觉识别运行资源</strong><span id="status">正在检查资源…</span></div>
+            <div class="setup-resource-copy"><strong>视觉识别运行资源</strong><span id="status" role="status">正在检查资源…</span></div>
             <div id="detail" class="setup-resource-size"></div>
           </div>
           <div class="progress" role="progressbar" aria-label="初始化进度"><div id="bar" class="bar"></div></div>
-          <div class="setup-note">安装过程中可以关闭窗口，下次启动会重新检查并继续初始化。</div>
-          <div class="setup-actions"><button id="retry" type="button">重新下载</button><button id="install" type="button">安装并继续</button></div>
+          <div class="setup-actions">
+            <span class="setup-note">下载中断或关闭窗口后会保留进度，下次启动可继续下载。</span>
+            <button id="install" type="button" disabled>安装并继续</button>
+          </div>
         </div>
       </section>
     </main>

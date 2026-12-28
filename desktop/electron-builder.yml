@@ -5,7 +5,7 @@ directories:
   output: release/installer
 publish: null
 win:
-  icon: ../icon.png
+  icon: ../assets/icon.png
 nsis:
   oneClick: false
   perMachine: false

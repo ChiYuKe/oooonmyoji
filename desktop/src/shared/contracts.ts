@@ -3,49 +3,6 @@ import type { SoulSnapshot, SoulFetchProgress } from './souls';
 import type { HeroOwnershipSnapshot, HeroOwnershipProgress } from './hero-ownership';
 import type { HeroBaseRequest } from './hero-panel';
 import type { Panel } from './soul-optimizer';
-import type { ActionCardRow } from './parameter-types';
-import type { WorkflowTestInit, WorkflowTestRequest, WorkflowTestEvent, TestCommand, TestNodeDraft, TestNodeTransfer, TestNodeAdded } from './workflow-testing';
-
-export interface ParameterInfo {
-  type: string;
-  display_name?: string;
-  required?: boolean;
-  default?: unknown;
-  description?: string;
-  editor?: string;
-  min?: number;
-  max?: number;
-  minLength?: number;
-  maxLength?: number;
-  enum?: unknown[];
-  minItems?: number;
-  maxItems?: number;
-  items?: ParameterInfo;
-  properties?: Record<string, ParameterInfo>;
-}
-
-export interface WorkflowDescriptor {
-  uri: string;
-  name: string;
-  rel: string;
-  id?: string;
-  description?: string;
-  source?: 'generated' | 'project';
-  validationStatus?: 'valid' | 'invalid' | 'unknown';
-  updatedAt?: number;
-  reusable?: boolean;
-  outputSchema?: Record<string, unknown>;
-  inputs?: Array<{
-    name: string;
-    definition: ParameterInfo;
-  }>;
-}
-
-export interface WorkflowHistoryEntry {
-  id: string;
-  at: number;
-  bytes: number;
-}
 
 export interface RuntimeInstance {
   id: string;
@@ -83,61 +40,6 @@ export interface SoulInstance extends RuntimeInstance {
   online: boolean;
   cachedAt?: string;
   cachedCount?: number;
-}
-
-export interface ActionSpec {
-  name: string;
-  version: string;
-  entry: string;
-  description: string;
-  parameters: Record<string, ParameterInfo>;
-  inputSchema: Record<string, unknown>;
-  outputSchema: Record<string, unknown>;
-  outputFields: string[];
-  retry: string;
-  retrySafe: boolean;
-  sideEffect: boolean;
-  source: string;
-  /** 清单声明的固定卡片端点（有序）；未声明时为空，编辑器退回「必填 + 已配置」卡片。 */
-  card?: ActionCardRow[];
-}
-
-export interface ValidationIssue {
-  path: Array<string | number>;
-  message: string;
-  severity: 'error' | 'warning' | 'info';
-  code?: string;
-}
-
-export interface BootstrapData {
-  projectRoot: string;
-  workflows: WorkflowDescriptor[];
-  instances: RuntimeInstance[];
-  catalog: ActionSpec[];
-  defaultWorkflow?: string;
-}
-
-export interface WorkflowEditorInit {
-  type: 'init';
-  document: {
-    uri: string;
-    name: string;
-    text: string;
-  };
-  workflows: WorkflowDescriptor[];
-  canGoBack: boolean;
-  workflowTrail?: Array<{ uri: string; name: string }>;
-  catalog: ActionSpec[];
-  refs: {
-    inputs: string[];
-    variables: string[];
-    nodes: string[];
-  };
-  issues: ValidationIssue[];
-  projectRoot: string;
-  assetsBaseUri: string;
-  instances: RuntimeInstance[];
-  selectedInstance: string;
 }
 
 export interface RuntimeOutputEvent {
@@ -223,7 +125,7 @@ export interface MoveContentResult {
 }
 
 export interface CreateContentFolderRequest {
-  /** 父文件夹的项目相对路径，只允许位于 assets 或 workflows 下。 */
+  /** 父文件夹的项目相对路径，只允许位于 assets 下。 */
   parentPath: string;
   /** 新文件夹名称，不包含路径分隔符。 */
   name: string;
@@ -276,6 +178,7 @@ export interface ScriptReplay {
   status: 'succeeded' | 'failed';
   steps: Record<string, unknown>[];
   taps: number[][];
+  swipes?: number[][];
   elapsed: number;
   error?: string;
   output?: unknown;
@@ -283,8 +186,12 @@ export interface ScriptReplay {
 
 export interface ScriptWorkspace {
   scripts: LocalScript[];
+  modules?: string[];
   api: {
     Game: Record<string, { signature: string; doc: string }>;
+    Frame?: Record<string, { signature: string; doc: string }>;
+    Image?: string;
+    Match?: string;
     properties: Record<string, string>;
   };
 }
@@ -307,16 +214,6 @@ export interface RunScriptRequest {
   inputs: Record<string, unknown>;
 }
 
-export interface RunWorkflowRequest {
-  uri: string;
-  instanceId: string;
-  text: string;
-  inputs?: Record<string, unknown>;
-  instanceRunIndex?: number;
-  detachedInstanceRunId?: string;
-}
-
-/** 模拟器画面测试工具：后端推流事件（JSON 行协议透传，附带 type 字段）。 */
 export type VisionStreamEvent = {
   type: string;
   [key: string]: unknown;
@@ -461,63 +358,6 @@ export interface SaveTemplateRequest {
   dataUrl: string;
 }
 
-export interface SaveCanvasRequest {
-  filename: string;
-  dataUrl: string;
-  purpose?: 'share';
-}
-
-/** 引用查看器：引用图中一个节点（工作流 / 模板图片 / 奖励目录 / 其他）。 */
-export type ReferenceTargetKind = 'workflow' | 'asset' | 'catalog' | 'other';
-
-export interface ReferenceNode {
-  kind: ReferenceTargetKind;
-  /** 项目相对路径（正斜杠）。 */
-  path: string;
-  /** 显示名（文件基名）。 */
-  name: string;
-  workflowId?: string;
-  description?: string;
-  /** 目标文件当前是否存在于磁盘。 */
-  exists: boolean;
-}
-
-/** 一次具体引用发生的位置 / 方式。 */
-export type ReferenceContextKind = 'workflow.run' | 'workflow.select' | 'workflow.sequence' | 'instance_parallel' | 'template' | 'template-binding' | 'asset-default' | 'catalog-entry';
-
-export interface ReferenceContext {
-  kind: ReferenceContextKind;
-  /** 人类可读说明（节点名 / 变量名 / 目录条目名）。 */
-  label: string;
-  nodeId?: string;
-  nodeName?: string;
-  variable?: string;
-  /** 引用原文。 */
-  reference: string;
-}
-
-/** 引用图中一个条目：某个被引用 / 引用方节点 + 它身上的若干处引用。 */
-export interface ReferenceItem {
-  target: ReferenceNode;
-  contexts: ReferenceContext[];
-}
-
-/** 引用图：目标节点 + 谁引用了我（incoming）+ 我引用了谁（outgoing）。 */
-export interface ReferenceGraph {
-  target: ReferenceNode;
-  referencedBy: ReferenceItem[];
-  references: ReferenceItem[];
-}
-
-/**
- * 引用查看器悬停浮窗要显示的内容。
- * 图片给可直接加载的资源 URL（`onmyoji-resource:`），文本直接回传（超长已按字节截断）。
- */
-export type ContentPreview =
-  | { kind: 'image'; path: string; uri: string }
-  | { kind: 'text'; path: string; text: string; truncated: boolean }
-  | { kind: 'missing'; path: string; message: string };
-
 export type RuntimeResourceVariantId = 'cpu' | 'gpu';
 
 export interface RuntimeResourceVariantStatus {
@@ -527,6 +367,7 @@ export interface RuntimeResourceVariantStatus {
   version: string;
   installedVersion?: string;
   downloadBytes: number;
+  cachedBytes?: number;
   installed: boolean;
   ready: boolean;
   supported: boolean;
@@ -547,7 +388,14 @@ export interface RuntimeResourceProgress {
   message: string;
 }
 
+export interface SaveCanvasRequest {
+  filename: string;
+  dataUrl: string;
+  purpose?: 'share';
+}
+
 export interface StudioApi {
+  saveCanvas(request: SaveCanvasRequest): Promise<string | undefined>;
   bootstrap(): Promise<{projectRoot: string}>;
   minimizeWindow(): Promise<void>;
   toggleMaximizeWindow(): Promise<boolean>;
@@ -573,6 +421,12 @@ export interface StudioApi {
   updateDebugSettings(settings: RuntimeDebugSettings): Promise<RuntimeDebugSettings>;
   scriptWorkspace(): Promise<ScriptWorkspace>;
   readScript(name: string): Promise<ScriptDocument>;
+  renameScript(name: string, next: string, hash: string): Promise<void>;
+  trashScript(name: string, hash: string): Promise<boolean>;
+  listScriptFolders(): Promise<string[]>;
+  createScriptFolder(folder: string): Promise<void>;
+  renameScriptFolder(folder: string, next: string): Promise<void>;
+  trashScriptFolder(folder: string): Promise<boolean>;
   saveScript(name: string, source: string, hash: string | null): Promise<ScriptDocument>;
   inspectScript(name: string, source: string): Promise<LocalScript>;
   replayScript(name: string, hash: string, inputs: Record<string, unknown>): Promise<ScriptReplay | null>;
@@ -602,10 +456,17 @@ export interface StudioApi {
   cancelSoulFetch(instanceId: string): Promise<void>;
   onSoulFetchProgress(listener: (progress: SoulFetchProgress) => void): () => void;
   listAssets(): Promise<AssetImage[]>;
+  listAssetFolders(): Promise<string[]>;
+  createAssetFolder(parentPath: string, name: string): Promise<string>;
+  moveAsset(sourcePath: string, targetFolder: string): Promise<MoveContentResult>;
+  moveAssetFolder(sourcePath: string, targetFolder: string): Promise<MoveContentResult>;
+  renameAsset(sourcePath: string, newName: string): Promise<MoveContentResult>;
+  trashAsset(path: string): Promise<boolean>;
   readAssetData(paths: string[]): Promise<Array<{ path: string; dataUrl: string }>>;
   saveTemplate(request: SaveTemplateRequest): Promise<string>;
   copyImageToClipboard(dataUrl: string): Promise<void>;
   captureRoi(request: RoiCaptureRequest): Promise<RoiCaptureResult>;
+  tapStep(instanceId: string, x: number, y: number): Promise<void>;
   checkTemplate(request: TemplateCheckRequest): Promise<TemplateCheckResult>;
   /** 打开（或聚焦）独立的模拟器画面测试工具窗口。 */
   openVisionTest(instanceId: string): Promise<void>;
@@ -637,45 +498,4 @@ export interface StudioApi {
   onMcpApprovalRequest(listener: (request: McpApprovalRequest) => void): () => void;
   /** 把用户在弹窗里的选择写回审批通道；每个请求恰好回答一次。 */
   answerMcpApproval(id: string, decision: McpApprovalDecision): void;
-}
-
-/** Types only for standalone editor source outside the shipping renderer. */
-export interface OnmyojiDesktopApi extends StudioApi {
-  getAiSettings(): Promise<import('./ai-assistant').AiSettings>;
-  saveAiSettings(value: import('./ai-assistant').AiSettingsUpdate): Promise<import('./ai-assistant').AiSettings>;
-  testAiConnection(): Promise<void>;
-  getAiSuggestions(value: import('./ai-assistant').AiSuggestionRequest): Promise<import('./ai-assistant').AiSuggestionResult>;
-  bootstrap(): Promise<BootstrapData>;
-  getWorkflowInit(uri: string, selectedInstance: string, canGoBack: boolean): Promise<WorkflowEditorInit>;
-  getEditingLibrary(): Promise<import('./editing-library').EditingLibrary>;
-  updateEditingLibrary(change: import('./editing-library').EditingLibraryChange): Promise<import('./editing-library').EditingLibrary>;
-  saveWorkflow(uri: string, text: string): Promise<void>;
-  listWorkflowHistory(uri: string): Promise<WorkflowHistoryEntry[]>;
-  readWorkflowHistory(uri: string, id: string): Promise<string>;
-  createWorkflow(parentPath?: string): Promise<string>;
-  createReusableFunction(name: string, text: string): Promise<string>;
-  openWorkflowFile(uri: string): Promise<void>;
-  openContentItem(path: string): Promise<void>;
-  moveContent(request: MoveContentRequest): Promise<MoveContentResult>;
-  copyContent(request: MoveContentRequest): Promise<string>;
-  listContentFolders(): Promise<string[]>;
-  createContentFolder(request: CreateContentFolderRequest): Promise<string>;
-  renameContent(request: RenameContentRequest): Promise<MoveContentResult>;
-  deleteContent(path: string): Promise<void>;
-  getReferenceGraph(target: string): Promise<ReferenceGraph>;
-  /** 引用查看器悬停浮窗：按项目相对路径取一份可预览的内容。 */
-  readContentPreview(path: string): Promise<ContentPreview>;
-  runWorkflow(request: RunWorkflowRequest): Promise<void>;
-  openWorkflowTest(init: WorkflowTestInit): Promise<void>;
-  workflowTestInit(): Promise<WorkflowTestInit>;
-  workflowTestImages(): Promise<string[]>;
-  workflowTestStart(request: WorkflowTestRequest): Promise<void>;
-  workflowTestCommand(command: TestCommand): Promise<void>;
-  workflowTestReport(): Promise<void>;
-  workflowTestTemplate(): Promise<string | undefined>;
-  workflowTestAddNode(node: TestNodeDraft): Promise<string>;
-  onWorkflowTestAddNode(listener: (request: TestNodeTransfer) => void): () => void;
-  workflowTestNodeAdded(result: TestNodeAdded): Promise<void>;
-  onWorkflowTestEvent(listener: (event: WorkflowTestEvent) => void): () => void;
-  saveCanvas(request: SaveCanvasRequest): Promise<string | undefined>;
 }

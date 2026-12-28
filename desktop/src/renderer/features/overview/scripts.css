@@ -10,8 +10,8 @@
   font-size: 12px;
   container-type: inline-size;
 }
-:root[data-theme="light"] .python-workspace { --py-keyword: #774e9d; --py-call: #236289; }
-.py-actions, .py-create, .py-debug header {
+:root[data-theme="light"] :is(.python-workspace, .py-runtime) { --py-keyword: #774e9d; --py-call: #236289; }
+.py-actions, .py-create {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -20,7 +20,7 @@
   background: var(--surface);
   border-bottom: 1px solid var(--border-soft);
 }
-.python-workspace :is(button,select,input:not([type=checkbox])) {
+:is(.python-workspace, .py-runtime) :is(button,select,input:not([type=checkbox])) {
   color: inherit;
   font: inherit;
   border: 1px solid var(--border);
@@ -29,19 +29,191 @@
   padding: 4px 8px;
   min-height: 27px;
 }
-.python-workspace :is(select,input:not([type=checkbox])) { background: var(--bg); }
+:is(.python-workspace, .py-runtime) :is(select,input:not([type=checkbox])) { background: var(--bg); }
 .py-actions select { width: clamp(125px,24cqw,260px); }
-.py-status, .py-debug header span { color: var(--muted); flex: 1; padding-left: 4px; }
-.python-workspace button { cursor:pointer; }
-.python-workspace button:disabled { opacity: .42; cursor: default; }
-.python-workspace button:hover:not(:disabled) { background: var(--surface-hover); }
+.py-status { color: var(--muted); flex: 1; padding-left: 4px; }
+:is(.python-workspace, .py-runtime) button { cursor:pointer; }
+:is(.python-workspace, .py-runtime) button:disabled { opacity: .42; cursor: default; }
+:is(.python-workspace, .py-runtime) button:hover:not(:disabled) { background: var(--surface-hover); }
 .python-workspace .py-primary { color: white; background: var(--blue); border-color: transparent; }
 .python-workspace .py-primary:hover:not(:disabled) { background: var(--blue-strong); }
 .python-workspace [data-act=stop]:enabled { color: var(--red); }
-.python-workspace :is(button,select,input):focus-visible { outline: 1px solid var(--blue-strong); }
-.py-body { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(0,1fr) clamp(210px,24cqw,320px); grid-template-rows: minmax(0,1fr) clamp(114px,26%,260px); }
-.py-source { min-width: 0; min-height: 0; }
-.py-source .cm-editor { height: 100%; background: var(--bg); color: var(--text); }
+:is(.python-workspace, .py-runtime) :is(button,select,input):focus-visible { outline: 1px solid var(--blue-strong); }
+.py-body { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
+.py-body:has(> .py-runtime) { grid-template-columns: minmax(0,1fr) clamp(210px,24cqw,320px); }
+.py-source {
+  min-width: 0;
+  min-height: 0;
+  --py-syn-keyword: #c59ee4;
+  --py-syn-fn: #73b7eb;
+  --py-syn-builtin: #5cc8d8;
+  --py-syn-type: #5ccca6;
+  --py-syn-string: #94c98b;
+  --py-syn-escape: #e5b769;
+  --py-syn-meta: #e5c07b;
+  --py-syn-number: #e3a86b;
+  --py-syn-constant: #e68c6e;
+  --py-syn-self: #ea8491;
+  --py-syn-param: #dfa288;
+  --py-syn-property: #a6cde8;
+  --py-syn-operator: #8ab8cc;
+  --py-syn-comment: #858f99;
+}
+:root[data-theme="dark"][data-palette="contrast"] .py-source {
+  --py-syn-keyword: #d8b4f8;
+  --py-syn-fn: #88ccff;
+  --py-syn-builtin: #6ee2f2;
+  --py-syn-type: #6ae3bc;
+  --py-syn-string: #a7df9d;
+  --py-syn-escape: #f5cb78;
+  --py-syn-meta: #f5d284;
+  --py-syn-number: #f3ba7a;
+  --py-syn-constant: #f79d7f;
+  --py-syn-self: #fa94a2;
+  --py-syn-param: #f0b49a;
+  --py-syn-property: #bcdff8;
+  --py-syn-operator: #9ed0e6;
+  --py-syn-comment: #a3adb8;
+}
+:root[data-theme="light"] .py-source {
+  --py-syn-keyword: #7c44a8;
+  --py-syn-fn: #1c649c;
+  --py-syn-builtin: #0e707d;
+  --py-syn-type: #17755f;
+  --py-syn-string: #2f7339;
+  --py-syn-escape: #9a5c08;
+  --py-syn-meta: #8f5c00;
+  --py-syn-number: #a45414;
+  --py-syn-constant: #b34525;
+  --py-syn-self: #b53548;
+  --py-syn-param: #914e36;
+  --py-syn-property: #2e5c82;
+  --py-syn-operator: #476478;
+  --py-syn-comment: #6b7680;
+}
+.py-source .py-syn-builtin, .py-source .py-syn-builtin span { color: var(--py-syn-builtin); }
+.py-source .py-syn-constant, .py-source .py-syn-constant span { color: var(--py-syn-constant); }
+.py-source .py-syn-escape, .py-source .py-syn-escape span { color: var(--py-syn-escape); }
+.py-source .py-syn-meta, .py-source .py-syn-meta span { color: var(--py-syn-meta); }
+.py-source .py-syn-operator, .py-source .py-syn-operator span { color: var(--py-syn-operator); }
+.py-source .py-syn-param, .py-source .py-syn-param span { color: var(--py-syn-param); }
+.py-source .py-syn-self, .py-source .py-syn-self span { color: var(--py-syn-self); }
+.py-source .py-syn-type, .py-source .py-syn-type span { color: var(--py-syn-type); }
+.py-source:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  grid-template-rows: minmax(0,1fr) auto auto auto;
+}
+.content-context-menu.py-editor-menu {
+  inset: auto; margin: 0; width: min(264px, calc(100vw - 12px)); min-width: 0;
+  max-height: calc(100vh - 12px); overflow: auto; padding: 4px;
+  border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--text);
+}
+.py-editor-menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 6px; }
+.py-editor-menu kbd { margin-left: auto; font: inherit; opacity: .75; white-space: nowrap; }
+.content-context-menu.py-editor-menu button { border-radius: 4px; padding: 6px 10px; min-height: 27px; }
+.content-context-menu.py-editor-menu button:enabled:is(:hover,:focus-visible) {
+  outline: none; background: var(--ui-selected, #094771); color: var(--content-selection-text, var(--text));
+}
+.content-context-menu.py-editor-menu button:enabled:is(:hover,:focus-visible) svg { color: currentColor; }
+.py-source .py-navigation {
+  display: flex; align-items: center; gap: 3px; padding: 3px 8px;
+  border-top: 1px solid var(--border-soft); background: var(--surface); overflow-x: auto;
+}
+.py-source .py-navigation span {
+  margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap;
+}
+.py-source .py-hover, .py-source .py-signature {
+  font: 13px/1.6 Consolas, 'Microsoft YaHei UI', monospace; padding: 6px 12px;
+  color: var(--text); background: var(--surface); overflow: auto;
+}
+.py-source .py-hover { max-height: 240px; max-width: min(62vw, 580px); white-space: pre-wrap; border-radius: inherit; }
+.py-source .cm-editor .cm-tooltip:has(> .py-asset-hover:only-child) { pointer-events: none; }
+.py-source .cm-editor .cm-tooltip .py-asset-hover {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  width: max-content;
+  min-width: 168px;
+  max-width: min(340px, 65vw);
+  border-radius: inherit;
+  color: var(--text);
+}
+.py-source .cm-editor .cm-tooltip .py-asset-hover-stage {
+  display: grid;
+  place-items: center;
+  min-height: 64px;
+  max-height: 180px;
+  padding: 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg);
+  overflow: hidden;
+}
+.py-source .cm-editor .cm-tooltip .py-asset-hover-img {
+  display: block;
+  max-width: 100%;
+  max-height: 166px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 3px;
+}
+.py-source .cm-editor .cm-tooltip .py-asset-hover-missing {
+  padding: 12px 8px;
+  color: var(--muted);
+  font: 12px/1.4 var(--ui-font, "Microsoft YaHei UI", sans-serif);
+}
+.py-source .cm-editor .cm-tooltip .py-asset-hover-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  font: 11px/1.4 Consolas, "Cascadia Mono", "Microsoft YaHei UI", monospace;
+}
+.py-source .cm-editor .cm-tooltip .py-asset-hover-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.py-source .cm-editor .cm-tooltip .py-asset-hover-size {
+  flex: none;
+  color: var(--muted);
+  opacity: .85;
+  font-variant-numeric: tabular-nums;
+}
+.py-source .cm-editor .cm-tooltip .py-asset-hover-size[hidden] { display: none; }
+.py-source .py-signature { white-space: nowrap; border-top: 1px solid var(--border-soft); }
+.py-source .py-locations:not(:empty) {
+  display: grid; grid-template-columns: minmax(180px, 36%) minmax(0, 1fr);
+  height: min(26vh, 176px); border-top: 1px solid var(--blue); background: var(--bg);
+}
+.py-source .py-locations > * { min-width: 0; overflow: auto; }
+.py-source .py-locations summary { padding: 4px 8px; cursor: pointer; color: var(--text); font-size: 12px; }
+.py-source .py-locations pre {
+  margin: 0; padding: 8px; border-left: 1px solid var(--border-soft); background: var(--surface);
+  font: 13px/1.65 Consolas, 'Microsoft YaHei UI', monospace; color: var(--text);
+}
+.py-source .py-locations mark, .py-source .py-locations button[aria-current] {
+  background: color-mix(in srgb, var(--blue) 22%, transparent); color: var(--text);
+}
+.py-source :is(.py-navigation,.py-locations) button {
+  min-height: 24px; height: auto; padding: 3px 8px; flex: none; font-size: 12px;
+  background: transparent; border: none; color: var(--text); white-space: nowrap;
+}
+.py-source .py-navigation button[hidden] { display: none; }
+.py-source .py-navigation button:disabled { opacity: .45; }
+.py-source .py-locations button {
+  display: block; width: 100%; overflow: hidden; text-overflow: ellipsis;
+  text-align: left; font-family: Consolas, monospace; border-radius: 0;
+}
+.py-source .py-locations span { display: inline-block; color: var(--muted); min-width: 4ch; text-align: right; margin-right: 14px; }
+.py-source :is(.py-navigation,.py-locations) button:enabled:hover { background: var(--surface-raised); color: var(--blue); }
+.py-source .cm-editor { min-height: 0; height: 100%; background: var(--bg); color: var(--text); }
 .py-source .cm-editor.cm-focused { outline: none; }
 .py-source .cm-editor .cm-scroller { font: 14px/1.68 Consolas, "Cascadia Mono", "Microsoft YaHei UI", monospace; overflow:auto; }
 .py-source .cm-content { padding: 12px 0; caret-color: var(--text); }
@@ -50,27 +222,508 @@
 .py-source .cm-editor :is(.cm-activeLine,.cm-activeLineGutter) { background: var(--surface-raised); }
 .py-source .cm-editor .cm-gutters { color:var(--muted); background: var(--bg); border-right: 1px solid var(--border-soft); }
 .py-source .cm-editor.cm-focused .cm-selectionBackground,.py-source .cm-editor .cm-selectionBackground { background: color-mix(in srgb, var(--blue) 40%, transparent); }
-.py-source .cm-editor :is(.cm-tooltip,.cm-panels) { color:var(--text); background: var(--surface-raised); border-color:var(--border); }
-.py-runtime { grid-column: 2; grid-row: 1 / -1; overflow:auto; background:var(--surface); border-left: 1px solid var(--border-soft); padding: 0 14px; }
-.py-runtime h3 { margin: 0 -14px 10px; padding: 10px 14px; font-size:12px; font-weight:600; background:var(--surface-raised); }
+.py-source .cm-editor :is(.cm-tooltip,.cm-panels) { color:var(--text); background: var(--surface); border-color:var(--border); }
+.py-source .cm-editor .cm-tooltip {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 34%), 0 2px 6px rgb(0 0 0 / 18%);
+  z-index: 30;
+}
+.py-source .cm-editor .cm-tooltip.cm-tooltip-below { margin-top: 4px; }
+.py-source .cm-editor .cm-tooltip.cm-tooltip-above { margin-top: -4px; }
+:root[data-theme="light"] .py-source .cm-editor .cm-tooltip {
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%), 0 2px 6px rgb(0 0 0 / 6%);
+}
+.py-source .cm-editor .cm-tooltip.py-autocomplete {
+  padding: 4px;
+  overflow: visible;
+}
+.py-source .cm-editor .cm-tooltip.py-autocomplete > ul {
+  min-width: 248px;
+  max-width: min(460px, 85vw);
+  max-height: 256px;
+  padding: 0;
+  margin: 0;
+  font: 13px/1.4 Consolas, "Cascadia Mono", "Microsoft YaHei UI", monospace;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 38%, transparent) transparent;
+}
+.py-source .cm-editor .cm-tooltip.py-autocomplete > ul::-webkit-scrollbar { width: 6px; height: 6px; }
+.py-source .cm-editor .cm-tooltip.py-autocomplete > ul::-webkit-scrollbar-track { background: transparent; }
+.py-source .cm-editor .cm-tooltip.py-autocomplete > ul::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  border-radius: 3px;
+}
+.py-source .cm-editor .cm-tooltip.py-autocomplete > ul::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--muted) 58%, transparent);
+}
+.py-source .cm-editor .cm-tooltip.py-autocomplete > ul > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  color: var(--text);
+  line-height: 1.4;
+  transition: background-color .08s;
+}
+.py-source .cm-editor .cm-tooltip.py-autocomplete > ul > li + li { margin-top: 1px; }
+.py-source .cm-editor .cm-tooltip.py-autocomplete > ul > li:hover:not([aria-selected]) {
+  background: var(--ui-hover, var(--surface-raised));
+}
+.py-source .cm-editor .cm-tooltip.py-autocomplete > ul > li[aria-selected] {
+  background: var(--studio-selected, var(--ui-selected, var(--wash)));
+  color: var(--text);
+  box-shadow: inset 2px 0 var(--studio-accent, var(--blue));
+}
+.py-source .cm-editor .cm-tooltip.py-autocomplete .cm-completionLabel {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.py-source .cm-editor .cm-tooltip.py-autocomplete .cm-completionMatchedText {
+  text-decoration: none;
+  font-weight: 600;
+  color: var(--ink, var(--studio-accent, var(--blue)));
+}
+.py-source .cm-editor .cm-tooltip.py-autocomplete .cm-completionDetail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-left: 4px;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+}
+.py-source .cm-editor .cm-tooltip.py-autocomplete .py-ac-icon {
+  --ac-tone: var(--muted);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ac-tone) 16%, transparent);
+  color: var(--ac-tone);
+}
+.py-source .cm-editor .cm-tooltip.py-autocomplete .py-ac-icon svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2;
+}
+.py-source .cm-editor .cm-tooltip.py-autocomplete .py-ac-icon[data-kind="method"],
+.py-source .cm-editor .cm-tooltip.py-autocomplete .py-ac-icon[data-kind="function"] { --ac-tone: var(--py-syn-fn); }
+.py-source .cm-editor .cm-tooltip.py-autocomplete .py-ac-icon[data-kind="class"],
+.py-source .cm-editor .cm-tooltip.py-autocomplete .py-ac-icon[data-kind="type"],
+.py-source .cm-editor .cm-tooltip.py-autocomplete .py-ac-icon[data-kind="interface"] { --ac-tone: var(--py-syn-type); }
+.py-source .cm-editor .cm-tooltip.py-autocomplete .py-ac-icon[data-kind="keyword"] { --ac-tone: var(--py-syn-keyword); }
+.py-source .cm-editor .cm-tooltip.py-autocomplete .py-ac-icon[data-kind="property"] { --ac-tone: var(--py-syn-property); }
+.py-source .cm-editor .cm-tooltip.py-autocomplete .py-ac-icon[data-kind="variable"] { --ac-tone: var(--py-syn-param); }
+.py-source .cm-editor .cm-tooltip.py-autocomplete .py-ac-icon[data-kind="constant"] { --ac-tone: var(--py-syn-constant); }
+.py-source .cm-editor .cm-tooltip.py-autocomplete .py-ac-icon[data-kind="namespace"] { --ac-tone: var(--py-syn-meta); }
+.py-source .cm-editor .cm-tooltip.py-autocomplete .py-ac-kind {
+  margin-left: auto;
+  flex: none;
+  padding: 0 5px;
+  height: 17px;
+  line-height: 17px;
+  border-radius: 3px;
+  font-family: var(--ui-font, "Microsoft YaHei UI", sans-serif);
+  font-size: 10px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--surface-raised) 76%, transparent);
+}
+.py-source .cm-editor .cm-tooltip.py-autocomplete > ul > li[aria-selected] .py-ac-kind {
+  color: color-mix(in srgb, var(--text) 78%, var(--muted));
+  background: color-mix(in srgb, var(--bg) 52%, transparent);
+}
+.py-source .cm-editor .cm-tooltip.cm-completionInfo {
+  padding: 10px 12px;
+  max-width: min(360px, 50vw);
+  font: 12px/1.6 var(--ui-font, "Microsoft YaHei UI", sans-serif);
+  color: var(--text);
+}
+.py-source .cm-editor .cm-tooltip.cm-completionInfo.cm-completionInfo-right { margin-left: 6px; }
+.py-source .cm-editor .cm-tooltip.cm-completionInfo.cm-completionInfo-left { margin-right: 6px; }
+.py-source .cm-editor .cm-tooltip.cm-completionInfo .py-ac-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  white-space: normal;
+}
+.py-source .cm-editor .cm-tooltip.cm-completionInfo .py-ac-sig {
+  display: block;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: var(--bg);
+  border: 1px solid var(--border-soft);
+  font: 12px/1.5 Consolas, "Cascadia Mono", "Microsoft YaHei UI", monospace;
+  color: var(--py-syn-fn);
+  overflow-wrap: anywhere;
+}
+.py-source .cm-editor .cm-tooltip.cm-completionInfo .py-ac-doc {
+  margin: 0;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.py-source .cm-editor .cm-tooltip-lint {
+  padding: 6px;
+  margin: 0;
+  max-width: min(460px, 85vw);
+  list-style: none;
+}
+.py-source .cm-editor .cm-diagnostic {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 5px;
+  border-left: 3px solid var(--muted);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  color: var(--text);
+  font: 12px/1.55 var(--ui-font, "Microsoft YaHei UI", sans-serif);
+  overflow-wrap: anywhere;
+}
+.py-source .cm-editor .cm-diagnostic + .cm-diagnostic { margin-top: 4px; }
+.py-source .cm-editor .cm-diagnostic-error {
+  border-left-color: var(--danger, var(--red));
+  background: color-mix(in srgb, var(--danger, var(--red)) 11%, var(--bg));
+}
+.py-source .cm-editor .cm-diagnostic-warning {
+  border-left-color: var(--warning, var(--yellow));
+  background: color-mix(in srgb, var(--warning, var(--yellow)) 11%, var(--bg));
+}
+.py-source .cm-editor .cm-diagnostic-info { border-left-color: var(--info, var(--blue)); }
+.py-source .cm-editor .cm-lintRange-active {
+  background-color: color-mix(in srgb, var(--danger, var(--red)) 22%, transparent);
+  border-radius: 2px;
+}
+.run-config-module { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--dock-panel-background, var(--surface)); }
+.py-runtime { --py-call: #80bbdb; flex: 1; min-height: 0; overflow:auto; color: var(--text); font-size: 12px; background: var(--dock-panel-background, var(--surface)); padding: 0 14px 14px; }
+.py-body > .py-runtime { grid-column: 2; grid-row: 1 / -1; background: var(--surface); border-left: 1px solid var(--border-soft); }
+.py-runtime h3 { display:flex; align-items:center; gap:8px; margin: 0 -14px 10px; padding: 9px 14px; font-size:12px; font-weight:600; background:var(--surface-raised); border-bottom: 1px solid var(--border-soft); }
+.py-runtime h3:not(:first-child) { margin-top: 14px; border-top: 1px solid var(--border-soft); }
+.py-runtime h3 button { min-height: 23px; padding: 2px 8px; }
 .py-runtime p { color: var(--muted); line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
 .py-runtime label { display:flex; gap: 8px; align-items:center; margin:8px 0; min-height:24px; overflow-wrap:anywhere; }
 .py-runtime .py-params label { justify-content:space-between; }
 .py-runtime .py-params input:not([type=checkbox]) { width:54%; min-width:0; box-sizing:border-box; }
 .py-runtime input[type=checkbox] { accent-color: var(--blue); }
 .py-devices b { margin-left:auto; color: var(--py-call); }
-.py-debug { display:flex; flex-direction:column; min-height:0; border-top:1px solid var(--border); }
-.py-debug header { padding: 3px 12px; }
-.py-debug header button { min-height: 20px; padding: 2px 6px; background:transparent; border:0; color:var(--muted); }
-.py-trace { overflow:auto; padding: 6px 12px; font: 12px/1.65 Consolas, "Microsoft YaHei UI", monospace; user-select:text; }
-.py-trace .py-entry { display:block; background: transparent; border:0; min-height:0; text-align:left; padding:1px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
-.py-trace button.py-entry { color: var(--py-call); }
-.py-trace .py-entry.error { color:var(--red); }
-.py-trace .py-entry.ok { color:var(--green); }
-.py-trace .py-entry.warn { color:var(--yellow); }
+.py-occupied { display:flex; align-items:center; gap:8px; margin:8px 0; overflow-wrap:anywhere; }
+.py-occupied b { font-weight:normal; }
+.py-occupied button { flex:none; color:var(--red); }
 @container (max-width: 610px) {
-  .py-body { display:flex; flex-direction:column; overflow:auto; }
+  .py-body:has(> .py-runtime) { display:flex; flex-direction:column; overflow:auto; }
   .py-source { min-height:280px; flex:1; }
-  .py-debug { order: 1; min-height:120px; max-height:170px; }
-  .py-runtime { order:2; flex:none; border-left:none; }
+  .py-body > .py-runtime { order:2; flex:none; border-left:none; }
+}
+
+.python-workspace > .py-window.py-inline {
+  display: flex; flex: 1; min-height: 0; position: static;
+  /* Ignore dimensions left by resizing the floating editor. */
+  width: 100% !important; height: auto !important;
+}
+.py-window.py-inline + .py-home, .py-window.py-inline .py-caption button { display: none; }
+.py-window.py-inline .py-caption { cursor: default; }
+.python-workspace.py-window[popover]:not(:popover-open) { display: none; }
+.python-workspace.py-window:popover-open {
+  position: fixed; inset: auto; margin: 0; padding: 0; box-sizing: border-box;
+  width: min(1120px, 84vw); height: 80vh;
+  min-width: min(520px, 96vw); min-height: min(360px, 94vh);
+  max-width: 96vw; max-height: 94vh;
+  resize: both; overflow: auto; border: 1px solid var(--border);
+  border-radius: 10px; box-shadow: 0 16px 60px #0006;
+}
+.python-workspace.py-window.py-full:popover-open {
+  inset: 0 !important; width: 100vw !important; height: 100vh !important;
+  max-width: none; max-height: none; resize: none; border: none; border-radius: 0;
+}
+.py-window::backdrop { background: rgb(0 0 0 / 18%); pointer-events: none; }
+.py-window { --ink: #9bc8ff; --wash: rgb(110 172 255 / 14%); }
+:root[data-theme=light] .py-window { --ink: #185ca9; --wash: rgb(30 105 190 / 11%); }
+.py-window .py-caption {
+  display: flex; align-items: center; flex: none; height: 44px; padding-left: 17px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  user-select: none; cursor: move;
+}
+.py-caption strong, .py-caption .py-file, .py-window .py-actions button, .py-caption button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+}
+.py-window :is(.py-caption,.py-actions) svg { width: 16px; height: 16px; stroke-width: 1.7; flex: none; }
+.py-caption strong { font-size: 14px; gap: 9px; }
+.py-window .py-caption strong svg { color: var(--ink); width: 19px; height: 19px; }
+.py-caption strong::after { content: ""; height: 15px; width: 1px; background: var(--border); margin: 0 3px 0 7px; }
+.py-caption .py-file { margin-right: auto; position: relative; }
+.py-window .py-file select {
+  appearance: none; field-sizing: content; max-width: 45cqw; min-width: 90px;
+  padding: 4px 28px 4px 10px; height: 30px; color: var(--text);
+  font: inherit; font-weight: 500; border: 0; background: transparent;
+  border-radius: 5px; text-overflow: ellipsis; cursor: pointer;
+}
+.py-file option { background: var(--surface); color: var(--text); }
+.py-window .py-file > svg { position: absolute; right: 7px; pointer-events: none; color: var(--muted); width: 14px; }
+.py-window .py-caption button {
+  width: 44px; height: 100%; padding: 0; border: none; border-radius: 0;
+  justify-content: center; background: transparent; color: var(--muted);
+}
+.py-window .py-caption [data-act=maximize] svg { width: 13px; }
+.py-window .py-caption [data-act=close-editor]:hover { background: #bc3645; color: white; }
+.py-window .py-caption :is(button,select):hover { background: var(--surface-raised); color: var(--text); }
+.studio-shell #app .py-window.python-workspace > .py-actions:has(.py-views) {
+  padding: 9px 15px; margin: 0; gap: 4px; flex-wrap: nowrap; border: none;
+}
+.studio-shell #app .py-window .py-actions .py-views:not([hidden]) {
+  background: var(--surface); gap: 2px; padding: 2px;
+}
+.studio-shell #app .py-window .py-actions button {
+  font-size: 13px; font-weight: 500; height: 31px; padding-inline: 10px;
+  min-width: auto; color: var(--muted); border-radius: 5px;
+}
+.studio-shell #app .py-window .py-actions button[aria-pressed=true] {
+  background: var(--surface-raised); color: var(--text); box-shadow: 0 1px 3px #0002;
+}
+.studio-shell #app .py-window .py-actions button[aria-pressed=true] svg { color: var(--ink); }
+.studio-shell #app .py-window .py-actions button[data-act=save] {
+  color: var(--ink); background: var(--wash); font-weight: 600;
+}
+.studio-shell #app .py-window .py-actions button[data-act=save]:enabled:hover { background: var(--ink); color: var(--bg); }
+.py-window .py-actions button:is([data-act=save],[data-act=check]) { position: relative; margin-left: 15px; }
+.py-window .py-actions button:is([data-act=save],[data-act=check])::before {
+  content: ""; position: absolute; left: -11px; width: 1px; height: 16px; background: var(--border);
+}
+@container (max-width: 810px) {
+  .py-window .py-actions > button:not([data-act=save]) span { display: none; }
+}
+@container (max-width: 560px) {
+  .studio-shell #app .py-window .py-actions button { padding-inline: 6px; }
+  .py-window .py-actions .py-views svg { display: none; }
+}
+
+.py-window .py-file select,
+.py-window .py-file select::picker(select) { appearance: base-select; }
+.py-window .py-file select::picker-icon { display: none; }
+.py-window .py-file select:open {
+  background: var(--surface-raised); outline: none; color: var(--text);
+}
+.py-window .py-file:has(select:open) > svg { transform: rotate(180deg); }
+.py-window .py-file select::picker(select) {
+  width: clamp(252px, 29cqw, 340px); max-height: min(420px, 65vh);
+  margin-block: 5px; padding: 5px; box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: 9px;
+  background: var(--surface); color: var(--text);
+  box-shadow: 0 10px 30px #0004, 0 2px 6px #0002;
+  font: inherit; scrollbar-width: thin; overscroll-behavior: contain;
+}
+.py-window .py-file optgroup {
+  padding: 0; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 26px;
+}
+.py-window .py-file optgroup + optgroup {
+  margin-top: 5px; border-top: 1px solid var(--border);
+}
+.py-window .py-file option {
+  display: flex; align-items: center; gap: 10px; padding: 7px 10px;
+  min-height: 33px; line-height: 19px; border-radius: 5px; background: transparent;
+  color: var(--text); font-size: 13px; font-weight: 400;
+  cursor: pointer; overflow-wrap: anywhere; white-space: normal;
+}
+.py-window .py-file option svg { color: var(--muted); }
+.py-window .py-file option:hover { background: var(--surface-raised); }
+.py-window .py-file option:checked { background: var(--wash); color: var(--ink); }
+.py-window .py-file option:checked svg { color: inherit; }
+.py-window .py-file option::checkmark { order: 1; margin-left: auto; color: var(--ink); }
+.py-window .py-file option:focus-visible { outline: 1px solid var(--ink); outline-offset: -1px; }
+
+/* Keep gutter rows on CodeMirror's measured line grid. */
+.py-window .py-source .cm-editor .cm-gutters {
+  background: color-mix(in srgb, var(--surface) 45%, var(--bg));
+  color: color-mix(in srgb, var(--text) 59%, var(--bg));
+  border-right: 1px solid var(--border-soft);
+  font-variant-numeric: tabular-nums;
+}
+.py-window .cm-lineNumbers .cm-gutterElement {
+  min-width: 5ch; padding: 0 3px 0 10px; box-sizing: border-box;
+}
+.py-window .cm-foldGutter .cm-gutterElement {
+  width: 25px; display: grid; place-items: center;
+}
+.py-window .cm-editor .cm-gutters .cm-activeLineGutter,
+.py-window .py-source .cm-editor .cm-activeLine {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.py-window .cm-lineNumbers .cm-activeLineGutter {
+  box-shadow: inset 3px 0 var(--ink); color: var(--ink); font-weight: 600;
+}
+.py-window .cm-foldGutter .cm-gutterElement span {
+  display: grid; place-items: center; width: 18px; height: 18px; padding: 0;
+  font-size: 0; border-radius: 4px; color: inherit;
+}
+.py-window .cm-foldGutter .py-fold-marker svg {
+  display: block; width: 16px; height: 16px; stroke: currentColor; stroke-width: 2.25;
+  pointer-events: none;
+}
+.py-window .cm-foldGutter .cm-gutterElement .py-fold-marker:is(:hover,[data-folded=true]),
+.py-window .py-source .cm-editor .cm-foldPlaceholder {
+  background: var(--wash); color: var(--ink);
+}
+.py-window .py-source .cm-editor .cm-foldPlaceholder {
+  padding: 0 6px; margin-inline: 5px; border: 1px solid transparent; border-radius: 4px;
+}
+.py-window .py-source .cm-editor .cm-foldPlaceholder:hover { border-color: var(--ink); }
+
+/* The writing page shares the editor with the task popup. */
+.python-workspace.py-writing { flex-direction: row; overflow: hidden; }
+.py-explorer { display: none; }
+.py-writing > .py-explorer {
+  display: flex; flex-direction: column; flex: none;
+  width: clamp(190px, 18vw, 276px); min-width: min(150px, 28%); max-width: 40%;
+  overflow: hidden; background: var(--bg); font-size: 13px;
+}
+.py-splitter { display: none; }
+.py-writing > .py-splitter {
+  display: block; position: relative; flex: 0 0 6px; align-self: stretch;
+  background: var(--border); cursor: col-resize; touch-action: none; user-select: none;
+}
+.py-splitter::before {
+  content: ""; position: absolute; inset: 0 -3px; z-index: 1;
+}
+.py-writing > .py-splitter:is(:hover, :active) {
+  background: var(--studio-accent, var(--blue));
+}
+/* Shared semantic icon tones for runnable scripts and helper modules. */
+:is(.python-workspace, .script-browser) {
+  --py-tone-activity: #73b7eb;
+  --py-tone-awakening: #e3a86b;
+  --py-tone-duel: #e5c07b;
+  --py-tone-explore: #94c98b;
+  --py-tone-guild: #5ccca6;
+  --py-tone-hyakki: #d4a6e8;
+  --py-tone-module: #b9a4dc;
+  --py-tone-party: #7db4e6;
+  --py-tone-realm: #ea8491;
+  --py-tone-script: var(--ui-focus, var(--blue));
+  --py-tone-souls: #c59ee4;
+  --py-tone-test: #5cc8d8;
+}
+:root[data-theme="dark"][data-palette="contrast"] :is(.python-workspace, .script-browser) {
+  --py-tone-activity: #88ccff;
+  --py-tone-awakening: #f3ba7a;
+  --py-tone-duel: #f5d284;
+  --py-tone-explore: #a7df9d;
+  --py-tone-guild: #6ae3bc;
+  --py-tone-hyakki: #e3b8f7;
+  --py-tone-module: #d0bcf5;
+  --py-tone-party: #92c8fa;
+  --py-tone-realm: #fa94a2;
+  --py-tone-souls: #d8b4f8;
+  --py-tone-test: #6ee2f2;
+}
+:root[data-theme="light"] :is(.python-workspace, .script-browser) {
+  --py-tone-activity: #1c649c;
+  --py-tone-awakening: #a45414;
+  --py-tone-duel: #8f5c00;
+  --py-tone-explore: #2f7339;
+  --py-tone-guild: #17755f;
+  --py-tone-hyakki: #8244a3;
+  --py-tone-module: #6c4b9e;
+  --py-tone-party: #245e96;
+  --py-tone-realm: #b53548;
+  --py-tone-souls: #7c44a8;
+  --py-tone-test: #0e707d;
+}
+[data-tone="activity"] { --py-icon-tone: var(--py-tone-activity); }
+[data-tone="awakening"] { --py-icon-tone: var(--py-tone-awakening); }
+[data-tone="duel"] { --py-icon-tone: var(--py-tone-duel); }
+[data-tone="explore"] { --py-icon-tone: var(--py-tone-explore); }
+[data-tone="guild"] { --py-icon-tone: var(--py-tone-guild); }
+[data-tone="hyakki"] { --py-icon-tone: var(--py-tone-hyakki); }
+[data-tone="module"] { --py-icon-tone: var(--py-tone-module); }
+[data-tone="party"] { --py-icon-tone: var(--py-tone-party); }
+[data-tone="realm"] { --py-icon-tone: var(--py-tone-realm); }
+[data-tone="script"] { --py-icon-tone: var(--py-tone-script); }
+[data-tone="souls"] { --py-icon-tone: var(--py-tone-souls); }
+[data-tone="test"] { --py-icon-tone: var(--py-tone-test); }
+.py-window .py-file option[data-tone]:not(:checked) svg { color: var(--py-icon-tone, var(--muted)); }
+
+.py-explorer header {
+  display: flex; align-items: center; flex: none; height: 44px; padding: 0 16px;
+  border-bottom: 1px solid var(--border); font-weight: 600;
+}
+.py-explorer nav { overflow: auto; padding: 6px 0; }
+.py-writing .py-explorer :is(summary,button,.py-file-edit) {
+  display: flex; align-items: center; gap: 7px; width: 100%; height: 30px;
+  background: transparent; border: none; border-radius: 0; padding-right: 10px;
+  cursor: pointer; white-space: nowrap; user-select: none; text-align: left;
+}
+.py-explorer svg { flex: none; width: 15px; height: 15px; color: var(--muted); }
+.py-explorer details[open] > summary > svg:first-child { transform: rotate(90deg); }
+.py-explorer .py-folder-icon {
+  display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none;
+}
+.py-explorer .py-folder-icon svg { width: 15px; height: 15px; color: var(--muted); }
+.py-explorer .py-explorer-group {
+  display: flex; align-items: center; gap: 6px; padding: 8px 12px 3px 0;
+  color: var(--muted); font-size: 11px; font-weight: 600; user-select: none;
+}
+.py-explorer .py-explorer-group small { font-size: 11px; font-weight: 400; opacity: .78; }
+.py-explorer .py-explorer-group::after {
+  content: ""; flex: 1; border-top: 1px solid var(--border-soft); opacity: .7;
+}
+.py-explorer .py-file-icon {
+  display: inline-grid; place-items: center; flex: none;
+  width: 20px; height: 20px; border-radius: 5px; box-sizing: border-box;
+}
+.py-explorer .py-file-icon svg {
+  width: 14px; height: 14px; stroke-width: 1.85;
+  color: var(--py-icon-tone, var(--ui-primary, var(--blue)));
+}
+.py-writing .py-explorer :is(button[data-file],.py-file-edit) { padding-left: var(--file-indent); }
+.py-explorer button[data-kind="script"] .py-file-icon,
+.py-explorer .py-file-edit[data-kind="script"] .py-file-icon {
+  background: color-mix(in srgb, var(--py-icon-tone, var(--blue)) 16%, transparent);
+}
+.py-explorer button[data-kind="module"] .py-file-icon,
+.py-explorer .py-file-edit[data-kind="module"] .py-file-icon {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--py-icon-tone, var(--muted)) 58%, var(--border));
+}
+.py-explorer button[data-kind="module"] .py-file-icon svg,
+.py-explorer .py-file-edit[data-kind="module"] .py-file-icon svg { width: 13px; height: 13px; }
+.py-explorer button .py-file-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.py-explorer button[data-kind="module"] .py-file-label {
+  color: color-mix(in srgb, var(--text) 82%, var(--muted));
+}
+.py-explorer button[data-kind="module"][aria-current=true] .py-file-label { color: var(--text); }
+.py-explorer .py-file-kind {
+  flex: none; padding: 0 5px; height: 17px; line-height: 17px; border-radius: 3px;
+  font-style: normal; font-size: 10px; color: var(--muted);
+  background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
+}
+.py-writing .py-explorer :is(summary,button):hover { background: var(--ui-hover); }
+.py-writing .py-explorer button[aria-current=true] {
+  background: var(--studio-selected, var(--surface-raised)); color: var(--text);
+  box-shadow: inset 2px 0 var(--blue);
+}
+.py-writing .py-inline .py-caption strong { display: none; }
+.py-writing .py-inline .py-caption { padding-left: 10px; }
+.python-workspace.py-writing > .py-window.py-inline > .py-commands { display: none; }
+.py-writing .py-inline .py-caption .py-file { margin-right: 6px; }
+.py-writing .py-inline .py-caption .py-status { flex: none; font-size: 12px; }
+.py-writing .py-inline .py-source { margin: 0; border: none; border-radius: 0; }
+.py-explorer nav { flex: 1; min-height: 0; }
+.py-explorer .py-name-input {
+  display: block; box-sizing: border-box; flex: 1; min-width: 0;
+  margin: 0; color: var(--text); background: var(--surface);
+}
+.py-explorer summary:has(.py-name-input) svg { flex: none; }
+.py-file-notice { padding: 8px 12px; overflow-wrap: anywhere; color: var(--text); border-top: 1px solid var(--border); }
+.py-file-notice:empty { display: none; }
+.py-writing .py-explorer summary.py-drop-target {
+  background: var(--studio-selected, var(--surface-raised));
+  outline: 1px solid var(--studio-accent, var(--blue));
+  outline-offset: -1px;
 }

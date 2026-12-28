@@ -1,7 +1,7 @@
 import path from 'node:path';
 
-/** 内容浏览器当前支持的两类项目资源。 */
-export type ContentKind = 'workflow' | 'asset';
+/** 项目素材。 */
+export type ContentKind = 'asset';
 
 /** 已定位到磁盘上的项目内容文件。 */
 export interface ContentFileLocation {

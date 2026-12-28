@@ -3,8 +3,6 @@
   "timezone": "Asia/Shanghai",
   "mumu_path": null,
   "adb_path": null,
-  "workflow_dir": "workflows",
-  "action_dir": "plugins/actions",
   "discover_mumu_instances": true,
   "instances": [
     {
@@ -30,7 +28,6 @@
     "min_confidence": 0.6,
     "use_gpu": true
   },
-  "tasks": [],
   "scheduler": {
     "poll_seconds": 1
   },

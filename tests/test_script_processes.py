@@ -87,6 +87,33 @@ def test_spawn_uses_snapshot_and_reuses_device_after_cancel(offline):
     assert supervisor.wait_for(again, timeout_seconds=5)["status"] == "succeeded"
 
 
+def test_partial_dispatch_cancels_first_worker_and_allows_retry(offline, monkeypatch):
+    supervisor, snapshot = offline
+    script = snapshot("game.sleep(30)")
+    supervisor.start()
+    submitted = []
+    first = supervisor.workers["one"].command_queue
+    put = first.put
+
+    def record(command):
+        put(command)
+        if command["type"] == "run":
+            submitted.append(command["run_id"])
+
+    def fail(command):
+        raise OSError("second queue unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(first, "put", record)
+        patch.setattr(supervisor.workers["two"].command_queue, "put", fail)
+        with pytest.raises(OSError, match="second queue unavailable"):
+            supervisor.run_script(script, ["one", "two"], {}, wait=False)
+    assert len(submitted) == 1
+    assert supervisor.wait_for(submitted[0], timeout_seconds=15)["status"] == "cancelled"
+    retry = supervisor.run_script(snapshot("return game.index"), ["one", "two"], {})
+    assert _record(supervisor, retry)["status"] == "succeeded"
+
+
 def test_spawn_group_services_shared_ocr_and_preserves_order(offline):
     supervisor, snapshot = offline
     script = snapshot("return [game.index, game.count, game.context.ocr_engine.recognize('frame')]")
@@ -174,3 +201,45 @@ def test_spawn_error_outside_step_matches_event_and_record(offline):
         terminal = json.loads(stream.readlines()[-1])
     assert terminal["error_location"] == record["error_location"]
     assert terminal["script"] == script.path.name and "workflow_id" not in terminal
+
+
+@pytest.mark.parametrize('offline', [4], indirect=True)
+def test_script_sync_reuses_name_between_rounds_and_isolates_groups(offline):
+    supervisor, snapshot = offline
+    script = snapshot('''from src.oooonmyoji.sdk.barrier import sync
+import time
+rounds = []
+for n in range(3):
+    if n % 2 == game.index: game.sleep(0.07)
+    start = time.monotonic()
+    sync(game, '队伍就绪', 5)
+    rounds.append([start, time.monotonic(), game.context.ocr_engine.recognize('frame')])
+return rounds''')
+    pairs = [['one', 'two'], ['three', 'four']]
+    groups = [supervisor.run_script(script, pair, {}, wait=False) for pair in pairs]
+    result = supervisor.wait_for_all(groups, timeout_seconds=15)
+    for group, names in zip(groups, pairs):
+        assert result[group]['status'] == 'succeeded', result[group]
+        workers = [row['record']['output'] for row in result[group]['runs']]
+        for arrivals in zip(*workers):
+            assert max(row[0] for row in arrivals) <= min(row[1] for row in arrivals)
+            assert [row[2] for row in arrivals] == [[n] for n in names]
+
+
+def test_script_sync_timeout_and_next_group_recovers(offline):
+    supervisor, snapshot = offline
+    script = snapshot("from src.oooonmyoji.sdk.barrier import sync\nif game.index: game.sleep(15)\nsync(game, '组队', 1)")
+    group = supervisor.run_script(script, ['one', 'two'], {}, wait=False)
+    result = supervisor.wait_for(group, timeout_seconds=10)
+    assert result['runs'][0]['record']['error_category'] == 'script_timeout', result
+    retry = snapshot("from src.oooonmyoji.sdk.barrier import sync\nsync(game, '组队', 3)")
+    assert _record(supervisor, supervisor.run_script(retry, ['one', 'two'], {}))['status'] == 'succeeded'
+
+
+def test_script_sync_early_exit_releases_peer(offline):
+    supervisor, snapshot = offline
+    script = snapshot("from src.oooonmyoji.sdk.barrier import sync\nif game.index: return\nsync(game, '组队', 60)")
+    group = supervisor.run_script(script, ['one', 'two'], {}, wait=False)
+    result = supervisor.wait_for(group, timeout_seconds=10)
+    assert result['runs'][0]['status'] == 'failed'
+    assert '同步失败' in result['runs'][0]['record']['error']

@@ -97,6 +97,15 @@ button { color: inherit; }
   user-select: none;
 }
 
+/* Native window dragging ignores DOM stacking order and top-layer overlays
+   (<dialog>, [popover]), so suspend titlebar dragging whenever a modal dialog
+   or interactive popover is open. */
+body:has(dialog[open], [popover]:popover-open:not([role="tooltip"])) .custom-titlebar,
+dialog[open],
+[popover]:popover-open:not([role="tooltip"]) {
+  -webkit-app-region: no-drag;
+}
+
 .app-header {
   gap: 6px;
   padding: 0 8px;

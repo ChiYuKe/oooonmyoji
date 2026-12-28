@@ -35,14 +35,17 @@ def has_icon_resource(root: Path, relative: str) -> bool:
         return True
     try:
         archive = root / ARCHIVE
+        if not archive.is_file():
+            archive = root / "artifacts" / ARCHIVE
         stat = archive.stat()
         files, data_size = _index(str(archive), stat.st_mtime_ns, stat.st_size)
         node = {"files": files}
         for name in relative.split("/")[1:]:
             node = node["files"][name]
-        return (isinstance(node.get("size"), int) and node["size"] > 0
-                and isinstance(node.get("offset"), str) and node["offset"].isdigit()
-                and int(node["offset"]) + node["size"] <= data_size
+        size, offset = node.get("size"), node.get("offset")
+        return (isinstance(size, int) and size > 0
+                and isinstance(offset, str) and offset.isdigit()
+                and int(offset) + size <= data_size
                 and "link" not in node and not node.get("unpacked"))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, struct.error):
         return False

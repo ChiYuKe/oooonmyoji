@@ -1,0 +1,130 @@
+.script-file-category {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.script-file-category span { font-weight: 400; }
+.script-file-category::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid currentColor;
+  opacity: .18;
+}
+.script-browser.is-tree {
+  --tree-accent: var(--studio-accent, var(--blue-strong));
+  --tree-selected: var(--studio-selected, var(--ui-selected));
+  background: var(--surface);
+}
+.script-browser.is-tree .script-browser-body {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+.script-browser.is-tree .script-browser-main { display: contents; }
+.script-browser.is-tree .script-browser-toolbar {
+  grid-row: 1;
+  flex-wrap: nowrap;
+  padding: 12px 10px 8px;
+  background: transparent;
+  border: 0;
+  gap: 4px;
+}
+.script-browser.is-tree .script-browser-search { min-width: 0; height: 34px; max-width: none; }
+.script-browser.is-tree .script-browser-search input { font-size: 13px; }
+.script-browser.is-tree .script-browser-actions { gap: 0; }
+.script-browser.is-tree .script-browser-actions button { padding: 0 5px; border: 0; color: var(--muted); }
+.script-browser.is-tree .script-browser-actions button:first-child { color: var(--tree-accent); }
+.script-browser.is-tree :is(.script-browser-breadcrumb, .script-browser-filter-pane, .script-browser-item-desc),
+.script-browser.is-tree:not(.is-searching) .script-browser-list,
+.script-browser.is-tree.is-searching .script-browser-tree-pane { display: none; }
+.script-browser.is-tree .script-browser-tree-pane {
+  grid-row: 2;
+  display: flex;
+  width: auto;
+  border: none;
+  background: transparent;
+  position: relative;
+}
+.script-browser.is-tree .script-browser-pane-header {
+  position: absolute;
+  right: 22px;
+  top: 8px;
+  background: transparent;
+  border: 0;
+  height: 30px;
+  padding: 0;
+  z-index: 2;
+}
+.script-browser.is-tree .script-browser-pane-header span { display: none; }
+.script-browser.is-tree .script-browser-tree,
+.script-browser.is-tree .script-browser-list {
+  grid-template-columns: minmax(0,1fr);
+  gap: 2px;
+  padding: 6px 9px 12px;
+  scrollbar-gutter: stable;
+}
+.script-browser.is-tree .script-browser-tree-row { height: 34px; color: var(--text); }
+.script-browser.is-tree .script-browser-tree-row:first-child {
+  color: var(--muted);
+  padding-right: 28px;
+  position: sticky;
+  top: -6px;
+  background: var(--surface);
+  z-index: 1;
+}
+.script-browser.is-tree .script-browser-tree-row:first-child .script-browser-tree-pick :is(svg, em) { display: none; }
+.script-browser.is-tree .script-browser-tree-pick { font-size: 13px; gap: 8px; }
+.script-browser.is-tree .script-browser-tree-pick svg { color: var(--muted); }
+.script-browser.is-tree .script-browser-tree-row[aria-selected=true]:not(:hover, :first-child, .drop-target) { background: transparent; }
+.script-browser.is-tree .script-browser-row,
+.script-browser.is-tree .script-browser-asset {
+  min-height: 34px;
+  flex: none;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+.script-browser.is-tree .script-browser-item,
+.script-browser.is-tree .script-browser-asset:not(.editing) {
+  flex-direction: row;
+  align-items: center;
+  padding: 0 8px 0 min(var(--tree-indent, 8px), 48%);
+  gap: 8px;
+}
+.script-browser.is-tree .script-browser-item-head { flex: 1; }
+.script-browser.is-tree .script-browser-item strong { font-weight: 400; }
+.script-browser-item-icon[data-kind="script"] {
+  background: color-mix(in srgb, var(--py-icon-tone, var(--ui-focus, var(--blue))) 16%, var(--content-file-tile, transparent));
+  color: var(--py-icon-tone, var(--content-file-icon));
+}
+.script-browser-item-icon[data-kind="module"] {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--py-icon-tone, var(--muted)) 58%, var(--border));
+  color: var(--py-icon-tone, var(--muted));
+  box-sizing: border-box;
+}
+.script-browser-row.has-error .script-browser-item-icon[data-kind] {
+  color: var(--danger);
+}
+.script-browser.is-tree .script-browser-item-icon { color: var(--py-icon-tone, var(--tree-accent)); width: 20px; height: 20px; border-radius: 5px; }
+.script-browser.is-tree .script-browser-item-icon[data-kind="script"] {
+  background: color-mix(in srgb, var(--py-icon-tone, var(--tree-accent)) 16%, transparent);
+}
+.script-browser.is-tree .script-browser-item-icon[data-kind="module"] {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--py-icon-tone, var(--muted)) 58%, var(--border));
+}
+.script-browser.is-tree .has-error .script-browser-item-icon { color: var(--danger); }
+.script-browser.is-tree .script-browser-asset img { width: 20px; height: 20px; flex: none; border-radius: 3px; }
+.script-browser.is-tree .script-browser-asset span { font-size: 12px; }
+.script-browser.is-tree :is(.script-browser-row, .script-browser-asset):hover { background: var(--ui-hover); }
+.script-browser.is-tree :is(.script-browser-row, .script-browser-asset):is(.selected, :has([aria-current=true])) {
+  color: var(--tree-accent);
+  background: var(--tree-selected);
+}
+.script-browser.is-tree .script-browser-footer { padding: 8px 15px; }

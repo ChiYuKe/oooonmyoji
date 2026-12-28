@@ -41,7 +41,7 @@ interface LegacyRuntimeManifest {
   size: number;
 }
 
-type ResourceFetcher = (url: string) => Promise<Response>;
+type ResourceFetcher = (url: string, init?: RequestInit) => Promise<Response>;
 type GpuProbe = () => { supported: boolean; message: string };
 
 function validDownload(value: Partial<RuntimeArtifact>): boolean {
@@ -50,7 +50,7 @@ function validDownload(value: Partial<RuntimeArtifact>): boolean {
   return Boolean(
     url?.protocol === 'https:' && url.hostname === 'github.com'
     && typeof value.sha256 === 'string' && /^[a-f\d]{64}$/i.test(value.sha256)
-    && typeof value.size === 'number' && value.size > 0,
+    && typeof value.size === 'number' && Number.isSafeInteger(value.size) && value.size > 0,
   );
 }
 
@@ -101,6 +101,16 @@ function detectNvidiaGpu(): { supported: boolean; message: string } {
   return line
     ? { supported: true, message: line }
     : { supported: false, message: '未检测到可用的 NVIDIA 显卡或驱动' };
+}
+
+export function resolveRuntimeManifest(projectRoot: string, appRoot: string, version: string, packaged: boolean): string | undefined {
+  const bundled = path.join(projectRoot, 'runtime-manifest.json');
+  if (fs.existsSync(bundled)) return bundled;
+  // 保留纯源码本地环境模式。旧构建产物只用于判断是否启用初始化，不读取未发布的摘要。
+  if (packaged || !fs.existsSync(path.join(appRoot, 'release', 'runtime-assets', 'runtime-manifest.json'))) return undefined;
+  const published = path.join(appRoot, 'scripts', `runtime-v${version}.json`);
+  if (!fs.existsSync(published)) throw new Error(`缺少已发布的运行资源清单：${published}`);
+  return published;
 }
 
 export class RuntimeResourceManager {
@@ -193,6 +203,24 @@ export class RuntimeResourceManager {
     fs.writeFileSync(this.selectionPath, `${JSON.stringify({ activeVariant: 'cpu' }, null, 2)}\n`, 'utf8');
   }
 
+  private archivePath(id: RuntimeResourceVariantId, artifact: RuntimeArtifact): string {
+    const dir = path.join(this.userDataRoot, `runtime-${id}-downloads`);
+    const current = path.join(dir, `${artifact.sha256.toLowerCase()}.zip`);
+    // 旧安装包用本地重打包的摘要命名了线上基础包。只复用完整候选，解压前仍校验线上摘要。
+    if (artifact.sha256 === 'c8deb56b8b8eeceb92bd70d57246456b40d2a4b6794a8cd3a6ea8febdf3c52d0' && !fs.existsSync(current)) {
+      const legacy = path.join(dir, '29e1146774505313f442fe0b92ef6927ff1f9ad52f8d82308701313b3bef25bb.zip');
+      if (fs.statSync(legacy, { throwIfNoEntry: false })?.size === artifact.size) return legacy;
+    }
+    return current;
+  }
+
+  private cachedBytes(item: RuntimeVariantManifest): number {
+    return item.artifacts.reduce((total, artifact) => {
+      const size = fs.statSync(this.archivePath(item.id, artifact), { throwIfNoEntry: false })?.size ?? 0;
+      return total + (size <= artifact.size ? size : 0);
+    }, 0);
+  }
+
   status(): RuntimeResourceStatus {
     this.migrateLegacyRuntime();
     const catalog = this.catalog;
@@ -205,6 +233,7 @@ export class RuntimeResourceManager {
       const ready = this.isReady(item);
       return {
         id: item.id, label: item.label, description: item.description, version: item.version,
+        cachedBytes: this.cachedBytes(item),
         installedVersion, downloadBytes: item.artifacts.reduce((sum, artifact) => sum + artifact.size, 0), installed: Boolean(installedVersion), ready,
         supported: support.supported, supportMessage: support.message,
       };
@@ -242,55 +271,41 @@ export class RuntimeResourceManager {
       if (!support.supported) throw new Error(support.message);
     }
     const staging = path.join(this.userDataRoot, `runtime-${id}-staging`);
-    const archives = manifest.artifacts.map((_artifact, index) => path.join(this.userDataRoot, `runtime-${id}-${index + 1}-download.zip`));
+    const archives = manifest.artifacts.map((artifact) => this.archivePath(id, artifact));
+    const site = path.join(staging, '.venv', 'Lib', 'site-packages');
     const totalBytes = manifest.artifacts.reduce((sum, artifact) => sum + artifact.size, 0);
     fs.mkdirSync(this.userDataRoot, { recursive: true });
     fs.rmSync(staging, { recursive: true, force: true });
-    for (const archive of archives) fs.rmSync(archive, { force: true });
+    fs.mkdirSync(path.dirname(archives[0]), { recursive: true });
     try {
       fs.mkdirSync(staging, { recursive: true });
-      let completedBytes = 0;
       for (const [index, artifact] of manifest.artifacts.entries()) {
         const archive = archives[index];
-        notify({ variant: id, phase: 'downloading', receivedBytes: completedBytes, totalBytes, message: `正在下载${manifest.label}（${index + 1}/${manifest.artifacts.length}）…` });
-        let response: Response | undefined;
-        let lastError: unknown;
-        for (let attempt = 1; attempt <= 3; attempt += 1) {
-          try {
-            response = await fetcher(artifact.url);
-            break;
-          } catch (error) {
-            lastError = error;
-          }
+        const part = `（${index + 1}/${manifest.artifacts.length}）`;
+        const size = fs.statSync(archive, { throwIfNoEntry: false })?.size ?? 0;
+        if (size > artifact.size) fs.rmSync(archive);
+        const offset = size > artifact.size ? 0 : size;
+        const otherBytes = this.cachedBytes(manifest) - offset;
+        if (offset < artifact.size) {
+          await this.download(artifact, archive, offset, fetcher, (received, action) => {
+            notify({ variant: id, phase: 'downloading', receivedBytes: otherBytes + received, totalBytes, message: `${action}${manifest.label}${part}…` });
+          });
         }
-        if (!response) {
-          const detail = lastError instanceof Error ? lastError.message : String(lastError);
-          throw new Error(`资源请求失败：${artifact.url}（${detail}，已重试 3 次）`, { cause: lastError });
-        }
-        if (!response.ok || !response.body) {
-          throw new Error(`下载失败（HTTP ${response.status}）：${artifact.url}`);
-        }
+        const receivedBytes = otherBytes + artifact.size;
+        notify({ variant: id, phase: 'verifying', receivedBytes, totalBytes, message: `正在校验资源${part}…` });
         const hash = createHash('sha256');
-        let received = 0;
-        let lastUpdate = 0;
-        const meter = new Transform({
-          transform(chunk: Buffer, _encoding, callback) {
-            hash.update(chunk); received += chunk.length;
-            const now = Date.now();
-            if (now - lastUpdate >= 120 || received === artifact.size) {
-              lastUpdate = now;
-              notify({ variant: id, phase: 'downloading', receivedBytes: completedBytes + received, totalBytes, message: `正在下载${manifest.label}（${index + 1}/${manifest.artifacts.length}）…` });
-            }
-            callback(null, chunk);
-          },
-        });
-        await pipeline(Readable.fromWeb(response.body), meter, fs.createWriteStream(archive));
-        notify({ variant: id, phase: 'verifying', receivedBytes: completedBytes + received, totalBytes, message: `正在校验资源（${index + 1}/${manifest.artifacts.length}）…` });
-        if (hash.digest('hex').toLowerCase() !== artifact.sha256.toLowerCase()) throw new Error('下载文件校验失败，请重试');
-        notify({ variant: id, phase: 'extracting', receivedBytes: completedBytes + received, totalBytes, message: `正在安装${manifest.label}（${index + 1}/${manifest.artifacts.length}）…` });
+        for await (const chunk of fs.createReadStream(archive)) hash.update(chunk);
+        if (hash.digest('hex') !== artifact.sha256.toLowerCase()) {
+          fs.rmSync(archive);
+          throw new Error(`资源${part}校验失败，请重试下载该分片`);
+        }
+        notify({ variant: id, phase: 'extracting', receivedBytes, totalBytes, message: `正在安装${manifest.label}${part}…` });
         await this.extract(archive, staging);
-        completedBytes += received;
-        fs.rmSync(archive, { force: true });
+      }
+      if (id === 'cpu' && manifest.version === '0.1.0-cpu.1'
+          && (!fs.existsSync(path.join(site, 'paddlepaddle-3.3.1.dist-info', 'METADATA'))
+          || fs.readdirSync(site).some(name => name.startsWith('paddlepaddle_gpu-') || name === 'nvidia'))) {
+        throw new Error('CPU Paddle 运行环境校验失败');
       }
       if (!fs.existsSync(path.join(staging, 'tools', 'python312-embed', 'python.exe'))) throw new Error('资源包缺少 Python 运行环境');
       this.writeProjectPath(staging);
@@ -299,14 +314,68 @@ export class RuntimeResourceManager {
       fs.mkdirSync(this.runtimesRoot, { recursive: true });
       fs.rmSync(target, { recursive: true, force: true });
       fs.renameSync(staging, target);
+      for (const archive of archives) fs.rmSync(archive, { force: true });
       notify({ variant: id, phase: 'ready', receivedBytes: totalBytes, totalBytes, message: `${manifest.label}安装完成` });
     } catch (error) {
       fs.rmSync(staging, { recursive: true, force: true });
-      for (const archive of archives) fs.rmSync(archive, { force: true });
       const message = error instanceof Error ? error.message : String(error);
-      notify({ variant: id, phase: 'failed', receivedBytes: 0, totalBytes, message });
+      notify({ variant: id, phase: 'failed', receivedBytes: this.cachedBytes(manifest), totalBytes, message });
       throw error;
     }
+  }
+
+  private async download(artifact: RuntimeArtifact, archive: string, offset: number, fetcher: ResourceFetcher,
+    progress: (received: number, action: string) => void): Promise<void> {
+    progress(offset, offset ? '正在续传' : '正在下载');
+    let response: Response | undefined;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        response = await fetcher(artifact.url, {
+          cache: 'no-store', headers: offset ? { Range: `bytes=${offset}-` } : {},
+        });
+        break;
+      } catch (error) {
+        if (attempt === 3) {
+          const detail = error instanceof Error ? error.message : String(error);
+          throw new Error(`资源请求失败：${artifact.url}（${detail}，已重试 3 次）`, { cause: error });
+        }
+      }
+    }
+    if (response?.status === 416) {
+      await response.body?.cancel();
+      throw new Error('续传范围无效（HTTP 416），请检查安装包与线上资源版本是否一致');
+    }
+    if (!response?.body || ![200, 206].includes(response.status)) {
+      await response?.body?.cancel();
+      throw new Error(`下载失败（HTTP ${response?.status}）：${artifact.url}`);
+    }
+    if (response.status === 206) {
+      const range = response.headers.get('content-range');
+      if (range !== `bytes ${offset}-${artifact.size - 1}/${artifact.size}`) {
+        await response.body.cancel();
+        throw new Error('服务器返回的续传范围不正确，已保留原进度');
+      }
+    } else if (offset) {
+      // A server that ignores Range returns the entire file, never append it.
+      offset = 0;
+      progress(0, '服务器不支持续传，正在重新下载');
+    }
+    let received = offset;
+    let lastUpdate = 0;
+    const meter = new Transform({
+      transform(chunk: Buffer, _encoding, callback) {
+        received += chunk.length;
+        if (received > artifact.size) return callback(new Error('资源大小超过清单记录'));
+        const now = Date.now();
+        if (now - lastUpdate >= 120 || received === artifact.size) {
+          lastUpdate = now;
+          progress(received, offset ? '正在续传' : '正在下载');
+        }
+        callback(null, chunk);
+      },
+    });
+    await pipeline(Readable.fromWeb(response.body), meter, fs.createWriteStream(archive, { flags: offset ? 'a' : 'w' }));
+    if (received < artifact.size) throw new Error('下载中断，已保留下载进度');
   }
 
   private extract(archive: string, destination: string): Promise<void> {

@@ -5,7 +5,7 @@ const { convertIcon } = require('app-builder-lib/out/util/iconConverter');
 
 const desktopRoot = path.resolve(__dirname, '..');
 const projectRoot = path.resolve(desktopRoot, '..');
-const iconSource = path.join(projectRoot, 'icon.png');
+const iconSource = path.join(projectRoot, 'assets/icon.png');
 const executable = process.argv[2];
 
 async function main() {

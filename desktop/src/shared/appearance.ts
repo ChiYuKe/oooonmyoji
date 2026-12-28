@@ -7,5 +7,5 @@ export function themeColorScheme(theme: AppearanceTheme): 'dark' | 'light' {
   return theme === 'light' || theme === 'pink' ? 'light' : 'dark';
 }
 export function themeBackground(theme: AppearanceTheme): string {
-  return { dark: '#141414', graphite: '#262626', warm: '#211e1b', contrast: '#080808', pink: '#fac5d7', light: '#dfe4e8' }[theme];
+  return { dark: '#1b2029', graphite: '#2b2b2b', warm: '#28241f', contrast: '#101010', pink: '#fac5d7', light: '#edf0f2' }[theme];
 }

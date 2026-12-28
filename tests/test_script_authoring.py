@@ -67,3 +67,40 @@ def test_script_mcp_gates_revisions_and_backups(tmp_path):
     assert (tmp_path / updated["backup"]).read_text("utf8") == source
     assert call("save_python_script", name, source, saved["hash"])["code"] == "file_changed"
     assert call("read_python_script", name)["hash"] == updated["hash"]
+
+
+@pytest.mark.parametrize('recreate', [False, True])
+def test_script_parent_changed_during_approval(tmp_path, monkeypatch, recreate):
+    server = MCPServer('test')
+    broker = ApprovalBroker(tmp_path, mode=MODE_ALLOW)
+    register_script_tools(server, lambda: broker)
+    parent = tmp_path / 'scripts/before'
+    parent.mkdir(parents=True)
+    request = broker.request
+
+    def move(**kwargs):
+        assert not (tmp_path / '.scripts-write.lock').exists()
+        parent.rename(parent.with_name('after'))
+        if recreate:
+            parent.mkdir()
+        return request(**kwargs)
+
+    monkeypatch.setattr(broker, 'request', move)
+    save = server._tool_manager.get_tool('save_python_script').fn
+    assert save('before/new/task.py', 'def run(game): pass')['code'] == 'file_changed'
+    assert not (parent / 'new').exists()
+    assert not (tmp_path / '.scripts-write.lock').exists()
+
+
+def test_script_project_lock_covers_generic_writes_and_deletes(tmp_path):
+    from src.oooonmyoji.mcp.files import FileError, ProjectFiles
+
+    files = ProjectFiles(tmp_path)
+    lock = tmp_path / '.scripts-write.lock'
+    lock.mkdir()
+    for action in (lambda: files.write_text('scripts/a.py', 'a'), lambda: files.delete('scripts/a.py')):
+        with pytest.raises(FileError) as error:
+            action()
+        assert error.value.code == 'file_busy'
+    assert files.write_text('notes.txt', 'ok')['ok']
+    assert lock.is_dir() and not (tmp_path / 'scripts').exists()

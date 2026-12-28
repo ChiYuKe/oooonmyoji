@@ -4,7 +4,7 @@ const { readExpandedHtml, readExpandedCss } = require('../scripts/renderer-templ
 // 这里用最小 DOM 替身验证交互契约：单次结算、Esc/遮罩取消、Tab 焦点陷阱、焦点归还、第三个动作。
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {createImpactConfirm} = require('../dist-test-renderer/renderer/impact-confirm.js');
+const {createImpactConfirm} = require('../dist-test-renderer/renderer/ui/impact-confirm.js');
 
 function fakeElement(tag = 'div') {
   const element = {
@@ -181,9 +181,10 @@ test('MCP 审批使用带有对比正文的确认弹窗', () => {
   const path = require('node:path');
   const root = path.join(__dirname, '..');
   const main = fs.readFileSync(path.join(root, 'src/renderer/app/bootstrap.ts'), 'utf8');
+  const approval = fs.readFileSync(path.join(root, 'src/renderer/ui/mcp-approval.ts'), 'utf8');
+  assert.match(approval, /confirm\.open\(\{/);
+  assert.match(approval, /preview: dialog\.preview/);
   assert.match(main, /registerMcpApproval\(api, impactConfirm\)/);
-  const host = fs.readFileSync(path.join(root, 'src/renderer/app/editor-host.ts'), 'utf8');
-  assert.match(host, /showImpactConfirm\?\.\(\{/, '改名与保存都走同一个弹窗');
   const html = readExpandedHtml(path.join(root, 'src/renderer/index.html'));
   assert.match(html, /id="impact-confirm-extra"/, '弹窗支持第三个动作按钮');
   const styles = readExpandedCss(path.join(root, 'src/renderer/styles/workbench.css'));

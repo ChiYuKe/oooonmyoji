@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([switch]$SdkOnly)
 
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
@@ -48,10 +48,35 @@ function Invoke-Node-Checked {
 
 Push-Location $repoRoot
 try {
+    $checkSdk = @'
+from importlib.metadata import distribution
+from pathlib import Path
+import sys
+
+try:
+    dist = distribution('autoflow-device-sdk')
+    import autoflow
+except ImportError as exc:
+    raise SystemExit(f'AutoFlow unavailable: {exc}. Run tests/tools/install_autoflow.py') from exc
+pin = Path('config/requirements/autoflow.txt').read_text(encoding='utf8').splitlines()
+if f'autoflow-device-sdk=={dist.version}' not in pin:
+    raise SystemExit('AutoFlow version mismatch. Run tests/tools/install_autoflow.py')
+sys.path.insert(0, str(Path('tests/tools').resolve()))
+from verify_host_autoflow import check_provider
+check_provider(Path.cwd(), dist, Path(autoflow.__file__).resolve())
+print('Installed AutoFlow:', dist.version)
+'@
+    Invoke-Checked "AutoFlow installation" @("-I", "-c", $checkSdk)
+    Invoke-Checked "AutoFlow host compatibility" @("-I", "tests/tools/verify_host_autoflow.py")
+    if ($SdkOnly) {
+        Write-Host "SDK checks passed; no live checks requested."
+        return
+    }
+
     Invoke-Checked "default pytest" @("-m", "pytest", "-q")
     Invoke-Checked "mypy" @("-m", "mypy", "src")
-    Invoke-Checked "doctor" @("-m", "src.oooonmyoji.cli", "--config", ".\config\config.example.json", "doctor")
-    Invoke-Checked "Python/TypeScript contract check" @("tests\contract_check.py")
+    Invoke-Checked "Python script catalog" @("-m", "src.oooonmyoji", "list-scripts")
+    Invoke-Checked "Python SDK and replay" @("-m", "pytest", "tests/test_native_scripts.py", "tests/test_sdk_replay.py", "-q")
 
     Invoke-Node-Checked "desktop TypeScript and renderer build" (Join-Path $repoRoot "desktop") @("run", "build")
 

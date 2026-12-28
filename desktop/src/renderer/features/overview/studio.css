@@ -1,0 +1,294 @@
+/* Shared palette for the editor, detachable modules and their dialogs. */
+.studio-shell :is(.python-workspace, .py-commands, .py-runtime, .script-browser, .sb-debug, .py-block-edit, .script-browser-preview) {
+  --bg: var(--studio-bg);
+  --surface: var(--studio-panel);
+  --surface-raised: var(--studio-hover);
+  --surface-hover: var(--ui-hover);
+  --border: var(--studio-line);
+  --border-soft: var(--studio-line);
+  --text: var(--studio-text);
+  --muted: var(--studio-muted);
+  --py-call: var(--studio-accent);
+  --blue: var(--studio-accent);
+  --blue-strong: var(--studio-accent);
+  font-size: 13px;
+}
+
+.studio-shell .python-workspace {
+  min-width: 0;
+  overflow: auto;
+}
+.studio-shell .python-workspace :is(.py-actions, .py-create, .py-commands) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  margin-inline: 16px;
+  padding: 12px 0;
+  background: var(--bg);
+  border: none;
+}
+.studio-shell .py-actions h2 {
+  margin: 0 auto 0 0;
+  font-size: 23px;
+  line-height: 33px;
+  color: var(--text);
+}
+.studio-shell .python-workspace .py-actions { padding: 24px 0 10px; }
+.studio-shell .py-actions .py-modes { width: 100%; margin-top: 12px; }
+.studio-shell .py-actions select { width: clamp(150px, 34cqw, 320px); max-width: 100%; }
+.studio-shell .python-workspace .py-body { min-height: 130px; }
+.studio-shell .python-workspace .py-create { border-block: 1px solid var(--border); }
+.studio-shell .py-create :is(input,select,label) { min-width: 0; max-width: 100%; }
+.studio-shell .python-workspace :is(.py-actions, .py-commands, .py-create) :is(button, select, input),
+.studio-shell .py-runtime :is(button, input:not([type=checkbox]), select) {
+  min-height: 30px;
+  border-radius: 6px;
+  padding-inline: 11px;
+  border: 1px solid var(--border);
+}
+.studio-shell .py-actions :is(.py-views, .py-modes):not([hidden]) {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--surface-raised);
+}
+.studio-shell .py-actions .py-views { flex: 1 1 180px; }
+.studio-shell .python-workspace .py-actions :is(.py-views, .py-modes) button {
+  flex: 1;
+  border: none;
+  color: var(--muted);
+  background: transparent;
+  font-weight: 500;
+}
+.studio-shell .python-workspace .py-actions .py-modes button { height: 36px; font-size: 14px; }
+.studio-shell .python-workspace .py-actions :is(.py-views, .py-modes) button[aria-pressed=true] {
+  color: var(--ui-selected-text);
+  background: var(--studio-selected);
+}
+.studio-shell .python-workspace > .py-commands {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 56px;
+  gap: 12px;
+  margin-inline: 16px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.studio-shell .py-commands .py-status {
+  flex: 1;
+  color: var(--muted);
+  font-size: 13px;
+  padding-left: 0;
+  min-width: 60px;
+}
+.studio-shell .py-commands .py-status::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 9px; border-radius: 50%; background: currentColor;
+}
+.studio-shell .python-workspace .py-commands > button,
+.studio-shell .python-workspace .py-commands .py-schedule > button {
+  padding: 10px 18px;
+  min-height: 42px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  cursor: pointer;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+}
+.studio-shell .py-commands > button[data-act=stop]:disabled { display: none; }
+.studio-shell .py-commands > button[data-act=stop]:enabled { color: var(--red); }
+.studio-shell .python-workspace .py-commands > button.py-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-width: 129px;
+  padding-inline: 24px;
+  border: 0;
+  background: var(--studio-accent);
+  color: var(--ui-on-primary);
+}
+.studio-shell .python-workspace .py-commands > button.py-primary:hover:enabled { background: var(--ui-primary-hover); }
+.studio-shell .python-workspace .py-commands > button.py-primary:disabled {
+  opacity: 1;
+  color: var(--muted);
+  background: var(--surface-raised);
+}
+.studio-shell :is(.py-commands, .sb-tasks) svg { width: 16px; height: 16px; stroke-width: 1.7; }
+
+/* Responsive card grid matching the content browser layout. */
+.studio-shell .sb-board { padding: 0 16px 16px; }
+.studio-shell .sb-tasks header { padding: 12px 0 8px; }
+.studio-shell .sb-tasks header:has(.sb-search:not([hidden])) p { display: none; }
+.studio-shell .sb-tasks header div { min-width: min(220px, 100%); }
+.studio-shell .sb-tasks header small { margin-left: 6px; }
+.studio-shell .sb-search { position: relative; max-width: 100%; }
+.studio-shell .sb-search svg { position: absolute; left: 10px; top: 8px; color: var(--muted); }
+.studio-shell .python-workspace .sb-search input[type=search] {
+  padding-left: 32px;
+  width: min(215px, 100%);
+  min-height: 32px;
+  border-radius: 7px;
+  background: var(--surface);
+}
+.studio-shell .sb-catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+.studio-shell .sb-catalog:not(:has(button:not([hidden]))) { display: none; }
+.studio-shell .python-workspace .sb-catalog button:not([hidden]) {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 16px;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  align-content: start;
+  width: 100%;
+  min-height: 92px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 13px 14px;
+  color: var(--text);
+  text-align: left;
+  transition: background-color .12s, border-color .12s;
+}
+.studio-shell .python-workspace .sb-catalog button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.studio-shell .python-workspace .sb-catalog button[aria-pressed=true],
+.studio-shell .python-workspace .sb-catalog button[aria-pressed=true]:hover:not(:disabled) {
+  background: var(--studio-selected);
+  border-color: var(--studio-accent);
+}
+.studio-shell .sb-catalog button strong {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.studio-shell .sb-catalog button span {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin: 0;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.studio-shell .sb-catalog button svg {
+  grid-row: 1;
+  align-self: center;
+  color: var(--muted);
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.6;
+}
+.studio-shell .sb-catalog button svg:first-child { grid-column: 1; }
+.studio-shell .sb-catalog button[data-tone] > svg:first-child { color: var(--py-icon-tone, var(--muted)); }
+.studio-shell .sb-catalog button svg:last-child {
+  grid-column: 3;
+  width: 16px;
+  height: 16px;
+  stroke-width: 2;
+  visibility: hidden;
+}
+.studio-shell .sb-catalog button:hover svg:first-child { color: var(--py-icon-tone, var(--studio-accent)); }
+.studio-shell .sb-catalog button[aria-pressed=true] :is(strong, svg:last-child) { color: var(--studio-accent); visibility: visible; }
+.studio-shell .sb-catalog button[aria-pressed=true] > svg:first-child { color: var(--py-icon-tone, var(--studio-accent)); }
+
+.studio-shell .run-config-module { background: var(--studio-panel); }
+.studio-shell .py-runtime {
+  background: var(--surface);
+  padding: 14px 20px;
+  font-size: 14px;
+}
+.studio-shell .run-config-module .py-runtime > h3:first-child { display: none; }
+.studio-shell .py-runtime .py-targets { border-top: 1px solid var(--border); margin-top: 16px; }
+.studio-shell .py-runtime .py-params input:not([type=checkbox]) { max-width: 180px; height: 34px; }
+.studio-shell .py-runtime h3 {
+  margin: 0 0 8px;
+  padding: 16px 0 6px;
+  border-bottom: none;
+  background: transparent;
+  font-size: 15px;
+}
+.studio-shell .py-runtime h3 button { margin-left: auto; font-size: 13px; background: transparent; border: 0; color: var(--studio-accent); }
+.studio-shell .py-runtime .py-targets h3 button:hover { color: var(--text); background: var(--surface-raised); }
+.studio-shell .py-runtime p:empty { display: none; }
+.studio-shell .py-runtime .py-description { margin-block: 8px 0; }
+.studio-shell .py-runtime .py-devices label { min-height: 40px; }
+.studio-shell .py-runtime .py-devices input { margin: 0; width: 16px; height: 16px; }
+.studio-shell .py-runtime p { font-size: 13px; }
+.studio-shell .py-runtime label { padding: 5px 0; margin: 0; }
+.studio-shell .py-runtime label + label { border-top: 1px solid var(--border-soft); }
+.studio-shell .py-runtime .py-params input[type=checkbox] {
+  appearance: none;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--muted) 50%, var(--bg));
+  margin: 0;
+  cursor: pointer;
+}
+.studio-shell .py-runtime .py-params input[type=checkbox]::before {
+  content: '';
+  display: block;
+  margin: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: white;
+}
+.studio-shell .py-runtime .py-params input[type=checkbox]:checked { background: var(--studio-accent); }
+.studio-shell .py-runtime .py-params input[type=checkbox]:checked::before { transform: translateX(14px); background: var(--ui-on-primary); }
+
+.studio-shell .sb-card { border-radius: 8px; }
+.studio-shell .sb-card.sb-selected { border-color: var(--border); border-left-color: var(--studio-accent); }
+.studio-shell .sb-selected > .sb-head { background: var(--studio-selected); border-radius: 6px; }
+.studio-shell .sb-fields { border-radius: 0 0 7px 7px; }
+.studio-shell .python-workspace .sb-record { border-color: var(--border); }
+.studio-shell .py-source { margin: 0 16px 12px; overflow: hidden; border: 1px solid var(--border); border-radius: 9px; }
+.studio-shell .py-source .cm-editor :is(.cm-gutters, .cm-scroller) { background: var(--surface); }
+
+.studio-shell .script-browser {
+  --ui-panel: var(--studio-bg);
+  --ui-field: var(--studio-bg);
+  --ui-surface: var(--studio-panel);
+  --ui-hover: var(--studio-hover);
+  --ui-selected: var(--studio-selected);
+  --dark-header: var(--studio-panel);
+  --content-selection-text: var(--studio-accent);
+  --content-selection-frame: var(--studio-line);
+  --content-selection-surface: var(--studio-selected);
+  --ui-focus: var(--studio-accent);
+}
+.studio-shell .script-browser :is(.script-browser-pane-header, .script-browser-toolbar) { font-size: 13px; color: var(--text); }
+.studio-shell .script-browser:not(.is-tree) .script-browser-toolbar { padding-block: 4px; }
+.studio-shell .script-browser :is(.script-browser-tree-row, .script-browser-filters button, .script-browser-search) { border-radius: 6px; height: 30px; }
+.studio-shell .script-browser :is(.script-browser-row, .script-browser-asset) { border-radius: 9px; }
+
+@container (max-width: 550px) {
+  .studio-shell .python-workspace :is(.py-actions, .py-create, .py-commands) { margin-inline: 9px; gap: 5px; }
+  .studio-shell .py-actions h2 { font-size: 17px; }
+  .studio-shell .python-workspace .py-commands button { min-width: auto; padding-inline: 9px; }
+  .studio-shell .sb-board { padding-inline: 9px; }
+}

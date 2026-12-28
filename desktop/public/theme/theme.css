@@ -1,21 +1,22 @@
 /* Shared semantic palette. Load after component and layout styles. */
-/* Neutral monochrome: recessed canvas, gray panels and white interaction accents. */
+/* Studio chrome, raised surfaces and a recessed editing stage. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  background: #141414; color: #dedede;
-  --dark-chrome: #181818; --dark-canvas: #202020; --dark-header: #292929;
-  --dark-selection: #414141; --dark-selection-text: #f2f2f2;
-  --ui-bg: #1c1c1c; --ui-panel: #232323; --ui-field: #191919;
-  --ui-surface: #303030; --ui-hover: #383838; --ui-selected: var(--dark-selection);
-  --ui-line: #343434; --ui-text: #dedede; --ui-muted: #a8a8a8;
-  --ui-danger: #ed9098; --ui-focus: #bfbfbf;
-  --ui-tooltip-bg: #333333; --ui-tooltip-text: #eeeeee;
+  background: var(--ui-bg); color: var(--ui-text);
+  --dark-chrome: var(--ui-panel); --dark-canvas: var(--ui-bg); --dark-header: var(--ui-surface);
+  --dark-selection: #283f59; --dark-selection-text: var(--ui-focus);
+  --ui-bg: #1b2029; --ui-panel: #202630; --ui-field: #161b23;
+  --ui-surface: #293240; --ui-hover: #343f50; --ui-selected: var(--dark-selection);
+  --ui-line: #323b49; --ui-text: #e2e8f2; --ui-muted: #a3afc2;
+  --ui-danger: #ed9098; --ui-focus: #76baff;
+  --ui-selected-text: var(--dark-selection-text); --ui-on-primary: var(--ui-bg);
+  --ui-tooltip-bg: #353941; --ui-tooltip-text: #eeeeee;
   --ui-tooltip-shadow: 0 4px 14px #0005;
   --bg: var(--dark-canvas); --surface: var(--ui-panel); --surface-raised: var(--ui-surface); --surface-hover: var(--ui-hover);
-  --panel: var(--ui-panel); --panel-2: var(--ui-surface); --border: #484848; --border-soft: var(--ui-line);
+  --panel: var(--ui-panel); --panel-2: var(--ui-surface); --border: #50545d; --border-soft: var(--ui-line);
   --text: var(--ui-text); --fg: var(--ui-text); --muted: var(--ui-muted); --status: var(--dark-chrome);
-  --blue: #bfbfbf; --blue-strong: #eeeeee; --accent: var(--ui-focus);
-  --button: #4a4a4a; --button-hover: #595959;
+  --blue: var(--ui-focus); --blue-strong: var(--dark-selection-text); --accent: var(--ui-focus);
+  --button: #3e4652; --button-hover: #4c5665;
   --green: #8bc6a4; --red: #ed9098; --yellow: #dbbc7e;
   --hero-rarity-ur: #e6a0b6; --hero-rarity-sp: #e4ab80; --hero-rarity-ssr: #dbbc7e;
   --hero-rarity-sr: #baa5df; --hero-rarity-r: #8ebfdb; --hero-rarity-n: #b3b8bf;
@@ -44,7 +45,7 @@
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--ui-panel);
   --dv-activegroup-hiddenpanel-tab-background-color: var(--dark-chrome);
   --dv-inactivegroup-hiddenpanel-tab-background-color: var(--dark-chrome);
-  --dv-tab-divider-color: var(--ui-line); --dv-separator-border: #141414;
+  --dv-tab-divider-color: var(--ui-line); --dv-separator-border: var(--ui-line);
   --dv-floating-titlebar-background-color: var(--dark-chrome); --dv-floating-border: 1px solid var(--border);
   --dv-activegroup-visiblepanel-tab-color: #f2f2f2; --dv-inactivegroup-visiblepanel-tab-color: #c4c4c4;
   --dv-activegroup-hiddenpanel-tab-color: #a8a8a8; --dv-inactivegroup-hiddenpanel-tab-color: #a8a8a8;
@@ -104,9 +105,10 @@
   --light-chrome: #e7eaed; --light-canvas: #dfe4e8; --light-header: #e9edf0;
   --light-selection: #d7e3ed; --light-selection-text: #31546e;
   --ui-bg: #edf0f2; --ui-panel: #f5f6f7; --ui-field: #ffffff;
-  --ui-surface: #e8ecf0; --ui-hover: #dce3e9; --ui-selected: #d0dce6;
+  --ui-surface: #e8ecf0; --ui-hover: #dce3e9; --ui-selected: var(--light-selection);
   --ui-line: #d4dbe1; --ui-text: #29343e; --ui-muted: #5e6b76;
-  --ui-danger: #a63e46; --ui-focus: #627e93;
+  --ui-danger: #a63e46; --ui-focus: #255f83; --accent: var(--ui-focus);
+  --ui-selected-text: var(--light-selection-text); --ui-on-primary: #ffffff;
   --ui-tooltip-bg: #fcfcfc; --ui-tooltip-text: #3b3b3b;
   --ui-tooltip-shadow: 0 3px 8px rgba(0, 0, 0, .12);
   --bg: var(--light-canvas); --surface: var(--ui-panel); --surface-raised: var(--ui-surface); --surface-hover: var(--ui-hover);
@@ -230,9 +232,9 @@
   --ui-bg: #fac5d7; --ui-panel: #fceaf0; --ui-field: #fff9fb;
   --ui-surface: #f6dfe7; --ui-hover: #f2ccd9; --ui-selected: #efbfd0;
   --ui-line: #ebc4d2; --ui-text: #49333d; --ui-muted: #825f6c;
-  --ui-danger: #a63e46; --ui-focus: #bd6689; --border: #d9aabc;
+  --ui-danger: #a63e46; --ui-focus: #843656; --border: #d9aabc;
   --ui-tooltip-bg: #fff9fb; --ui-tooltip-text: #49333d;
-  --blue: #9f4e70; --blue-strong: #813b5b; --accent: #bd6689;
+  --blue: #9f4e70; --blue-strong: #813b5b;
   --green: #397747; --red: #a63e46; --yellow: #806323;
   --success: #397747; --danger: #a63e46; --warning: #806323; --info: #9f4e70;
   --wire: #b67c94; --grid: rgba(105,56,77,.055);
@@ -257,6 +259,13 @@
 :root[data-theme="light"][data-palette="pink"] :is(.node-icon, .instance-run-card-icon, .decorator-icon) { fill: #9f4e70; }
 :root[data-theme="light"][data-palette="pink"] #minimap { background: #f8e5ec; border-color: #e1bdcb; }
 /* Use the chosen palette on secondary surfaces as well as the main panels. */
+:root[data-theme] {
+  --ui-primary-hover: color-mix(in srgb, var(--ui-focus) 84%, var(--ui-text));
+  --ui-control-radius: 6px;
+  --ui-menu-radius: 9px;
+  --ui-menu-shadow: 0 8px 24px #0003, 0 0 0 1px var(--ui-line);
+  accent-color: var(--ui-focus);
+}
 :root[data-theme="dark"][data-palette] { background: var(--dark-canvas); color: var(--ui-text); --ui-tooltip-bg: var(--ui-surface); --ui-tooltip-text: var(--ui-text); }
 :root[data-theme="dark"][data-palette] :is(.onmyoji-dockview, .dockview-popout-host, .dockview-theme-vs) { --dv-separator-border: var(--dark-canvas); }
 :root[data-theme="dark"][data-palette] #minimap { background: var(--ui-bg); }
@@ -430,12 +439,12 @@
 
 /* Shared dropdowns also appear inside editor frames and settings panels. */
 :root[data-theme] :is(.content-context-menu, .sidebar-context-menu) {
-  padding: 4px; border: 0; border-radius: 4px; background: var(--ui-surface);
-  color: var(--ui-text); box-shadow: 0 8px 24px #0005, 0 2px 6px #0003;
+  padding: 4px; border: 0; border-radius: var(--ui-menu-radius); background: var(--ui-panel);
+  color: var(--ui-text); box-shadow: var(--ui-menu-shadow);
   animation: context-menu-enter 140ms ease-out;
 }
 :root[data-theme] :is(.content-context-menu, .sidebar-context-menu) > button {
-  min-height: 28px; padding: 6px 10px; border: 0; border-radius: 3px;
+  min-height: 28px; padding: 6px 10px; border: 0; border-radius: var(--ui-control-radius);
   background: transparent; color: var(--ui-text); box-shadow: none; outline: 0;
   font: inherit; font-size: 12px; line-height: 18px;
   transition: background-color 120ms ease, color 120ms ease;
@@ -451,8 +460,8 @@
 :root[data-theme] .ui-dropdown-button:active:not(:disabled) { background: var(--ui-selected); }
 :root[data-theme] .ui-dropdown-button:focus-visible,
 :root[data-theme] #inspector-body .ui-dropdown-button:focus-visible { outline: 0; text-decoration: underline; text-underline-offset: 3px; }
-:root[data-theme] .ui-dropdown-list { padding: 4px; border: 0; border-radius: 4px; background: var(--ui-surface); box-shadow: 0 8px 24px #0005, 0 2px 6px #0003; animation: ui-dropdown-enter 140ms ease-out; }
-:root[data-theme] .ui-dropdown-item { border-radius: 3px; transition: background-color 120ms ease, color 120ms ease; }
+:root[data-theme] .ui-dropdown-list { padding: 4px; border: 0; border-radius: var(--ui-menu-radius); background: var(--ui-panel); box-shadow: var(--ui-menu-shadow); animation: ui-dropdown-enter 140ms ease-out; }
+:root[data-theme] .ui-dropdown-item { border-radius: var(--ui-control-radius); transition: background-color 120ms ease, color 120ms ease; }
 :root[data-theme] .ui-dropdown-item:focus-visible { outline: 0; background: var(--ui-selected); text-decoration: underline; text-underline-offset: 3px; }
 /* Keep selected and hovered neighbors visually separate, including menus in editor frames. */
 :root[data-theme] :is(.tool-menu,.titlebar-dropdown,.desktop-more-menu,.instance-menu,.content-context-menu,.sidebar-context-menu,.context-menu,.context-menu-list) > button + button,

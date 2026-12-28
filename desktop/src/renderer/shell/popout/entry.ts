@@ -5,6 +5,8 @@
  */
 import 'dockview/dist/styles/dockview.css';
 import '../../styles/workbench.css';
+import '../../styles/studio.css';
+import '../../features/overview/studio.css';
 import { createIcons, Minus, Pin, Square, X } from 'lucide';
 
 document.body.classList.add('dockview-popout-host');

@@ -36,7 +36,7 @@ DEFAULT_JPEG_QUALITY = 72
 #: 两次写盘之间的最小间隔（秒）。
 DEFAULT_INTERVAL_SECONDS = 0.25
 #: 刷新率允许范围，与画面推流工具保持一致。
-MIN_INTERVAL_MS = 50
+MIN_INTERVAL_MS = 33
 MAX_INTERVAL_MS = 5000
 #: ``request.json`` 超过这个年龄就认为观看方已退出，预览通道自动关闭。
 REQUEST_STALE_SECONDS = 6.0

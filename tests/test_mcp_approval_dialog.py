@@ -43,10 +43,24 @@ def dark_theme_variables() -> dict[str, str]:
     css = THEME_CSS.read_text(encoding="utf-8")
     start = css.index(':root[data-theme="dark"] {')
     block = css[start : css.index("}", start)]
-    return {
+    variables = {
         match.group(1): match.group(2).strip()
         for match in re.finditer(r"(--[a-z0-9-]+)\s*:\s*([^;]+);", block)
     }
+
+    def resolve_color(name: str) -> str:
+        seen: set[str] = set()
+        while True:
+            assert name not in seen, f"深色主题变量循环引用: {name}"
+            seen.add(name)
+            value = variables[name]
+            alias = re.fullmatch(r"var\(\s*(--[a-z0-9-]+)\s*\)", value)
+            if not alias:
+                assert re.fullmatch(r"#[0-9a-fA-F]{6}", value), f"无效的 Tk 颜色: {name}={value}"
+                return value
+            name = alias.group(1)
+
+    return {source: resolve_color(source) for source in TOKEN_SOURCES.values()}
 
 
 def test_tk_theme_tokens_match_the_desktop_theme() -> None:

@@ -4,9 +4,14 @@ from src.oooonmyoji.sdk import Game, ScreenTimeout
 
 
 def 回到房间(game: Game, 奖励: str, 可建队: bool) -> None:
-    入口 = ("create_confirm", "create_team", "courtyard") if 可建队 else ()
+    入口 = ("souls_invite", "create_confirm", "create_team", "souls_floor") if 可建队 else ()
     while True:
         画面 = game.wait(奖励, "reinvite", *入口, "room", timeout=30).target
+        if 画面 == "souls_invite":
+            game.click("souls_invite", timeout=3, attempts=1)
+            continue
+        if 画面 == "create_confirm" and not game.visible("souls_private"):
+            raise ScreenTimeout("请在创建队伍页选择不公开（仅邀请），再运行御魂")
         if 画面 == "room":
             return
         if 画面 == "reinvite":
@@ -24,10 +29,23 @@ def 邀请(game: Game, 空位: str, 昵称: str) -> None:
     game.click("invite_button", timeout=8)
 
 
-def 等待满队(game: Game, 人数: int, 昵称: list[str]) -> None:
+def 等待满队(game: Game, 人数: int, 昵称: list[str], 识别队员: bool = False, 续局: bool = False) -> None:
     空位 = "duo_slot" if 人数 == 2 else "trio_slot"
     昵称区域 = (175, 145, 1680, 87)
     自动邀请 = all(昵称) and len(set(昵称)) == 人数 - 1
+    if 续局:
+        from scripts._souls import 等待归队
+
+        if 等待归队(game, 空位, 24) == "满队":
+            game.log("已确认自动归队，直接挑战")
+            return
+    elif 识别队员 and not any(昵称):
+        game.sleep(0.65)  # 等房间卡片加载，避免把入场动画判为满队
+    if 识别队员 and not any(昵称) and game.visible(空位):
+        from scripts._souls import 自动邀请 as 邀请本组
+
+        with game.step("匹配并邀请本次队员", timeout=25):
+            邀请本组(game, 空位)
     if 自动邀请 and game.visible(空位):
         game.sleep(2)
         for 名字 in 昵称:
@@ -42,7 +60,7 @@ def 等待满队(game: Game, 人数: int, 昵称: list[str]) -> None:
     with game.step("确认房间和空位", timeout=40):
         while True:
             帧 = game.frame()
-            if 帧.find("room") and not 帧.find(空位):
+            if 帧.find("room") and not 帧.find(空位) and not 帧.find("souls_invite"):
                 return
             game.sleep(0.3)
 
@@ -51,10 +69,15 @@ def 队长(game: Game, 轮数: int, 奖励: str, 人数: int, 昵称: list[str],
     for 次数 in range(1, 轮数 + 1):
         with game.step(f"第 {次数} 轮 · 组队", timeout=150):
             回到房间(game, 奖励, 可建队)
-            等待满队(game, 人数, 昵称)
+            识别队员 = 奖励 == "souls_reward" and game.count > 1 and bool(getattr(game.context, "group_id", ""))
+            等待满队(game, 人数, 昵称, 识别队员, 续局=奖励 == "souls_reward" and 次数 > 1)
         with game.step(f"第 {次数} 轮 · 挑战"):
             game.click("challenge", until="battle", timeout=20)
-            game.wait(奖励, timeout=180, interval=0.5)
+            if 奖励 == "souls_reward":
+                while game.wait(奖励, "ready", timeout=180, interval=0.35).target == "ready":
+                    game.click("ready", optional=True, random_offset=8, random_interval=(0.1, 0.22))
+            else:
+                game.wait(奖励, timeout=180, interval=0.5)
         with game.step(f"第 {次数} 轮 · 结算", timeout=150):
             回到房间(game, 奖励, False)
     return 轮数
@@ -63,6 +86,8 @@ def 队长(game: Game, 轮数: int, 奖励: str, 人数: int, 昵称: list[str],
 def 队员(game: Game, 轮数: int, 奖励: str) -> int:
     邀请按钮 = ("auto_accept", "accept")
     下一场 = ("room", "courtyard", "ready", "battle")
+    if 奖励 == "souls_reward":
+        下一场 += ("souls_home", "souls_map")
     with game.step("清理上次奖励", timeout=150):
         while game.wait(奖励, *邀请按钮, *下一场, timeout=30).target == 奖励:
             game.click(奖励, optional=True, page=True)

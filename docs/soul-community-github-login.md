@@ -25,7 +25,7 @@
 
 1. 在服务维护者的 GitHub 账号注册 OAuth App，启用 Device Flow，保留短期 GitHub access token 设置。不生成或分发 Client Secret。
 2. 主页使用 Worker 地址。GitHub 要求的 Redirect URI 可以填 `https://<Worker域名>/v1/auth/github/callback`；本方案使用设备授权，不调用此回调。
-3. 在 `cloudflare/soul-community/wrangler.jsonc` 的 `vars.GITHUB_CLIENT_ID` 填入公开 Client ID。
+3. 在 `integrations/soul-community/wrangler.jsonc` 的 `vars.GITHUB_CLIENT_ID` 填入公开 Client ID。
 4. 应用 `0003_github_accounts.sql` 数据库迁移，再部署 Worker。应用注册和用户登录授权由账号持有人确认。
 
 官方依据：[GitHub OAuth 设备授权](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)、[OAuth 权限范围](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)。

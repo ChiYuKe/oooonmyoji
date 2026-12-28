@@ -36,17 +36,11 @@ const key = (value, extra = {}) => ({
 
 test('默认绑定覆盖全部可配置命令并带多组合', () => {
   const {api} = load();
-  assert.equal(api.get('editor.undo'), 'ctrl+z');
-  assert.equal(api.get('editor.redo'), 'ctrl+shift+z|ctrl+y');
   assert.equal(api.get('global.delete'), 'delete|backspace');
   assert.equal(api.get('global.rename'), 'f2');
-  assert.equal(api.get('editor.rename'), 'f2');
-  assert.equal(api.get('editor.save'), 'ctrl+s');
-  assert.equal(api.get('editor.arrangeApply'), 'enter');
-  assert.equal(api.get('editor.arrangeCancel'), 'escape');
   assert.equal(api.format('ctrl+shift+z|ctrl+y'), 'Ctrl+Shift+Z / Ctrl+Y');
   assert.equal(api.format('delete|backspace'), 'Delete / Backspace');
-  assert.equal(api.isCustom('editor.undo'), false);
+  assert.equal(api.isCustom('global.rename'), false);
 });
 
 test('匹配区分修饰键、多组合与删除别名', () => {
@@ -72,42 +66,39 @@ test('按键捕获忽略纯修饰键并规范化空白键', () => {
 
 test('设置写入浏览器与原生存储，重置恢复默认', () => {
   const {api, store, writes} = load();
-  assert.equal(api.set('editor.undo', 'ctrl+u').ok, true);
-  assert.equal(api.get('editor.undo'), 'ctrl+u');
-  assert.equal(api.isCustom('editor.undo'), true);
-  assert.equal(store.get(api.storageKey), '{"editor.undo":"ctrl+u"}');
+  assert.equal(api.set('global.rename', 'ctrl+u').ok, true);
+  assert.equal(api.get('global.rename'), 'ctrl+u');
+  assert.equal(api.isCustom('global.rename'), true);
+  assert.equal(store.get(api.storageKey), '{"global.rename":"ctrl+u"}');
   assert.equal(writes.at(-1)[0], api.storageKey);
 
-  assert.equal(api.reset('editor.undo'), true);
-  assert.equal(api.get('editor.undo'), 'ctrl+z');
-  assert.equal(api.isCustom('editor.undo'), false);
+  assert.equal(api.reset('global.rename'), true);
+  assert.equal(api.get('global.rename'), 'f2');
+  assert.equal(api.isCustom('global.rename'), false);
 });
 
 test('拒绝无效绑定并与其它命令的绑定冲突', () => {
   const {api} = load();
-  const invalid = api.set('editor.undo', 'ctrl');
+  const invalid = api.set('global.rename', 'ctrl');
   assert.equal(invalid.ok, false);
   assert.equal(invalid.reason, 'invalid');
-  assert.equal(api.set('editor.undo', '').reason, 'invalid');
-  const conflict = api.set('editor.undo', 'ctrl+c');
+  assert.equal(api.set('global.rename', '').reason, 'invalid');
+  const conflict = api.set('global.rename', 'delete');
   assert.equal(conflict.ok, false);
   assert.equal(conflict.reason, 'conflict');
-  assert.equal(conflict.conflictId, 'editor.copy');
-  assert.equal(api.get('editor.undo'), 'ctrl+z');
-  // 全局与画布同名默认（Delete）属于不同上下文，不算冲突。
-  assert.equal(api.set('editor.delete', 'delete|backspace').ok, true);
-  assert.equal(api.get('editor.delete'), 'delete|backspace');
+  assert.equal(conflict.conflictId, 'global.delete');
+  assert.equal(api.get('global.rename'), 'f2');
 });
 
 test('原生配置在启动时加载并镜像给同源 iframe', () => {
   const native = {
-    readLayout: () => JSON.stringify({'editor.save': 'ctrl+shift+s'}),
+    readLayout: () => JSON.stringify({'global.popout': 'ctrl+shift+s'}),
     writeLayout: () => {},
   };
   const {api, store} = load({native});
-  assert.equal(api.get('editor.save'), 'ctrl+shift+s');
-  assert.equal(api.isCustom('editor.save'), true);
-  assert.equal(store.get(api.storageKey), JSON.stringify({'editor.save': 'ctrl+shift+s'}));
+  assert.equal(api.get('global.popout'), 'ctrl+shift+s');
+  assert.equal(api.isCustom('global.popout'), true);
+  assert.equal(store.get(api.storageKey), JSON.stringify({'global.popout': 'ctrl+shift+s'}));
 });
 
 test('storage 事件把其它窗口的改动同步进来', () => {
@@ -116,9 +107,9 @@ test('storage 事件把其它窗口的改动同步进来', () => {
   api.subscribe(() => { notified += 1; });
   const handler = events.storage[0];
   assert(handler);
-  handler({key: api.storageKey, newValue: JSON.stringify({'editor.undo': 'ctrl+u'})});
-  assert.equal(api.get('editor.undo'), 'ctrl+u');
+  handler({key: api.storageKey, newValue: JSON.stringify({'global.rename': 'ctrl+u'})});
+  assert.equal(api.get('global.rename'), 'ctrl+u');
   assert(notified >= 2);
   assert.equal(api.resetAll(), undefined);
-  assert.equal(api.get('editor.undo'), 'ctrl+z');
+  assert.equal(api.get('global.rename'), 'f2');
 });

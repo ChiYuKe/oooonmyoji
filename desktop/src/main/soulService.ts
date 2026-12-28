@@ -68,7 +68,7 @@ export class SoulService extends EventEmitter<{ progress: [SoulFetchProgress] }>
     finally { await fs.unlink(temporary).catch(() => undefined); }
   }
 
-  /** Merge live devices with saved backpacks, leaving workflow device discovery unchanged. */
+  /** Merge live devices with saved backpacks, leaving script device discovery unchanged. */
   async listInstances(live: RuntimeInstance[]): Promise<SoulInstance[]> {
     for (const item of live) this.knownInstances.set(item.id, this.instanceInfo(item.id, item));
     const merged = new Map(live.map(item => [item.id, { ...item, online: true } as SoulInstance]));

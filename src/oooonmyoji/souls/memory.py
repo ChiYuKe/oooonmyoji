@@ -2,6 +2,12 @@
 import bisect
 import struct
 import subprocess
+
+# CPython 3.11, 64-bit PyTypeObject.tp_flags
+TYPE_FLAGS_OFFSET = 168
+DICT_SUBCLASS = 1 << 29
+
+
 class Reader:
     def __init__(self, report, adb, serial, check=lambda: None):
         self.check = check
@@ -67,9 +73,13 @@ class Reader:
             if wanted is not None and len(result) == len(wanted): break
         return result
 
-    def dictionary_items(self, addr):
+    def dictionary_items(self, addr, *, table_dict=False):
         head = self.read(addr, 48)
-        if struct.unpack_from("<Q", head, 8)[0] != self.symbols["PyDict_Type"]: raise ValueError("not dictionary")
+        type_ptr = struct.unpack_from("<Q", head, 8)[0]
+        if type_ptr != self.symbols["PyDict_Type"]:
+            if not table_dict: raise ValueError("not dictionary")
+            if not self.ptr(type_ptr + TYPE_FLAGS_OFFSET) & DICT_SUBCLASS:
+                raise ValueError("TableDict 不是字典子类，无法确认数据结构")
         used, _, keys, values = struct.unpack_from("<QQQQ", head, 16)
         kh = self.read(keys, 32)
         indices_log, kind = kh[9], kh[10]
@@ -119,8 +129,9 @@ class Objects:
             if count > 1000: raise ValueError("unexpected sequence size")
             start = address + 24 if kind == "tuple" else self.r.ptr(address + 24)
             return [self.value(self.r.ptr(start + i * 8), depth + 1) for i in range(count)]
-        if kind == "dict":
-            return {self.value(k, depth + 1): self.value(v, depth + 1) for k, v in self.r.dictionary_items(address)}
+        if kind in ("dict", "TableDict"):
+            entries = self.r.dictionary_items(address, table_dict=kind == "TableDict")
+            return {self.value(k, depth + 1): self.value(v, depth + 1) for k, v in entries}
         if kind == "taggeddict.taggeddict":
             count = self.r.ptr(address + 24)
             if count > 10000: raise ValueError("unexpected tagged dictionary size")
@@ -146,7 +157,7 @@ class Objects:
 
     def fields(self, address):
         t = self.r.ptr(address + 8)
-        if not self.r.ptr(t + 168) & 16:
+        if not self.r.ptr(t + TYPE_FLAGS_OFFSET) & 16:
             return {k: self.r.ptr(address + off) for k, off in self.slots(address).items()}
         dictionary = self.r.ptr(address - 24)
         if dictionary: return self.r.dictionary(dictionary)
@@ -161,4 +172,3 @@ class Objects:
             key, value = self.r.ptr(entries + i * 16), self.r.ptr(values + i * 8)
             if key and value: result[self.r.text(key)] = value
         return result
-

@@ -4,15 +4,16 @@ from __future__ import annotations
 import datetime
 import json
 import math
-import re
 import struct
 import subprocess
 import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
-from .memory import Reader, Objects
-from .details import client_tables, enrich
+from .details import Soul, client_tables, enrich
+from .memory import Objects, Reader
 
 DEFAULT_PACKAGE = "com.netease.onmyoji.wyzymnqsd_cps"
 
@@ -22,11 +23,12 @@ class Cancelled(Exception):
 
 
 class Adb:
-    def __init__(self, executable, serial, check=lambda: None):
+    def __init__(self, executable: str, serial: str, check: Callable[[], None] = lambda: None) -> None:
         self.executable, self.serial, self.check = executable, serial, check
 
-    def command(self, *args, check=True):
-        if check: self.check()
+    def command(self, *args: str, check: bool = True) -> bytes:
+        if check:
+            self.check()
         proc = subprocess.run([self.executable, "-s", self.serial, *args],
                               capture_output=True, timeout=12,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -34,17 +36,21 @@ class Adb:
             raise ValueError("实例连接失败，请刷新实例后重试")
         return proc.stdout
 
-    def ready_identity(self, check=True):
+    def ready_identity(self, check: bool = True) -> str:
         for attempt in range(20):
-            try: return self.command("shell", "id", check=check).decode()
+            try:
+                return self.command("shell", "id", check=check).decode()
             except (ValueError, subprocess.TimeoutExpired):
-                if attempt == 19: raise ValueError("实例连接超时，请检查模拟器")
-                if check: self.check()
+                if attempt == 19:
+                    break
+                if check:
+                    self.check()
                 time.sleep(.3)
+        raise ValueError("实例连接超时，请检查模拟器")
 
 
 @contextmanager
-def temporary_root(adb, progress):
+def temporary_root(adb: Adb, progress: Callable[..., None]) -> Iterator[None]:
     originally_root = adb.ready_identity().startswith("uid=0(")
     changed = False
     try:
@@ -58,30 +64,37 @@ def temporary_root(adb, progress):
         yield
     finally:
         if changed:
-            try: progress("正在恢复实例连接")
-            except OSError: pass  # A closed desktop pipe must not prevent restoring adbd.
+            try:
+                progress("正在恢复实例连接")
+            except OSError:
+                pass  # A closed desktop pipe must not prevent restoring adbd.
             adb.command("unroot", check=False)
             if not adb.ready_identity(check=False).startswith("uid=2000("):
                 raise ValueError("临时读取权限未能恢复，请在该实例执行 adb unroot")
 
 
-def process_report(adb, package):
-    try: processes = adb.command("exec-out", "pidof", package).decode().split()
-    except ValueError: raise ValueError("请先在所选实例中启动阴阳师并登录角色") from None
-    if not processes: raise ValueError("请先在所选实例中启动阴阳师并登录角色")
+def process_report(adb: Adb, package: str) -> dict[str, Any]:
+    try:
+        processes = adb.command("exec-out", "pidof", package).decode().split()
+    except ValueError:
+        raise ValueError("请先在所选实例中启动阴阳师并登录角色") from None
+    if not processes:
+        raise ValueError("请先在所选实例中启动阴阳师并登录角色")
     pid = int(processes[0])
     maps = adb.command("exec-out", "cat", f"/proc/{pid}/maps").decode()
     mapping = next((line for line in maps.splitlines()
                     if "libclient.so" in line and " 00000000 " in line), None)
-    if not mapping: raise ValueError("当前游戏客户端不支持御魂读取")
+    if not mapping:
+        raise ValueError("当前游戏客户端不支持御魂读取")
     base, library = int(mapping.split("-", 1)[0], 16), mapping.split()[-1]
 
-    def read(offset, length):
+    def read(offset: int, length: int) -> bytes:
         start = offset // 4096 * 4096
         raw = adb.command("exec-out", "dd", f"if={library}", "bs=4096",
                           f"skip={start // 4096}", f"count={math.ceil((offset-start+length)/4096)}", "status=none")
         data = raw[offset-start:offset-start+length]
-        if len(data) != length: raise ValueError("读取客户端信息失败")
+        if len(data) != length:
+            raise ValueError("读取客户端信息失败")
         return data
 
     header = read(0, 64)
@@ -105,12 +118,22 @@ def process_report(adb, package):
     for offset in range(0, len(symbols), table[9]):
         name, _, _, defined, value, _ = struct.unpack_from("<IBBHQQ", symbols, offset)
         name = strings[name:strings.find(b"\0", name)].decode(errors="replace")
-        if name in wanted and defined: found[name] = hex(base + value)
-    if set(found) != wanted: raise ValueError("当前客户端缺少读取所需的信息")
+        if name in wanted and defined:
+            found[name] = hex(base + value)
+    if set(found) != wanted:
+        raise ValueError("当前客户端缺少读取所需的信息")
     return {"pid": pid, "package": package, "serial": adb.serial, "python_symbols": found}
 
 
-def normalize_record(uid, record):
+class InventorySoul(Soul):
+    stars: int | None
+    level: int | None
+    locked: bool
+    equipped: bool
+    discarded: bool
+
+
+def normalize_record(uid: str, record: dict[str, Any]) -> InventorySoul:
     rates = record.get("rattr") or []
     item = record.get("equipId")
     return {
@@ -125,7 +148,7 @@ def normalize_record(uid, record):
     }
 
 
-def acquire(adb, package, instance_id, output, progress, icon_root=None):
+def acquire(adb: Adb, package: str, instance_id: str, output: str | Path, progress: Callable[..., None], icon_root: Path | None = None) -> dict[str, Any]:
     with temporary_root(adb, progress):
         progress("正在定位当前角色的御魂背包")
         report = process_report(adb, package)
@@ -137,10 +160,13 @@ def acquire(adb, package, instance_id, output, progress, icon_root=None):
             raise ValueError("当前游戏版本不支持御魂读取")
         modules = r.dictionary(r.ptr(interpreter + 888), {"Globals", "com.Equip"})
         player = r.module_dictionary(modules["Globals"])["player1"]
-        if o.type_name(player) != "ClientAvatar": raise ValueError("请先在此实例登录角色")
-        if not r.ptr(r.ptr(player + 8) + 168) & 16: raise ValueError("角色结构不受支持")
+        if o.type_name(player) != "ClientAvatar":
+            raise ValueError("请先在此实例登录角色")
+        if not r.ptr(r.ptr(player + 8) + 168) & 16:
+            raise ValueError("角色结构不受支持")
         fields = r.dictionary(r.ptr(player - 24), {"inventory", "inventory_finish"})
-        if not o.value(fields["inventory_finish"]): raise ValueError("游戏正在加载背包，请稍后重试")
+        if not o.value(fields["inventory_finish"]):
+            raise ValueError("游戏正在加载背包，请稍后重试")
         inventory_ptr = fields["inventory"]
         header = r.read(inventory_ptr + 16, 16)
         inventory = r.dictionary(inventory_ptr)
@@ -154,12 +180,16 @@ def acquire(adb, package, instance_id, output, progress, icon_root=None):
         for index, (uid, address) in enumerate(inventory.items()):
             adb.check()
             try:
-                if o.type_name(address) != "Equip": raise ValueError("御魂对象不受支持")
+                if o.type_name(address) != "Equip":
+                    raise ValueError("御魂对象不受支持")
                 t = r.ptr(address + 8)
-                if t not in layouts: layouts[t] = o.slots(address)
+                if t not in layouts:
+                    layouts[t] = o.slots(address)
                 record = {k[1:]: o.value(r.ptr(address + off)) for k, off in layouts[t].items() if k in wanted}
-                if record["uid"] != uid: raise ValueError("御魂在读取期间发生变化")
-                if record.get("init_dict") is not None: raise ValueError("御魂属性尚未加载")
+                if record["uid"] != uid:
+                    raise ValueError("御魂在读取期间发生变化")
+                if record.get("init_dict") is not None:
+                    raise ValueError("御魂属性尚未加载")
                 records[uid] = record
             except (ValueError, UnicodeError, KeyError) as exc:
                 errors.append({"id": uid, "message": str(exc)})

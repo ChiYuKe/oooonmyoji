@@ -2,8 +2,10 @@
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import NotRequired, TypedDict, TypeVar
+from typing import Any, NotRequired, TypedDict, TypeVar
+
 from ..icon_resources import has_icon_resource
+from .memory import Objects
 
 LABELS = {
     "attackAdditionVal": "攻击", "defenseAdditionVal": "防御", "maxHpAdditionVal": "生命",
@@ -66,32 +68,37 @@ def attribute(name: str, value: float, rolls: int = 1) -> Attribute:
             "percent": name in PERCENT, "rolls": rolls}
 
 
-def native_cached_rows(objects, address):
+def native_cached_rows(objects: Objects, address: int) -> dict[Any, Any]:
     """Inspect already decoded bindict rows; never run client deserialization code."""
     r = objects.r
     state = r.ptr(address + 16)
-    if not state: return objects.value(address)
+    if not state:
+        return objects.value(address)
     found, seen = {}, set()
     for start in (r.ptr(state + 88), r.ptr(state + 96)):
         node = start
         for _ in range(10000):
             r.check()
-            if not node or node in seen: break
+            if not node or node in seen:
+                break
             seen.add(node)
-            try: next_node = r.ptr(node)
-            except ValueError: break
+            try:
+                next_node = r.ptr(node)
+            except ValueError:
+                break
             try:
                 obj = r.ptr(node + 24)
                 if objects.type_name(obj) == "taggeddict.taggeddict":
                     row = objects.value(obj)
                     if isinstance(row.get("id"), int) and "attr_list" in row:
                         found[row["id"]] = row
-            except (ValueError, UnicodeError, KeyError): pass
+            except (ValueError, UnicodeError, KeyError):
+                pass
             node = next_node
     return found
 
 
-def client_tables(objects, equip_module):
+def client_tables(objects: Objects, equip_module: int) -> dict[str, Any]:
     r = objects.r
     equip = r.module_dictionary(equip_module)
     result = {}

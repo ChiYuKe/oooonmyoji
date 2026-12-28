@@ -20,7 +20,8 @@ class HeroOwnershipTests(unittest.TestCase):
             def dictionary(self, address, wanted): return {uid: 1000 + i * 1000 for i, uid in enumerate(rows) if uid in wanted}
             def ptr(self, address):
                 pointer = address // 1000 * 1000
-                if address - pointer == 8: return 500
+                if address - pointer == 8:
+                    return 500
                 row = rows[list(rows)[pointer // 1000 - 1]]
                 return row[next(k[1:] for k, off in layout.items() if address - pointer == off)]
         class Objects:
@@ -92,11 +93,13 @@ class HeroOwnershipTests(unittest.TestCase):
             def value(self, value): return value
             def type_name(self, value): return "GhostPanel"
         objects = Objects()
-        with self.assertRaisesRegex(ValueError, "切到"): ensure_hero_screen(objects, {"uiMgr": "ui"})
+        with self.assertRaisesRegex(ValueError, "切到"):
+            ensure_hero_screen(objects, {"uiMgr": "ui"})
         objects.stack = ["YardPanel", "GhostPanel"]
         ensure_hero_screen(objects, {"uiMgr": "ui"})
         objects.loaded = False
-        with self.assertRaisesRegex(ValueError, "加载完成"): ensure_hero_screen(objects, {"uiMgr": "ui"})
+        with self.assertRaisesRegex(ValueError, "加载完成"):
+            ensure_hero_screen(objects, {"uiMgr": "ui"})
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ cache_dir = "artifacts/cache/.pytest_cache"
 testpaths = ["tests"]
 
 [tool.mypy]
+mypy_path = "$MYPY_CONFIG_FILE_DIR/../autoflow-device-sdk"
 cache_dir = "artifacts/cache/.mypy_cache"
 python_version = "3.12"
 check_untyped_defs = true

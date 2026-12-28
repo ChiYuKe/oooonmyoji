@@ -25,29 +25,35 @@ class SoulAcquisitionTests(unittest.TestCase):
                 try:
                     with temporary_root(adb, lambda *args: None):
                         self.assertTrue(adb.root)
-                        if failure: raise failure
-                except (ValueError, Cancelled): pass
+                        if failure:
+                            raise failure
+                except (ValueError, Cancelled):
+                    pass
                 self.assertFalse(adb.root)
                 self.assertEqual(adb.commands, [('root', True), ('unroot', False)])
 
     def test_existing_root_permission_is_preserved(self):
         adb = FakeAdb(root=True)
-        with temporary_root(adb, lambda *args: None): pass
+        with temporary_root(adb, lambda *args: None):
+            pass
         self.assertTrue(adb.root)
         self.assertEqual(adb.commands, [])
 
     def test_closed_progress_pipe_cannot_skip_permission_restoration(self):
         adb = FakeAdb()
         def progress(message):
-            if '恢复' in message: raise BrokenPipeError()
-        with temporary_root(adb, progress): pass
+            if '恢复' in message:
+                raise BrokenPipeError()
+        with temporary_root(adb, progress):
+            pass
         self.assertFalse(adb.root)
         self.assertEqual(adb.commands[-1], ('unroot', False))
 
     def test_root_refusal_still_runs_cleanup(self):
         adb = FakeAdb(refuse=True)
         with self.assertRaisesRegex(ValueError, '不支持'):
-            with temporary_root(adb, lambda *args: None): self.fail('must not read')
+            with temporary_root(adb, lambda *args: None):
+                self.fail('must not read')
         self.assertEqual(adb.commands[-1], ('unroot', False))
 
     def test_memory_read_crosses_block_boundary_without_diagnostic_bytes(self):
@@ -67,7 +73,8 @@ class SoulAcquisitionTests(unittest.TestCase):
         r.check = lambda: None
         r.ranges, r.starts, r.blocks, r.pid = [(0x10000, 0x20000)], [0x10000], {}, 1
         r.adb = lambda *args: b'partial'
-        with self.assertRaisesRegex(ValueError, 'short'): r.read(0x10000, 8)
+        with self.assertRaisesRegex(ValueError, 'short'):
+            r.read(0x10000, 8)
 
     def test_normalization_preserves_roll_factors_and_null_unknown_position(self):
         item = normalize_record('id', {'equipId': 150006, 'suitId': 300010, 'qua': 6,

@@ -6,14 +6,15 @@ import sqlite3
 import sys
 import threading
 import time
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 from ..config import load_config
 from ..devices.factory import resolve_adb_path
 from ..runtime.instances import discover_runtime_instances
-from ..souls.acquisition import Adb, Cancelled, DEFAULT_PACKAGE, acquire
-
+from ..souls.acquisition import DEFAULT_PACKAGE, Adb, Cancelled, acquire
 
 COOLDOWN_SECONDS = 6 * 60 * 60
 
@@ -41,7 +42,7 @@ def emit(event: dict[str, object]) -> None:
     print(json.dumps(event, ensure_ascii=True, allow_nan=False), flush=True)
 
 
-def main(acquirer=acquire, label="御魂", timeout_seconds=180):
+def main(acquirer: Callable[..., Any] = acquire, label: str = "御魂", timeout_seconds: float = 180) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True)
     parser.add_argument("--instance", required=True)
@@ -50,18 +51,18 @@ def main(acquirer=acquire, label="御魂", timeout_seconds=180):
     cancelled = threading.Event()
     deadline = time.monotonic() + timeout_seconds
 
-    def listen():
+    def listen() -> None:
         for line in sys.stdin:
             if line.strip() == "cancel": cancelled.set(); return
         cancelled.set()
 
     threading.Thread(target=listen, daemon=True).start()
 
-    def check():
+    def check() -> None:
         if cancelled.is_set(): raise Cancelled()
         if time.monotonic() > deadline: raise ValueError(f"读取{label}超时，请稍后重试")
 
-    def progress(message, completed=None, total=None):
+    def progress(message: str, completed: int | None = None, total: int | None = None) -> None:
         emit({"type": "progress", "instanceId": args.instance, "message": message,
               "completed": completed, "total": total})
 

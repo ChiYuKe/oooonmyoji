@@ -151,14 +151,14 @@ app.whenReady().then(async()=>{
     };
     window.checkDuelOutput=()=>{
       const output=host.querySelector('.duel-simulation-output').getBoundingClientRect(),teams=host.querySelector('.duel-teams').getBoundingClientRect(),actions=host.querySelector('.duel-simulation-actions').getBoundingClientRect();
-      if(host.querySelector('.duel-prediction-main').clientWidth>=1320){
+      if(host.querySelector('.duel-prediction-main').clientWidth>=900){
         assert.ok(output.left>=teams.right,'process on the right');assert.ok(Math.abs(output.top-teams.top)<1,'process starts beside red team');
         const page=host.querySelector('#duel-prediction-page-simulation'),bounds=page.getBoundingClientRect(),padding=parseFloat(getComputedStyle(page).paddingBottom)||0;
         assert.ok(output.bottom<=bounds.bottom-padding+1,'process stays within the actual dock pane');
         assert.ok(Math.abs(output.bottom-(bounds.bottom-padding))<=1,'process fills the available pane height');
-        assert.ok(actions.top-teams.bottom<=13,'actions stay immediately below rosters');
+        assert.ok(actions.bottom<=bounds.top,'actions stay above rosters');
       }
-      else assert.ok(output.top>=actions.bottom,'process below rosters in narrow panes');
+      else assert.ok(output.top>=teams.bottom-1,'process below rosters in narrow panes');
       const log=host.querySelector('.duel-battle-log');assert.equal(log.open,true,'process is expanded after simulation');
       const groups=log.querySelectorAll('.duel-log-group');assert.ok(groups.length>5,'records are grouped into actions');
       assert.ok(log.querySelector('.duel-log-group-blue .duel-action-side'));assert.ok(log.querySelector('.duel-log-group-red .duel-action-side'),'both actor sides are marked');

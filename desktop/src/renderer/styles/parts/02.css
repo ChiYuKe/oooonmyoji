@@ -2,7 +2,10 @@
 .duel-stat-field input:hover, .duel-stat-field input:focus { background: var(--surface-hover); }
 .duel-stat-field input::-webkit-inner-spin-button, .duel-stat-field input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .duel-fighter-card > .duel-recognize-button { grid-row: 11; align-self: center; margin: 4px 8px; }
-.duel-simulation-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.duel-simulation-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px; margin-left: auto; }
+.duel-prediction-toolbar:not(:has(#duel-prediction-tab-simulation[aria-selected="true"])) .duel-simulation-actions,
+.duel-simulation-status:empty { display: none; }
+.duel-simulation-actions > span { max-width: min(360px, 100%); overflow-wrap: anywhere; }
 .duel-run-count-field { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
 .duel-prediction-module .duel-run-count { width: 88px; min-height: 32px; background: var(--surface-raised); color: var(--text); text-align: center; font-variant-numeric: tabular-nums; }
 .duel-team, .duel-fighter-card { position: relative; }
@@ -89,18 +92,49 @@
 .duel-action-extra .duel-event-text, .duel-event-state { color: var(--muted); font-size: 10px; }
 .duel-event-state { margin: 5px 0 0; overflow-wrap: anywhere; }
 .duel-result-error { margin: 0; color: var(--error, #df8d88); font-size: 11px; }
-@container (min-width: 1320px) {
-  .duel-prediction-simulator { grid-template-columns: minmax(0, 1fr) clamp(320px, 27%, 440px); align-items: start; }
-  .duel-roster-workspace { grid-column: 1; grid-row: 1; }
-  .duel-simulation-output { grid-column: 2; grid-row: 1; position: sticky; top: 0; display: flex; flex-direction: column; min-height: 0; height: var(--duel-output-height, 0px); }
+@container (min-width: 900px) {
+  .duel-prediction-simulator {
+    height: 100%;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(320px, 23%, 440px);
+    container-type: size;
+  }
+  .duel-roster-workspace {
+    min-height: 0;
+    overflow: auto;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  @scope (.duel-prediction-simulator) {
+    .duel-teams {
+      align-items: stretch;
+      grid-template-rows: repeat(2, minmax(320px, 1fr));
+      gap: clamp(6px, 1.3cqh, 12px);
+    }
+    .duel-team {
+      display: grid;
+      grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+      padding: clamp(6px, 4cqh - 21px, 12px);
+    }
+    .duel-team-heading { margin-bottom: clamp(4px, 3cqh - 16px, 10px); }
+    .duel-fighter-grid {
+      height: 100%;
+      min-width: 684px;
+      grid-template-columns: clamp(84px, 8cqw, 104px) repeat(5, minmax(120px, 1fr));
+      grid-template-rows: clamp(48px, 7.3cqh, 72px) repeat(8, minmax(19px, 1fr)) clamp(34px, 4.8cqh, 48px) clamp(30px, 4.3cqh, 44px);
+    }
+    .duel-stat-field input { height: 100%; min-height: 0; padding-block: 0; }
+    .duel-suit-fields, .duel-roster-hero { padding-block: 0; }
+    .duel-roster-hero .duel-choice-trigger { padding-block: 0; }
+    .duel-fighter-card > .duel-recognize-button { align-self: center; margin-block: 0; }
+  }
+  .duel-simulation-output { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
   .duel-output-title { flex: none; }
-  .duel-simulation-output > .duel-simulation-result { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .duel-simulation-output > .duel-simulation-result:not(:empty) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .duel-simulation-output > .duel-simulation-result > :not(.duel-battle-log) { flex: none; }
   .duel-simulation-output > .duel-simulation-result:has(.duel-result-error) { flex: none; }
   .duel-simulation-output .duel-coverage-diagnostics { max-height: 180px; overflow: auto; }
   .duel-simulation-empty { flex: 1; display: flex; flex-direction: column; justify-content: center; }
   .duel-simulation-output .duel-result-side { flex-direction: column; align-items: start; gap: 6px; }
-  .duel-simulation-output .duel-battle-log { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .duel-simulation-output .duel-battle-log[open] { display: flex; flex-direction: column; flex: 1; min-height: 260px; }
   .duel-simulation-output .duel-battle-log::details-content { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
   .duel-simulation-output .duel-battle-log > summary { flex: none; line-height: 1.6; }
   .duel-simulation-output .duel-battle-log > ol { flex: 1; min-height: 0; max-height: none; align-content: start; font-size: 11px; line-height: 1.7; }

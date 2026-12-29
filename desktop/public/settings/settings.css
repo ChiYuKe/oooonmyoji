@@ -56,6 +56,7 @@
 .theme-option:has(:focus-visible) { outline: 1px solid var(--ui-focus); }
 .theme-preview { display: grid; grid-template-columns: 26% 1fr; gap: 1px; height: 88px; padding-top: 12px; border-radius: 3px; overflow: hidden; background: var(--preview-top); }
 .preview-light { --preview-top: #f5f6f7; --preview-side: #f5f6f7; --preview-body: #edf0f2; --preview-row: #d7e3ed; }
+.preview-cream { --preview-top: #fffbf3; --preview-side: #fffbf3; --preview-body: #f6f1e7; --preview-row: #eadcc5; }
 .theme-preview > i { background: var(--preview-side); }
 .theme-preview > b { display: flex; flex-direction: column; gap: 7px; padding: 12px 10px; background: var(--preview-body); }
 .theme-preview em { height: 6px; width: 86%; background: var(--preview-row); border-radius: 1px; }
@@ -114,7 +115,7 @@ pre.settings-footnote { background: var(--ui-bg); padding: 14px; border-radius: 
 @container settings (max-width: 300px) { .theme-options { grid-template-columns: 1fr; } }
 
 /* Each preview uses its palette's actual chrome, panel, canvas and selection. */
-.preview-dark { --preview-top: #202630; --preview-side: #202630; --preview-body: #1b2029; --preview-row: #283f59; }
+.preview-dark { --preview-top: #1b1b1c; --preview-side: #1b1b1c; --preview-body: #151517; --preview-row: #3c3c3f; }
 .preview-graphite { --preview-top: #303030; --preview-side: #303030; --preview-body: #2b2b2b; --preview-row: #535353; }
 .preview-warm { --preview-top: #2d2924; --preview-side: #2d2924; --preview-body: #28241f; --preview-row: #51473a; }
 .preview-contrast { --preview-top: #161616; --preview-side: #161616; --preview-body: #101010; --preview-row: #505050; }

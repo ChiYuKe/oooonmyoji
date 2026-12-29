@@ -16,7 +16,8 @@ const runtime = new RuntimeService({projectRoot: path.resolve(__dirname, '../..'
 Object.defineProperty(runtime, 'configPath', {value: path.join(root, 'settings.json')});
 const errors = [];
 const checkThemes = process.argv.includes('--log-themes');
-const studio = checkThemes || process.argv.includes('--studio');
+const checkMenus = process.argv.includes('--menus');
+const studio = checkMenus || checkThemes || process.argv.includes('--studio');
 const tasks = ['每日任务', '结界突破', '御魂挑战', '探索副本', '公会突破'].map(name => ({name: name + '.py', hash: name, defaults: {轮数: 3}}));
 let palette = 'dark';
 ipcMain.on('appearance:read', event => {event.returnValue = palette;});
@@ -41,7 +42,7 @@ const handlers = {
   'scripts:workspace': () => studio ? {scripts: tasks, api: {Game:{}, properties:{}}} : runtime.scriptWorkspace(),
   'scripts:read': name => studio ? {...tasks.find(task => task.name === name), source:[
     '"""选择运行实例，按设定轮数执行任务。"""',
-    'from oooonmyoji.sdk import Game',
+    'from autoflow import Game',
     ...(name === tasks[1].name ? ['path = "assets/templates/test.png"'] : []),
     '', 'def run(game: Game, 轮数=3):', '    for i in range(轮数):', '        game.check()', '    return 轮数',
   ].join('\n')} : scripts.read(name),
@@ -77,13 +78,48 @@ app.whenReady().then(async () => {
     const click = selector => js(`document.querySelector('${selector}').click()`);
     const selected = id => wait(`document.querySelector('[data-destination=${id}]').getAttribute('aria-pressed') === 'true'`, id);
     await selected('overview');
+    if (checkMenus) {
+      const menus = () => js("Array.from(document.querySelectorAll('.menu-trigger')).filter(b=>b.offsetWidth).map(b=>b.textContent)");
+      assert.deepEqual(await menus(), ['文件','运行','视图','工具','帮助']);
+      await click('.menu-root:nth-child(2) .menu-trigger');
+      await wait("document.querySelector('.menu-root.open .menu-script-name')?.textContent === '每日任务.py'", 'run target');
+      assert.ok(await js("document.querySelector('[data-python-command=stop]').disabled"));
+      await click('[data-python-command=schedule]');
+      await wait("document.querySelector('.sb-plans').open && !document.querySelector('.py-window:popover-open')", 'schedule without editor');
+      await click('.sb-plans [data-close]');
+      await click('[data-app-command=write]');
+      await selected('write');
+      assert.ok((await menus()).includes('编辑'));
+      for (const [id, label] of Object.entries({soulCalculator:'御魂',onmyojiTeamBuilder:'图鉴',soulOptimizer:'配装',duelPrediction:'对弈',settings:'偏好设置'})) {
+        await click('[data-destination='+id+']');
+        await selected(id);
+        assert.ok(await js("document.getElementById('studio-content-status').hidden"));
+        const status = await js("document.querySelector('.studio-status').innerText");
+        assert.ok(!status.includes('个脚本') && !status.includes('个文件夹'));
+        if (id === 'soulCalculator') assert.match(status, /御魂计算 · 0 条御魂/);
+        assert.deepEqual(await menus(), [label,'视图','工具','帮助']);
+        await click('[data-menu-pages='+id+'] .menu-trigger');
+        assert.ok(await js("document.querySelector('.menu-root.open .titlebar-dropdown').offsetHeight > 50"));
+        if (id === 'soulCalculator') {
+          await js("document.querySelector('[data-menu-target=\"#soul-search\"]').click()");
+          await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+          assert.equal(await js('document.activeElement.id'), 'soul-search');
+        }
+      }
+      await click('[data-app-command=overview]');
+      await selected('overview');
+      assert.ok(await js("!document.getElementById('studio-content-status').hidden && document.getElementById('studio-page-status').hidden"));
+      assert.deepEqual(errors, []);
+      console.log('Studio menus passed');
+      return;
+    }
     await js('document.fonts.ready.then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))))');
     await wait("document.querySelector('.python-workspace > .py-commands')?.offsetHeight >= 56", 'workspace toolbar');
     if (checkThemes) {
       await js(`[...document.querySelectorAll('#workbench-frame .dv-tab')].find(tab => tab.textContent.trim() === '运行日志').dispatchEvent(new PointerEvent('pointerdown', {bubbles:true,button:0}))`);
       const frame = `document.querySelector('#runtime-log-frame')`;
       await wait(`${frame}.offsetWidth > 0 && ${frame}.contentDocument?.querySelector('#empty-state')?.offsetHeight > 0`, 'visible log');
-      for (palette of ['graphite','warm','contrast','pink','light','dark']) {
+      for (palette of ['graphite','warm','contrast','pink','cream','light','dark']) {
         page.send('appearance:changed', palette);
         await wait(`document.documentElement.dataset.palette === '${palette}' && ${frame}.contentDocument.documentElement.dataset.palette === '${palette}'`, palette);
         const mismatches = await js(`(async () => {
@@ -133,12 +169,10 @@ app.whenReady().then(async () => {
     const caption = "document.querySelector('#studio-rail button span').offsetWidth";
     assert.equal(await js(caption), 0);
     assert.equal(await js(`document.elementFromPoint(${startX}, 200).id`), 'studio-divider');
-    await js("const divider=document.querySelector('#studio-divider'); const grip=()=>getComputedStyle(divider.firstElementChild)");
+    await js("const divider=document.querySelector('#studio-divider')");
     page.sendInputEvent({type:'mouseMove', x:startX, y:200});
     await wait("divider.matches(':hover')", 'hover divider');
-    assert.equal(await js("divider.firstElementChild.getBoundingClientRect().top + 18"), 200);
-    await wait("Number(grip().opacity) > 0.5", 'hover grip');
-    assert.deepEqual(await js('[grip().width,grip().height]'), ['3px','36px']);
+    assert.equal(await js("divider.childElementCount"), 0);
     for (const [type, x] of [['mouseDown', startX], ['mouseMove', 160], ['mouseUp', 160]]) {
       page.sendInputEvent({type, x, y: 200, button:'left', clickCount:1, modifiers:type === 'mouseMove' ? ['leftButtonDown'] : []});
     }
@@ -146,9 +180,7 @@ app.whenReady().then(async () => {
     assert.ok(await js(caption) > 0);
     if (process.env.STUDIO_RAIL_SCREENSHOT) {
       page.sendInputEvent({type:'mouseMove', x:180, y:200});
-      await wait("grip().opacity === '0'", 'hidden grip');
       page.sendInputEvent({type:'mouseMove', x:160, y:200});
-      await wait("grip().opacity === '0.55'", 'settled grip');
       await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
       await page.capturePage();
       page.invalidate();
@@ -364,7 +396,7 @@ app.whenReady().then(async () => {
   await wait("document.querySelector('.cm-content').innerText.includes('on disk') && document.querySelector('[data-act=save]:enabled') !== null", 'discard');
   await js("document.querySelector('[data-app-command=settings]').click()");
   await wait("document.querySelector('#module-settings')?.offsetWidth > 0", 'settings');
-  await js("document.querySelector('[data-workbench-panel=settings]').click()");
+  await js("document.querySelector('[data-app-command=overview]').click()");
   await js("document.querySelector('[data-workbench-panel=runtime]').click()");
   await wait("document.querySelector('#module-runtime')?.offsetWidth > 0", 'runtime panel');
   assert.deepEqual(errors, []);

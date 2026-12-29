@@ -73,6 +73,10 @@ app.whenReady().then(async () => {
       if (get('[data-act=' + name + ']').offsetWidth) throw Error('运行模式显示了编辑工具 ' + name);
     }
     get('.py-params input').value = '17';
+    get('.py-params input').dispatchEvent(new Event('input'));
+    panel.dispatchEvent(new CustomEvent('studio-python-command', { detail: 'reload' })); await tick();
+    if (get('.py-window:popover-open')) throw Error('菜单重新载入不应弹出编辑器');
+    if (get('.py-params input').value !== '17') throw Error('重新加载丢失运行参数');
     panel.dispatchEvent(new CustomEvent('studio-python-command', { detail: 'edit' }));
     if (!get('.py-window:popover-open .py-source') || !get('.py-home .sb-catalog').offsetWidth) throw Error('Missing editor window or task list');
     action('code');
@@ -107,6 +111,7 @@ app.whenReady().then(async () => {
     panel.dispatchEvent(new CustomEvent('studio-python-command', { detail: 'edit' }));
     if (get('.py-params input').value !== '17') throw Error('切换模式重置了运行参数');
     get('.py-params input').value = '3';
+    get('.py-params input').dispatchEvent(new Event('input'));
     action('check');
     await tick();
     const log = document.querySelector('#runtime-log-frame').contentDocument;
@@ -264,7 +269,7 @@ app.whenReady().then(async () => {
     const retry = get('.sb-fields details:not(.sb-random) input'); retry.value='2'; retry.dispatchEvent(new Event('input'));
     action('save'); await tick(); reloadFixture(); await tick();
     if (!window.testSource.includes('except ScreenTimeout')) throw Error('识别重试未生成');
-    action('schedule');
+    document.querySelector('.python-workspace').dispatchEvent(new CustomEvent('studio-python-command', { detail: 'schedule' }));
     if (!query('.sb-plans').open) throw Error('调度面板不可用');
     const confirm = window.confirm; window.confirm = () => true;
     query('.sb-plans form').requestSubmit(); window.confirm = confirm;
@@ -284,8 +289,17 @@ app.whenReady().then(async () => {
     const script = '挑战计数.py';
     window.firstRun = {id:'a',script,instance:'mock-2',status:'running',label:'吃鱼'};
     window.testState({script,state:'running',sessionState:'running',label:'模拟运行',sources:[window.firstRun]});
+    const stepBoard = get('.sb-board');
+    stepBoard.scrollTop = stepBoard.scrollHeight;
+    const manualPosition = stepBoard.scrollTop;
+    if (!manualPosition) throw Error('步骤列表没有可滚动空间');
     window.testStep({script,instance_id:'mock-2',step:{status:'running',name:'文字点击',source:{file:'scripts/'+script,line}}});
+    if (stepBoard.scrollTop !== manualPosition) throw Error('运行高亮改变了手动滚动位置');
     if (!get('[data-kind=ocr][data-progress=running]')) throw Error('嵌套高亮错误');
+    if (get('.sb-board').closest('[inert]') || get('.py-file select').disabled) throw Error('运行中不能编辑步骤或切换脚本');
+    for (const name of ['code','visual','save','copy','new','reload','check']) {
+      if (get('[data-act='+name+']').disabled) throw Error('运行时编辑操作被锁定：'+name);
+    }
     get('.sb-board').scrollTop=0;
     await tick();
   })()`);
@@ -299,6 +313,18 @@ app.whenReady().then(async () => {
     const tick = () => new Promise(resolve => setTimeout(resolve, 80));
     get('[data-act=close-editor]').click();
     if (get('.sb-board').inert || get('.py-runtime').inert || get('.py-file select').disabled) throw Error('运行模式被锁定');
+    document.querySelector('.python-workspace').dispatchEvent(new CustomEvent('studio-python-command', {detail:'edit'}));
+    get('[data-act=code]').click(); await tick();
+    const content = get('.py-source .cm-content');
+    if (!content.getClientRects().length || content.closest('[inert]')) throw Error('无法重新打开正在运行的脚本');
+    content.focus();
+    document.execCommand('insertText', false, ' ');
+    await tick();
+    if (!get('.py-status').textContent.includes('未保存')) throw Error('运行时未记录编辑');
+    const before = window.testSource;
+    get('[data-act=save]').click(); await tick();
+    if (window.testSource === before || window.launchCount !== 1 || window.stopped?.length) throw Error('运行时保存失败或干扰了实例');
+    get('[data-act=close-editor]').click(); await tick();
     get('.sb-catalog [aria-pressed=false]').click(); await tick();
     if (!get('[data-act=stop]').disabled || !get('.py-occupied').textContent.includes('挑战计数')) throw Error('切换任务后停止目标错误');
     const free = get('.py-devices input');
@@ -312,9 +338,12 @@ app.whenReady().then(async () => {
     get('[data-act=stop]').click();
     if (window.stopped.join() !== 'b') throw Error('停止影响了其他任务');
     window.testStep({type:'run_finished',script:second.script,log_source:'b'});
-    if (!get('.py-devices input') || !get('[data-act=stop]').disabled) throw Error('结束实例没有释放');
+    if (!get('.py-devices input')?.checked || !get('[data-act=stop]').disabled || get('[data-act=run]').disabled) throw Error('结束实例未恢复勾选或无法再次运行');
     get('.py-occupied button').click();
     if (window.stopped.join() !== 'b,a') throw Error('单实例停止目标错误');
+    get('.py-devices input').click();
+    window.testState({state:'idle',label:'运行完成',sources:[]});
+    if (get('.py-devices input').checked) throw Error('手动取消的勾选被恢复');
   })()`);
   await win.loadFile(file);
   await run(`(async () => {
@@ -371,7 +400,7 @@ app.whenReady().then(async () => {
     if (get('.py-locations mark')?.textContent !== '邀请' || !get('.cm-content').textContent.includes('大厅')) throw Error('定义预览未保持当前位置');
     key('Escape');
     key('End');
-    document.execCommand('insertText', false, ')\\nfrom src.oooonmyoji.sdk import Game\\ndef run(game: Game):\\n    frame = game.frame()\\n    frame.');
+    document.execCommand('insertText', false, ')\\nfrom autoflow import Game\\ndef run(game: Game):\\n    frame = game.frame()\\n    frame.');
     await waitFor(() => get('.cm-completionLabel'));
     if (![...panel.querySelectorAll('.cm-completionLabel')].some(n => n.textContent === 'detect')) throw Error('SDK 返回类型未参与补全');
     key('Escape');

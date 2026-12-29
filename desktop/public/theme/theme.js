@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const key = 'onmyoji-studio.appearance';
-  const names = { dark: '墨黑', graphite: '柔灰', warm: '暖炭', contrast: '高对比', pink: '粉色', light: '浅色' };
+  const names = { dark: '黑灰', graphite: '柔灰', warm: '暖炭', contrast: '高对比', pink: '粉色', light: '浅色', cream: '奶油白' };
   const valid = value => Object.prototype.hasOwnProperty.call(names, value);
   const normalize = value => valid(value) ? value : 'dark';
   const listeners = new Set();
@@ -13,7 +13,7 @@
   function apply(value) {
     current = normalize(value);
     document.documentElement.dataset.palette = current;
-    const scheme = current === 'light' || current === 'pink' ? 'light' : 'dark';
+    const scheme = current === 'light' || current === 'pink' || current === 'cream' ? 'light' : 'dark';
     document.documentElement.dataset.theme = scheme;
     document.documentElement.style.colorScheme = scheme;
     for (const listener of listeners) listener(current);

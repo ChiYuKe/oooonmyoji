@@ -87,7 +87,6 @@ function createSelect(doc: Document, label: string, values: Array<[string, strin
 
 export function installDuelPredictionPanel(root: HTMLElement): () => void {
   const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('.duel-prediction-categories [role="tab"]'));
-  const title = root.querySelector<HTMLElement>('[data-duel-title]');
   if (!tabs.length) return () => undefined;
   let closePicker = (): void => {};
   let teams: HTMLElement | null = null;
@@ -110,7 +109,6 @@ export function installDuelPredictionPanel(root: HTMLElement): () => void {
       savedPage = page;
       try { localStorage.setItem(pageKey, page); } catch { /* Optional preference. */ }
     }
-    if (title) title.textContent = selected.textContent?.trim() ?? '';
   };
   const tabClick = (event: Event): void => selectPage(event.currentTarget as HTMLButtonElement);
   const tabKeydown = (event: KeyboardEvent): void => {
@@ -157,7 +155,7 @@ export function installDuelPredictionPanel(root: HTMLElement): () => void {
   const result = make<HTMLDivElement>(doc, 'div', 'duel-simulation-result');
   const output = make<HTMLElement>(doc, 'aside', 'duel-simulation-output');
   output.setAttribute('aria-label', '模拟结果与对局过程');
-  output.append(make(doc, 'h2', 'duel-output-title', '对局过程'));
+  output.append(make(doc, 'h2', 'duel-output-title', '模拟日志'));
   const empty = make(doc, 'div', 'duel-simulation-empty');
   empty.append(make(doc, 'strong', '', '等待模拟'), make(doc, 'p', '', '配置双方阵容并选择模拟次数，点击“开始模拟”后，这里会展示胜率和各场样例对局过程。'));
   output.append(result, empty);
@@ -1022,8 +1020,7 @@ export function installDuelPredictionPanel(root: HTMLElement): () => void {
 
   teams = make(doc, 'div', 'duel-teams');
   teams.append(makeRoster('red'), makeRoster('blue'));
-  const actions = make(doc, 'div', 'duel-simulation-actions');
-  actions.append(countField, run, cancelRun, simulationStatus);
+  const actions = root.querySelector<HTMLElement>('.duel-simulation-actions')!;
   const reset = make<HTMLButtonElement>(doc, 'button', 'duel-reset-button', '清空阵容'); reset.type = 'button';
   reset.addEventListener('click', () => {
     closePicker();
@@ -1038,35 +1035,10 @@ export function installDuelPredictionPanel(root: HTMLElement): () => void {
     }
     result.replaceChildren(); writeState();
   });
-  actions.append(reset);
-  actions.append(recognitionStatus);
+  actions.replaceChildren(recognitionStatus, simulationStatus, countField, run, cancelRun, reset);
   const rosterWorkspace = make(doc, 'div', 'duel-roster-workspace');
-  rosterWorkspace.append(teams, actions);
+  rosterWorkspace.append(teams);
   simulator.replaceChildren(rosterWorkspace, output);
-  const simulationPage = simulator.closest<HTMLElement>('[role="tabpanel"]')!;
-  const view = doc.defaultView!;
-  let resizeFrame = 0;
-  const fitOutput = (): void => {
-    resizeFrame = 0;
-    if (!simulationPage.clientHeight) return;
-    if (view.getComputedStyle(output).position !== 'sticky') {
-      output.style.removeProperty('--duel-output-height');
-      return;
-    }
-    const pageBounds = simulationPage.getBoundingClientRect();
-    const outputTop = Math.max(pageBounds.top, output.getBoundingClientRect().top);
-    const bottomPadding = parseFloat(view.getComputedStyle(simulationPage).paddingBottom) || 0;
-    const height = `${Math.max(0, Math.floor(pageBounds.bottom - outputTop - bottomPadding))}px`;
-    if (output.style.getPropertyValue('--duel-output-height') !== height) output.style.setProperty('--duel-output-height', height);
-  };
-  const queueOutputFit = (): void => {
-    if (!resizeFrame) resizeFrame = view.requestAnimationFrame(fitOutput);
-  };
-  const outputResize = new ResizeObserver(queueOutputFit);
-  outputResize.observe(simulationPage);
-  simulationPage.addEventListener('scroll', queueOutputFit, { passive: true });
-  view.addEventListener('resize', queueOutputFit);
-  queueOutputFit();
   const choose = (field: 'heroId' | 'fourSuit', value: string): void => {
     const select = teams!.querySelector<HTMLSelectElement>(`[data-slot="${pickerSlot}"] [data-field="${field}"]`);
     if (!select) return;
@@ -1123,10 +1095,6 @@ export function installDuelPredictionPanel(root: HTMLElement): () => void {
   return () => {
     simulationGeneration++;
     stopSimulationWorker();
-    outputResize.disconnect();
-    if (resizeFrame) view.cancelAnimationFrame(resizeFrame);
-    simulationPage.removeEventListener('scroll', queueOutputFit);
-    view.removeEventListener('resize', queueOutputFit);
     closeCaptureDialog?.();
     visibility.disconnect(); picker.dispose();
     for (const tab of tabs) { tab.removeEventListener('click', tabClick); tab.removeEventListener('keydown', tabKeydown); }

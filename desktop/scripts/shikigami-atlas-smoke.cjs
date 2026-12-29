@@ -1,5 +1,5 @@
 const { readExpandedHtml, readExpandedCss } = require('./renderer-templates.cjs');
-// Real sidebar navigation and atlas component, entirely offline.
+// Real atlas toolbar and detail view, entirely offline.
 const {app,BrowserWindow,protocol,net}=require('electron');
 const fs=require('node:fs'),path=require('node:path'),{pathToFileURL}=require('node:url');
 const root=path.resolve(__dirname,'..'),project=path.dirname(root),artifacts=path.join(project,'artifacts/soul-ui');
@@ -26,17 +26,18 @@ app.whenReady().then(async()=>{
   const result=await win.webContents.executeJavaScript(`(()=>{
     try {
     const assert=require('node:assert/strict');
-    const {installTeamBuilderPages}=require(${JSON.stringify(path.join(root,'dist-test-renderer/renderer/shikigami-atlas.js'))});
-    const {installTeamBuilderResizer}=require(${JSON.stringify(path.join(root,'dist-test-renderer/renderer/team-builder-layout.js'))});
+    const {installTeamBuilderPages}=require(${JSON.stringify(path.join(root,'dist-test-renderer/renderer/features/shikigami/atlas.js'))});
     const container=document.getElementById('module-onmyoji-team-builder');
     window.disposeAtlas=installTeamBuilderPages(container);
-    window.disposeResizer=installTeamBuilderResizer(container,document.getElementById('team-builder-resizer'),{readLayout:()=>null,writeLayout:()=>{}});
     const atlas=document.getElementById('team-builder-shikigami-atlas');
     const el=name=>atlas.querySelector('[data-atlas="'+name+'"]');
-    assert.equal(container.querySelectorAll('.team-builder-category').length,1);
+    assert.equal(container.querySelectorAll('.team-builder-sidebar').length,0);
     assert.equal(container.querySelectorAll('.team-builder-content-body').length,1);
-    assert.equal(container.querySelector('.team-builder-content > header').textContent,'式神图鉴');
-    assert.equal(el('cards').querySelectorAll('button').length,280);
+    assert.equal(container.querySelector('.shikigami-atlas-toolbar h2').textContent,'式神图鉴');
+    const heroCount=require(${JSON.stringify(path.join(root,'dist-test-renderer/shared/soul-catalog-data.js'))}).soulCatalog.heroes.length;
+    assert.equal(el('cards').querySelectorAll('button').length,heroCount);
+    const browser=atlas.querySelector('.shikigami-atlas-browser').getBoundingClientRect(),detail=el('detail').getBoundingClientRect();
+    assert.ok(browser.right<=detail.left && browser.top===detail.top && browser.bottom===detail.bottom);
     assert.equal(el('detail').querySelectorAll('dl > div').length,8);assert.equal(el('detail').querySelector('input'),null);
     assert.equal(el('skills').hidden,false);assert.equal(el('stats').hidden,true);
     assert.equal(el('skills').querySelectorAll('[data-skill-id]').length,3);
@@ -72,7 +73,7 @@ app.whenReady().then(async()=>{
     el('rarities').querySelector('[data-rarity="6"]').click();el('cards').querySelector('[data-hero-id="593"]').click();
     assert.equal(el('skills').querySelectorAll('[data-skill-id]').length,3);assert.match(el('skills').textContent,/午夜猎歌/);
     el('rarities').querySelector('[data-rarity="4"]').click();el('cards').querySelector('[data-hero-id="389"]').click();el('skills').querySelector('[data-skill-id="3892"]').click();
-    return {heroCount:280,pinyinSearch:true,rarityFilters:true,readOnlyStats:true,skillSwitching:true,awakenedSkills:true,upgrades:true,extraSkills:true,urSkills:true};
+    return {heroCount,pinyinSearch:true,rarityFilters:true,readOnlyStats:true,skillSwitching:true,awakenedSkills:true,upgrades:true,extraSkills:true,urSkills:true};
     } catch(error) {console.error(error.stack);throw error;}
   })()`);
   await win.webContents.executeJavaScript(`(async()=>{
@@ -117,11 +118,11 @@ app.whenReady().then(async()=>{
     open(217);document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));assert.equal(menu(),null);
     open(217);atlas.querySelector('[data-atlas="list"]').dispatchEvent(new Event('scroll'));assert.equal(menu(),null);
     open(217);atlas.querySelector('[data-atlas="search"]').dispatchEvent(new Event('input'));assert.equal(menu(),null);
-    open(217);document.querySelector('.team-builder-category').click();await Promise.resolve();assert.equal(menu(),null);
+    open(217);document.querySelector('[data-atlas=search]').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));await Promise.resolve();assert.equal(menu(),null);
     document.body.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));assert.equal(menu(),null);
     card(217).dispatchEvent(new KeyboardEvent('keydown',{key:'ContextMenu',bubbles:true,cancelable:true}));assert.ok(menu());
     menu().querySelector('button').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));assert.equal(menu(),null);
-    document.querySelector('.team-builder-category').focus();
+    document.querySelector('[data-atlas=search]').focus();
   })()`);
   await win.webContents.executeJavaScript(`(async()=>{
     const assert=require('node:assert/strict'),atlas=document.getElementById('team-builder-shikigami-atlas');
@@ -175,7 +176,7 @@ app.whenReady().then(async()=>{
     assert.ok(termEl());assert.equal(termEl().title,'');
     assert.match(el('skills').querySelector('.shikigami-skill-description').textContent,/获得2层羽授/);
     assert.equal(getComputedStyle(termEl()).fontWeight,'600');
-    document.querySelector('.team-builder-category').focus();
+    document.querySelector('[data-atlas=search]').focus();
   })()`);
   await new Promise(resolve=>setTimeout(resolve,200));
   const point=await win.webContents.executeJavaScript(`(()=>{const r=termEl().getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})()`);
@@ -225,20 +226,20 @@ app.whenReady().then(async()=>{
     const assert=require('node:assert/strict');termEl().click();
     const r=termPopup().getBoundingClientRect();assert.ok(r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight);
     // Descriptions are text nodes, even if a future catalog entry contains markup.
-    const {installShikigamiSkillTerms}=require(${JSON.stringify(path.join(root,'dist-test-renderer/renderer/shikigami-skill-terms.js'))});
+    const {installShikigamiSkillTerms}=require(${JSON.stringify(path.join(root,'dist-test-renderer/renderer/features/shikigami/skill-terms.js'))});
     const root=document.createElement('div'),text=document.createElement('p');root.append(text);document.body.append(root);
     const view=installShikigamiSkillTerms(root);view.append(text,'<img src=x>试验',[{name:'试验',description:'<img src=x onerror=alert(1)>'}]);
     assert.equal(text.textContent,'<img src=x>试验');assert.equal(text.querySelector('img'),null);
     text.querySelector('button').click();assert.equal(root.querySelector('.shikigami-term-tooltip img'),null);view.dispose();root.remove();
     const numbers=document.createElement('p');
-    const {appendEffectNumbers}=require(${JSON.stringify(path.join(root,'dist-test-renderer/renderer/effect-text.js'))});
+    const {appendEffectNumbers}=require(${JSON.stringify(path.join(root,'dist-test-renderer/renderer/ui/effect-text.js'))});
     const raw='0.5% / +1.25 / -2 / 100％ <img src=x>';
     appendEffectNumbers(numbers,raw);assert.equal(numbers.textContent,raw);assert.equal(numbers.querySelector('img'),null);
     assert.deepEqual(Array.from(numbers.querySelectorAll('strong'),node=>node.textContent),['0.5%','+1.25','-2','100％']);
     termEl().click();
   })()`);
   fs.writeFileSync(path.join(artifacts,'shikigami-term-tooltip-narrow-light.png'),(await win.webContents.capturePage()).toPNG());
-  await win.webContents.executeJavaScript(`document.querySelector('.team-builder-category').click()`);
+  await win.webContents.executeJavaScript(`document.querySelector('[data-atlas=search]').focus()`);
   await new Promise(resolve=>setTimeout(resolve,100));
   await new Promise(resolve=>setTimeout(resolve,100));
   await win.webContents.executeJavaScript(`
@@ -267,7 +268,7 @@ app.whenReady().then(async()=>{
     parent.insertBefore(atlas,next);store.remove();outside.remove();
     await new Promise(resolve=>setTimeout(resolve,150));
   })()`);
-  await win.webContents.executeJavaScript(`window.disposeResizer();window.disposeAtlas();require('node:assert/strict').equal(document.querySelector('.shikigami-term-tooltip'),null);require('node:assert/strict').equal(document.querySelector('.shikigami-atlas-context-menu'),null)`);
+  await win.webContents.executeJavaScript(`window.disposeAtlas();require('node:assert/strict').equal(document.querySelector('.shikigami-term-tooltip'),null);require('node:assert/strict').equal(document.querySelector('.shikigami-atlas-context-menu'),null)`);
   console.log(JSON.stringify({...result,localPortraits:true,localSkillIcons:true,missingExtraIconFallback:true,narrow,termHover:true,relatedDefinitions:true,termKeyboard:true,termLifecycle:true,termNarrowLayout:true,safeTermText:true,cardContextMenu:true,contextTargetDetails:true,contextKeyboard:true,contextDismissal:true,contextViewportBounds:true,contextCleanup:true}));
   win.destroy();app.quit();
 }).catch(error=>{console.error(error);app.exit(1);});

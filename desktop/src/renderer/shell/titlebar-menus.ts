@@ -7,15 +7,40 @@ export function installTitlebarMenuBar(close: () => void): void {
   document.querySelectorAll<HTMLElement>('.menu-root').forEach((root) => {
     const trigger = root.querySelector<HTMLButtonElement>('.menu-trigger');
     if (!trigger) return;
+    const actions = root.querySelectorAll<HTMLButtonElement>('[data-menu-target]');
+    const targetFor = (action: HTMLButtonElement) =>
+      document.querySelector<HTMLElement>(action.dataset.menuTarget!);
+    const refresh = () => {
+      for (const action of actions) {
+        const target = targetFor(action);
+        action.hidden = !target?.getClientRects().length;
+        action.disabled = !target || target.matches(':disabled') || !!target.closest('[inert]');
+      }
+    };
+    for (const action of actions) {
+      action.addEventListener('click', () => {
+        const target = targetFor(action);
+        if (!target?.getClientRects().length || target.closest('[inert]')) return;
+        if (target instanceof HTMLInputElement) {
+          requestAnimationFrame(() => {
+            if (!target.getClientRects().length) return;
+            target.focus();
+            target.select();
+          });
+        } else target.click();
+      });
+    }
     trigger.addEventListener('click', (event) => {
       event.stopPropagation();
       const shouldOpen = !root.classList.contains('open');
+      if (shouldOpen) refresh();
       close();
       root.classList.toggle('open', shouldOpen);
       trigger.setAttribute('aria-expanded', String(shouldOpen));
     });
     root.addEventListener('mouseenter', () => {
       if (!document.querySelector('.menu-root.open')) return;
+      refresh();
       close();
       root.classList.add('open');
       trigger.setAttribute('aria-expanded', 'true');

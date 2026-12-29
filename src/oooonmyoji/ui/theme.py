@@ -11,28 +11,28 @@ import sys
 from typing import Any
 
 # 深色主题：与 theme.css 的 :root[data-theme="dark"] 一一对应。
-_PANEL = "#202630"
-_BG = "#1b2029"
-_SURFACE = "#293240"
-_FOCUS = "#76baff"
+_PANEL = "#1b1b1c"
+_BG = "#151517"
+_SURFACE = "#2c2c2e"
+_FOCUS = "#91bfea"
 DARK: dict[str, str] = {
     "chrome": _PANEL,
     "canvas": _BG,
     "header": _SURFACE,
-    "selection": "#283f59",
-    "selection_text": _FOCUS,
+    "selection": "#3c3c3f",
+    "selection_text": "#f5f5f6",
     "bg": _BG,
     "panel": _PANEL,
-    "field": "#161b23",
+    "field": "#121214",
     "surface": _SURFACE,
-    "hover": "#343f50",
-    "line": "#323b49",
-    "text": "#e2e8f2",
-    "muted": "#a3afc2",
+    "hover": "#343537",
+    "line": "#353538",
+    "text": "#e5e5e7",
+    "muted": "#adaeb2",
     "focus": _FOCUS,
-    "border": "#50545d",
-    "button": "#3e4652",
-    "button_hover": "#4c5665",
+    "border": "#49494c",
+    "button": "#39393c",
+    "button_hover": "#48484b",
     "button_text": "#ffffff",
     "scrollbar": "#4a4a4a",
     "scrollbar_hover": "#686868",

@@ -17,7 +17,7 @@ import { mountScriptBrowser, type ScriptActions } from './script-browser';
 import './scripts.css';
 
 const moduleStarter = '"""供任务脚本导入的公共函数。"""\n\ndef 示例函数(game):\n    pass\n';
-const starter = `from src.oooonmyoji.sdk import Game
+const starter = `from autoflow import Game
 
 
 def run(game: Game, 轮数: int = 1):
@@ -70,7 +70,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
   const workspace = panel.querySelector<HTMLElement>('.py-window')!;
   const get = <T extends HTMLElement = HTMLElement>(key: string) => panel.querySelector<T>(key)!;
   const commands = get('.py-commands');
-  const button = (id: string) => (id === 'run' || id === 'stop' ? commands : workspace).querySelector<HTMLButtonElement>(`[data-act="${id}"]`)!;
+  const button = (id: string) => (id === 'run' || id === 'stop' || id === 'schedule' ? commands : workspace).querySelector<HTMLButtonElement>(`[data-act="${id}"]`)!;
   button('run').append(createElement(ArrowRight));
   const select = get<HTMLSelectElement>('select');
   const create = get<HTMLFormElement>('form');
@@ -114,12 +114,13 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
   frame.addEventListener('load', attachTrace);
   attachTrace();
   const status = get('.py-status');
-  const ids: string[] = [];
+  // Keep selection order while occupied instances temporarily leave the runnable list.
+  const selectedIds = new Set<string>();
+  let ids: string[] = [];
   let doc: ScriptDocument | undefined;
   let busy = false;
   let active: NonNullable<RuntimeStateEvent['sources']> = [];
   const currentRuns = () => active.filter(source => source.script === doc?.name);
-  const editorLocked = () => editing && currentRuns().length > 0;
   let inspected = '';
   let fresh = true;
   let copy = false;
@@ -132,7 +133,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
       return drafts.restore(file)?.source ?? file.source;
     },
     async open(name) {
-      if (busy || editorLocked() || !list.some(item => item.name === name)) return false;
+      if (busy || !list.some(item => item.name === name)) return false;
       if (name === doc?.name) return true;
       if (doc && dirty() && !drafts.save(doc, editor.read())) return false;
       let opened = false;
@@ -199,7 +200,6 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
     }
     if (previous && previous !== card) paint(previous,'succeeded');
     paint(card,state);
-    if (state === 'running' || state === 'failed') card.querySelector('.sb-head')?.scrollIntoView({block:'nearest'});
   }
   const showSteps = stepBoard(board, api, () => [...ids], steps => {
     locations.clear();
@@ -219,7 +219,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
     if (isHelperModule(doc?.name)) void perform(() => load(drafts.last() || undefined));
   }
   function openEditor() {
-    if (busy || (!editing && currentRuns().length > 0)) return false;
+    if (busy) return false;
     if (writing) return true;
     if (editing) popup.open();
     else switchMode(true);
@@ -259,10 +259,10 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
         helper,
         api, device: () => ids[0], jump: line => { mode(true); editor.jump(line); },
         async inspect(source) {
-          if (!doc || busy || editorLocked()) throw Error('请等待当前操作完成。');
+          if (!doc || busy) throw Error('请等待当前操作完成。');
           const file = doc;
           const result = await api.inspectScript(file.name, source);
-          if (file !== doc || busy || editorLocked()) throw Error('任务状态已更改，请重新打开步骤。');
+          if (file !== doc || busy) throw Error('任务状态已更改，请重新打开步骤。');
           if (result.error) throw Error((result.line ? `第 ${result.line} 行：` : '') + result.error);
           return result;
         },
@@ -285,15 +285,17 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
     search.value = taskFilter;
     const catalog = get('.sb-catalog');
     get('.sb-tasks header p').textContent = list.length ? '选择任务，设置参数并勾选实例后点击「运行」。'
-      : '暂无任务，可在内容浏览器中新建，或在「编辑 → 新建脚本」创建。';
+      : '暂无任务，可在内容浏览器中新建，或在「文件 → 新建脚本」创建。';
     for (const item of list) {
       const spec = scriptIcon(item.name);
       const tile = document.createElement('button');
       tile.dataset.kind = spec.kind;
       tile.dataset.tone = spec.tone;
-      const name = document.createElement('strong'); name.textContent = item.name.replace(/\.py$/, '');
+      const filename = item.name.split(/[\\/]/).pop()!;
+      tile.title = item.name;
+      const name = document.createElement('strong'); name.textContent = filename.replace(/\.py$/, '');
       const hint = document.createElement('span');
-      hint.textContent = item.error ? '需要检查' : item.description || item.name;
+      hint.textContent = item.error ? '需要检查' : item.description || filename;
       tile.setAttribute('aria-pressed', String(item.name === doc?.name));
       tile.append(createElement(spec.icon), name, hint, createElement(Check));
       tile.onclick = () => { if (item.name !== doc?.name) void perform(() => load(item.name)); };
@@ -304,7 +306,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
       const query = taskFilter.trim().toLowerCase();
       let count = 0;
       for (const tile of catalog.querySelectorAll('button')) {
-        tile.hidden = !tile.textContent?.toLowerCase().includes(query);
+        tile.hidden = !tile.title.toLowerCase().includes(query) && !tile.textContent?.toLowerCase().includes(query);
         if (!tile.hidden) count++;
       }
       get('.sb-tasks header small').textContent = query ? `${count} / ${list.length}` : String(count);
@@ -335,34 +337,45 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
 
   function refresh() {
     const runs = currentRuns();
-    const locked = busy || editorLocked();
-    sidebar.inert = locked;
-    browser?.lock(locked);
-    for (const action of ['save', 'copy', 'check', 'replay', 'run']) button(action).disabled = locked || !doc;
-    button('new').disabled = button('reload').disabled = select.disabled = locked;
+    // Workers use a source snapshot. Only lock the editor during document operations.
+    const runLocked = editing && runs.length > 0;
+    sidebar.inert = busy;
+    browser?.lock(busy);
+    for (const action of ['save', 'copy', 'check', 'replay', 'run']) button(action).disabled = busy || !doc;
+    button('new').disabled = button('reload').disabled = select.disabled = busy;
     button('stop').disabled = busy || !runs.length;
     button('stop').textContent = runs.length > 1 ? `停止本任务 (${runs.length})` : '停止';
     button('stop').title = runs.map(source => source.label).join('、');
-    button('run').disabled ||= !ids.length || conflict;
-    button('replay').disabled ||= conflict;
+    button('run').disabled ||= runLocked || !ids.length || conflict;
+    button('replay').disabled ||= runLocked || conflict;
     if (isHelperModule(doc?.name)) button('run').disabled = button('replay').disabled = true;
     button('save').disabled ||= conflict;
-    status.textContent = busy ? '处理中…' : runs.length ? `${runs.length} 个实例运行中` : !doc ? '尚未打开脚本'
+    const fileStatus = !doc ? '尚未打开脚本'
       : conflict ? '版本冲突' : dirty() ? '未保存' : inspected !== editor.read() ? '待检查' : current?.error ? '检查失败' : '已保存';
-    runtime.toggleAttribute('inert', locked);
-    targets.toggleAttribute('inert', locked);
-    get('.py-source').toggleAttribute('inert', locked || !doc);
-    board.toggleAttribute('inert', locked);
-    home.toggleAttribute('inert', locked);
+    status.textContent = busy ? '处理中…' : runs.length ? `${runs.length} 个实例运行中 · ${fileStatus}` : fileStatus;
+    runtime.toggleAttribute('inert', busy || runLocked);
+    targets.toggleAttribute('inert', busy || runLocked);
+    get('.py-source').toggleAttribute('inert', busy || !doc);
+    board.toggleAttribute('inert', busy);
+    home.toggleAttribute('inert', busy || runLocked);
 
     button('close-editor').disabled = busy;
-    create.toggleAttribute('inert', locked);
-    button('code').disabled = locked || !doc;
-    button('visual').disabled = locked;
+    create.toggleAttribute('inert', busy);
+    button('code').disabled = busy || !doc;
+    button('visual').disabled = busy;
+    const target = document.querySelector<HTMLElement>('.menu-script-name');
+    if (target) {
+      target.textContent = doc?.name.split(/[\\/]/).pop() || '未选择脚本';
+      target.title = doc?.name ?? '';
+    }
+    for (const entry of document.querySelectorAll<HTMLButtonElement>('[data-python-command]')) {
+      const cmd = entry.dataset.pythonCommand!;
+      entry.disabled = busy || (cmd === 'edit' || cmd === 'reload' ? !doc : !!button(cmd)?.disabled);
+    }
   }
 
   async function perform(fn: () => Promise<unknown>) {
-    if (busy || editorLocked()) return;
+    if (busy) return;
     if (draftTimer !== undefined) cacheDraft();
     busy = true;
     refresh();
@@ -383,7 +396,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
     row.className = 'py-entry ' + kind;
     row.textContent = line ? `L${line}   ${text}` : text;
     if (line) row.onclick = () => {
-      if (!editing || busy || editorLocked()) return;
+      if (!editing || busy) return;
       const path = locations.get(line);
       const card = path && !board.hidden && board.querySelector<HTMLElement>(`[data-step-index="${path}"]`);
       if (card) { card.scrollIntoView({block:'nearest'}); card.querySelector<HTMLButtonElement>('.sb-name')?.focus(); }
@@ -415,6 +428,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
 
   function renderArgs(meta: LocalScript, retain = false) {
     const old = new Map([...params.querySelectorAll('input')].map(input => [input.name, input]));
+    const scriptName = doc?.name;
     current = meta;
     inspected = editor.read();
     params.replaceChildren();
@@ -428,6 +442,25 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
       if (input.type === 'number') input.step = meta.types?.[name] === 'float' || !Number.isInteger(value) ? 'any' : '1';
       input.value = String(value);
       input.checked = Boolean(value);
+      if (scriptName) {
+        const key = 'autoflow.run-arg.v1:' + JSON.stringify([root, scriptName, name, input.type, input.step]);
+        try {
+          const saved: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+          if (typeof saved === 'boolean' && input.type === 'checkbox') input.checked = saved;
+          if (typeof saved === 'string' && input.type === 'text') input.value = saved;
+          if (typeof saved === 'number' && input.type === 'number' && Number.isFinite(saved)
+            && (input.step === 'any' || Number.isSafeInteger(saved))) input.value = String(saved);
+        } catch { /* Missing or unreadable preferences must not prevent loading a task. */ }
+        input.oninput = () => {
+          if (!input.validity.valid) return;
+          const next = input.type === 'checkbox' ? input.checked : input.type === 'number' ? input.valueAsNumber : input.value;
+          if (input.step === '1' && !Number.isSafeInteger(next)) return;
+          try {
+            if (next === value) localStorage.removeItem(key);
+            else localStorage.setItem(key, JSON.stringify(next));
+          } catch { log('无法记住运行参数，当前输入仍可使用。', 'warn', undefined, false); }
+        };
+      }
       const previous = old.get(name);
       if (retain && previous && previous.type === input.type && previous.dataset.initial === String(value)) {
         input.value = previous.value;
@@ -487,10 +520,6 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
       void perform(async () => {
         if (doc?.name !== name) await load(name);
         if (doc?.name !== name) throw Error('未找到脚本 ' + name);
-        if (currentRuns().length > 0) {
-          log('该脚本正在运行中，请先停止后再编辑。', 'warn');
-          return;
-        }
         if (editing) {
           if (!writing) popup.open();
           mode(true);
@@ -502,10 +531,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
     },
     create(folder, helper) {
       reveal();
-      if (!openEditor()) {
-        log('当前脚本正在运行中，请先停止后再新建。', 'warn');
-        return;
-      }
+      if (!openEditor()) return;
       button('new').click();
       kind.value = helper ? 'module' : 'task';
       updateCreateType();
@@ -617,7 +643,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
   }
 
   const explorer = scriptExplorer(tree, actions, () => list, { suggest: suggestName, save: createFile }, name => {
-    if (busy || editorLocked()) return;
+    if (busy) return;
     void perform(async () => {
       if (name !== doc?.name) await load(name);
       if (doc?.name === name) {
@@ -821,13 +847,16 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
     const target = devicesBox;
     const list = devices();
     const occupied = new Map(active.map(source => [source.instance, source]));
-    const allowed = new Set(list.map(device => device.id).filter(id => !occupied.has(id)));
+    const connected = new Set(list.map(device => device.id));
     if (!list.length) target.textContent = '未连接实例，仍可检查和回放。';
-    ids.splice(0, ids.length, ...ids.filter(id => allowed.has(id)));
+    for (const id of selectedIds) {
+      if (!connected.has(id) && !occupied.has(id)) selectedIds.delete(id);
+    }
     if (list.length && fresh) {
-      if (allowed.has(list[0].id)) ids.push(list[0].id);
+      if (!occupied.has(list[0].id)) selectedIds.add(list[0].id);
       fresh = false;
     }
+    ids = [...selectedIds].filter(id => connected.has(id) && !occupied.has(id));
     if (list.length) target.replaceChildren();
     for (const device of list) {
       const source = occupied.get(device.id);
@@ -850,8 +879,8 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
       input.type = 'checkbox';
       input.checked = ids.includes(device.id);
       input.onchange = () => {
-        if (input.checked) ids.push(device.id);
-        else ids.splice(ids.indexOf(device.id), 1);
+        if (input.checked) selectedIds.add(device.id);
+        else selectedIds.delete(device.id);
         refreshDevices();
       };
       const badge = document.createElement('b');
@@ -865,7 +894,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
   let anyRunning = false;
   const schedule = mountSchedule(get('.py-schedule'), api, root, () => {
     if (isHelperModule(doc?.name)) throw Error('辅助模块不能创建计划。');
-    if (!doc || busy || editorLocked() || conflict || dirty() || inspected !== editor.read() || current?.error) throw Error('请先保存并检查任务。');
+    if (!doc || busy || (editing && currentRuns().length > 0) || conflict || dirty() || inspected !== editor.read() || current?.error) throw Error('请先保存并检查任务。');
     if (!ids.length) throw Error('请先勾选运行实例。');
     const steps = currentSteps();
     const args = inputs();
@@ -946,7 +975,8 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
   }
   panel.addEventListener('studio-python-command', event => {
     const cmd = (event as CustomEvent<string>).detail;
-    if (!openEditor()) return;
+    if (busy) return;
+    if (['new', 'edit', 'copy'].includes(cmd) && !openEditor()) return;
     if (cmd && cmd !== 'edit') button(cmd)?.click();
   });
   button('visual').onclick = () => { if (board.hidden) selectView(false); };

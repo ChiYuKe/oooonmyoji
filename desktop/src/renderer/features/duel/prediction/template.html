@@ -1,15 +1,13 @@
 <section id="module-duel-prediction" class="dock-module duel-prediction-module" aria-label="对弈竞猜">
-          <aside class="duel-prediction-sidebar">
-            <header class="team-builder-pane-header">栏目</header>
-            <nav class="duel-prediction-categories" role="tablist" aria-orientation="vertical" aria-label="竞猜栏目">
-              <button id="duel-prediction-tab-simulation" class="duel-prediction-category" type="button" role="tab" aria-selected="true" aria-controls="duel-prediction-page-simulation">模拟预测</button>
-              <button id="duel-prediction-tab-live" class="duel-prediction-category" type="button" role="tab" aria-selected="false" aria-controls="duel-prediction-page-live" tabindex="-1">游戏实机</button>
-              <button id="duel-prediction-tab-upload" class="duel-prediction-category" type="button" role="tab" aria-selected="false" aria-controls="duel-prediction-page-upload" tabindex="-1">实机上传</button>
+          <header class="duel-prediction-toolbar">
+            <nav class="duel-prediction-categories" role="tablist" aria-orientation="horizontal" aria-label="竞猜栏目">
+              <button id="duel-prediction-tab-simulation" class="duel-prediction-category" type="button" role="tab" aria-selected="true" aria-controls="duel-prediction-page-simulation"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 18h18M5 14l5-5 4 4 7-8M15 5h6v6"/></svg>模拟预测</button>
+              <button id="duel-prediction-tab-live" class="duel-prediction-category" type="button" role="tab" aria-selected="false" aria-controls="duel-prediction-page-live" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M12 17v4M8 21h8"/></svg>游戏实机</button>
+              <button id="duel-prediction-tab-upload" class="duel-prediction-category" type="button" role="tab" aria-selected="false" aria-controls="duel-prediction-page-upload" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></svg>实机上传</button>
             </nav>
-          </aside>
-          <div class="duel-prediction-divider" aria-hidden="true"></div>
+            <div class="duel-simulation-actions"></div>
+          </header>
           <section class="duel-prediction-main" aria-label="对弈竞猜内容">
-            <header class="team-builder-pane-header" data-duel-title>模拟预测</header>
             <div id="duel-prediction-page-simulation" class="duel-prediction-content" role="tabpanel" aria-labelledby="duel-prediction-tab-simulation">
               <div class="duel-prediction-simulator" data-duel-simulator></div>
             </div>

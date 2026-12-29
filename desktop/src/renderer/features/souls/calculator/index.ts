@@ -336,7 +336,9 @@ export function installSoulCalculator(root: HTMLElement, api: SoulApi, optimizer
     empty.hidden = filtered.length > 0;
     empty.textContent = snapshot
       ? (snapshot.souls.length ? '没有符合筛选条件的御魂' : '此角色的背包中没有可展示的御魂')
-      : (!state.selectedId ? '请选择在线或历史实例查看御魂' : state.loadingId === state.selectedId ? '正在载入上次保存的数据…' : '尚未获取此实例的御魂数据');
+      : !state.selectedId
+        ? (instance.options.length > 1 ? '选择一个实例查看御魂' : '启动模拟器后，点击「刷新实例」')
+        : state.loadingId === state.selectedId ? '正在载入上次保存的数据…' : '尚未获取此实例的御魂数据';
     grid.hidden = !filtered.length;
     virtualGrid.setItems(filtered);
     count.textContent = `${filtered.length.toLocaleString()} 条御魂`;
@@ -371,7 +373,7 @@ export function installSoulCalculator(root: HTMLElement, api: SoulApi, optimizer
         instance.append(option);
       }
       instance.value = state.selectedId;
-      message(instances.length ? '选择在线或历史实例查看已保存的御魂；在线实例可重新获取。' : '没有在线实例或已保存的御魂，请启动模拟器后刷新实例。');
+      message(instances.length ? '在线实例可获取最新御魂，历史实例可查看已保存的数据。' : '未发现在线实例或历史数据。');
     } catch (error) { if (!disposed) message(`刷新实例失败：${String(error instanceof Error ? error.message : error)}`, true); }
     finally { refreshing = false; if (!disposed) render(); }
     if (!disposed && state.selectedId) void loadCached(state.selectedId);

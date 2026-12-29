@@ -24,63 +24,129 @@
         <button type="button" id="studio-forward" aria-label="前进" disabled><i data-lucide="chevron-right"></i></button>
       </div>
       <nav class="titlebar-menu" aria-label="主菜单">
-        <div class="menu-root">
-          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">编辑</button>
-          <div class="titlebar-dropdown" role="menu">
-            <button type="button" role="menuitem" data-python-command="edit"><span>编辑脚本</span></button>
-            <button type="button" role="menuitem" data-python-command="new"><span>新建脚本</span></button>
-            <button type="button" role="menuitem" data-python-command="save"><span>保存脚本</span><kbd>Ctrl+S</kbd></button>
-            <button type="button" role="menuitem" data-python-command="check"><span>检查脚本</span><kbd>Ctrl+Enter</kbd></button>
+        <div class="menu-root" data-menu-pages="overview write">
+          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">文件</button>
+          <div class="titlebar-dropdown" role="menu" aria-label="文件">
+            <button type="button" role="menuitem" data-python-command="new"><span>新建脚本…</span></button>
+            <button type="button" role="menuitem" data-python-command="edit"><span>编辑当前脚本</span></button>
             <div class="menu-separator" role="separator"></div>
-            <button type="button" role="menuitem" data-app-command="settings"><span>设置</span></button>
+            <button type="button" role="menuitem" data-python-command="save"><span>保存脚本</span><kbd>Ctrl+S</kbd></button>
+            <button type="button" role="menuitem" data-python-command="copy"><span>另存为…</span></button>
+            <button type="button" role="menuitem" data-python-command="reload"><span>从磁盘重新载入</span></button>
+            <div class="menu-separator" role="separator"></div>
+            <button type="button" role="menuitem" data-app-command="settings"><span>设置…</span></button>
+          </div>
+        </div>
+        <div class="menu-root" data-menu-pages="overview write">
+          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">运行</button>
+          <div class="titlebar-dropdown" role="menu" aria-label="运行">
+            <div class="menu-script-name"></div>
+            <button type="button" role="menuitem" data-python-command="run"><span>开始运行</span></button>
+            <button type="button" role="menuitem" data-python-command="stop"><span>停止当前任务</span></button>
+            <div class="menu-separator" role="separator"></div>
+            <button type="button" role="menuitem" data-python-command="check"><span>检查脚本</span><kbd>Ctrl+Enter</kbd></button>
+            <button type="button" role="menuitem" data-python-command="replay"><span>截图回放…</span></button>
+            <div class="menu-separator" role="separator"></div>
+            <button type="button" role="menuitem" data-python-command="schedule"><span>任务计划…</span></button>
+          </div>
+        </div>
+        <div class="menu-root" data-menu-pages="write" hidden>
+          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">编辑</button>
+          <div class="titlebar-dropdown" role="menu" aria-label="编辑">
+            <button type="button" role="menuitem" data-menu-target=".py-views [data-act=visual]"><span>可视化编辑</span></button>
+            <button type="button" role="menuitem" data-menu-target=".py-views [data-act=code]"><span>Python 编辑</span></button>
+          </div>
+        </div>
+        <div class="menu-root" data-menu-pages="onmyojiTeamBuilder" hidden>
+          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">图鉴</button>
+          <div class="titlebar-dropdown" role="menu" aria-label="图鉴">
+            <button type="button" role="menuitem" data-menu-target="[data-atlas=search]"><span>搜索式神</span></button>
+            <button type="button" role="menuitem" data-menu-target="[data-atlas=refresh]"><span>刷新实例</span></button>
+            <button type="button" role="menuitem" data-menu-target="[data-atlas=detect]"><span>仓库检测</span></button>
+            <button type="button" role="menuitem" data-menu-target="[data-atlas=cancel]"><span>取消检测</span></button>
+            <button type="button" role="menuitem" data-menu-target="[data-detail-view=skills]"><span>查看技能</span></button>
+            <button type="button" role="menuitem" data-menu-target="[data-detail-view=stats]"><span>查看基础属性</span></button>
+            <button type="button" role="menuitem" data-menu-target="[data-atlas=share]"><span>分享图鉴…</span></button>
+          </div>
+        </div>
+        <div class="menu-root" data-menu-pages="soulCalculator" hidden>
+          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">御魂</button>
+          <div class="titlebar-dropdown" role="menu" aria-label="御魂">
+            <button type="button" role="menuitem" data-menu-target="#soul-refresh"><span>刷新实例</span></button>
+            <button type="button" role="menuitem" data-menu-target="#soul-fetch"><span>获取御魂</span></button>
+            <button type="button" role="menuitem" data-menu-target="#soul-cancel"><span>取消获取</span></button>
+            <button type="button" role="menuitem" data-menu-target="#soul-search"><span>搜索御魂</span></button>
+            <button type="button" role="menuitem" data-menu-target="#soul-filter-toggle"><span>筛选御魂…</span></button>
+            <button type="button" role="menuitem" data-menu-target="#soul-optimize"><span>配装计算</span></button>
+          </div>
+        </div>
+        <div class="menu-root" data-menu-pages="soulOptimizer" hidden>
+          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">配装</button>
+          <div class="titlebar-dropdown" role="menu" aria-label="配装">
+            <button type="button" role="menuitem" data-app-command="calculate"><span>配装计算</span></button>
+            <button type="button" role="menuitem" data-app-command="speed"><span>速度计算</span></button>
+            <button type="button" role="menuitem" data-app-command="community"><span>社区御魂配置</span></button>
+            <button type="button" role="menuitem" data-app-command="upload"><span>上传御魂方案…</span></button>
+          </div>
+        </div>
+        <div class="menu-root" data-menu-pages="duelPrediction" hidden>
+          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">对弈</button>
+          <div class="titlebar-dropdown" role="menu" aria-label="对弈">
+            <button type="button" role="menuitem" data-menu-target="#duel-prediction-tab-simulation"><span>模拟预测</span></button>
+            <button type="button" role="menuitem" data-menu-target="#duel-prediction-tab-live"><span>游戏实机</span></button>
+            <button type="button" role="menuitem" data-menu-target="#duel-prediction-tab-upload"><span>实机上传</span></button>
+            <button type="button" role="menuitem" data-menu-target=".duel-run-button"><span>开始模拟</span></button>
+            <button type="button" role="menuitem" data-menu-target=".duel-run-cancel"><span>取消模拟</span></button>
+          </div>
+        </div>
+        <div class="menu-root" data-menu-pages="settings" hidden>
+          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">偏好设置</button>
+          <div class="titlebar-dropdown" role="menu" aria-label="偏好设置">
+            <button type="button" role="menuitem" data-menu-target="#settings-tab-appearance"><span>外观</span></button>
+            <button type="button" role="menuitem" data-menu-target="#settings-tab-interface"><span>界面</span></button>
+            <button type="button" role="menuitem" data-menu-target="#settings-tab-runtime"><span>运行</span></button>
+            <button type="button" role="menuitem" data-menu-target="#settings-tab-ai"><span>AI 编写脚本</span></button>
+            <button type="button" role="menuitem" data-menu-target="#settings-tab-shortcuts"><span>快捷键</span></button>
+            <button type="button" role="menuitem" data-menu-target="#settings-tab-about"><span>关于</span></button>
           </div>
         </div>
         <div class="menu-root">
-          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">工作台</button>
-          <div class="titlebar-dropdown" role="menu">
-             <button type="button" role="menuitemcheckbox" data-workbench-panel="overview" aria-checked="true" disabled><span>Python 脚本</span><span class="menu-check">✓</span></button>
-             <button type="button" role="menuitemcheckbox" data-workbench-panel="contentBrowser" aria-checked="false"><span>内容浏览器</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-workbench-panel="settings" aria-checked="true"><span>设置</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-workbench-panel="onmyojiTeamBuilder" aria-checked="false"><span>式神图鉴</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-workbench-panel="soulCalculator" aria-checked="false"><span>御魂计算</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-workbench-panel="soulOptimizer" aria-checked="false"><span>御魂配装</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-workbench-panel="duelPrediction" aria-checked="false"><span>对弈竞猜</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-workbench-panel="soulCommunityUpload" aria-checked="false"><span>上传御魂方案</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-workbench-panel="runConfig" aria-checked="true"><span>运行参数</span><span class="menu-check">✓</span></button>
-            <button type="button" role="menuitemcheckbox" data-workbench-panel="runtime" aria-checked="true"><span>运行日志</span><span class="menu-check">✓</span></button>
+          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">视图</button>
+          <div class="titlebar-dropdown" role="menu" aria-label="视图">
+            <button type="button" role="menuitem" data-app-command="overview"><span>我的任务</span></button>
+            <button type="button" role="menuitem" data-app-command="write"><span>脚本编辑器</span></button>
+            <button type="button" role="menuitem" data-app-command="sidebar"><span>切换侧栏</span></button>
+            <button data-menu-pages="soulCalculator soulOptimizer onmyojiTeamBuilder duelPrediction" type="button" role="menuitem" data-app-command="settings"><span>设置…</span></button>
+            <div class="menu-separator" role="separator" data-menu-pages="overview"></div>
+            <button data-menu-pages="overview" type="button" role="menuitemcheckbox" data-workbench-panel="contentBrowser" aria-checked="false"><span>内容浏览器</span><span class="menu-check">✓</span></button>
+            <button data-menu-pages="overview" type="button" role="menuitemcheckbox" data-workbench-panel="runConfig" aria-checked="false"><span>运行参数</span><span class="menu-check">✓</span></button>
+            <button data-menu-pages="overview" type="button" role="menuitemcheckbox" data-workbench-panel="runtime" aria-checked="false"><span>运行日志</span><span class="menu-check">✓</span></button>
             <div class="menu-separator" role="separator"></div>
-            <button type="button" role="menuitem" data-dock-command="popoutActive"><span>当前模块移到独立窗口</span><kbd>Shift+F6</kbd></button>
-            <div class="menu-separator" role="separator"></div>
+            <button type="button" role="menuitem" data-dock-command="popoutActive"><span>移到独立窗口</span><kbd>Shift+F6</kbd></button>
             <button type="button" role="menuitem" data-layout-command="reset"><span>恢复默认布局</span></button>
-            <div class="menu-separator" role="separator"></div>
-            <button type="button" role="menuitem" data-window-command="minimize"><span>最小化</span></button>
-            <button id="menu-window-maximize" type="button" role="menuitem" data-window-command="toggleMaximize"><span>最大化</span></button>
           </div>
         </div>
         <div class="menu-root">
           <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">工具</button>
-          <div class="titlebar-dropdown" role="menu">
-            <button type="button" role="menuitem" data-app-command="visionTest"><span>模拟器画面测试工具</span></button>
+          <div class="titlebar-dropdown" role="menu" aria-label="工具">
+            <button type="button" role="menuitem" data-app-command="onmyojiTeamBuilder"><span>式神图鉴</span></button>
+            <button type="button" role="menuitem" data-app-command="duelPrediction"><span>对弈竞猜</span></button>
+            <div class="menu-separator" role="separator"></div>
+            <button type="button" role="menuitem" data-app-command="soulCalculator"><span>御魂计算</span></button>
+            <button type="button" role="menuitem" data-app-command="soulOptimizer"><span>御魂配装</span></button>
+            <button type="button" role="menuitem" data-app-command="soulSpeed"><span>速度计算</span></button>
+            <button type="button" role="menuitem" data-app-command="soulCommunityUpload"><span>上传御魂方案…</span></button>
+            <div class="menu-separator" role="separator"></div>
+            <button type="button" role="menuitem" data-app-command="visionTest"><span>模拟器画面测试</span></button>
             <button type="button" role="menuitem" data-app-command="liveView"><span>实时视觉监视</span></button>
             <button type="button" role="menuitem" data-app-command="yoloLiveView"><span>YOLO 实时检测</span></button>
           </div>
         </div>
         <div class="menu-root">
-          <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">扩展</button>
-          <div class="titlebar-dropdown" role="menu">
-            <button type="button" role="menuitem" data-app-command="onmyojiTeamBuilder"><span>式神图鉴</span></button>
-            <button type="button" role="menuitem" data-app-command="soulCalculator"><span>御魂计算</span></button>
-            <button type="button" role="menuitem" data-app-command="soulOptimizer"><span>御魂配装</span></button>
-            <button type="button" role="menuitem" data-app-command="soulSpeed"><span>速度计算</span></button>
-            <button type="button" role="menuitem" data-app-command="duelPrediction"><span>对弈竞猜</span></button>
-          </div>
-        </div>
-        <div class="menu-root">
           <button class="menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false">帮助</button>
-          <div class="titlebar-dropdown" role="menu">
+          <div class="titlebar-dropdown" role="menu" aria-label="帮助">
             <button type="button" role="menuitem" data-app-command="help"><span>使用说明</span></button>
-            <div class="menu-separator" role="separator"></div>
-            <button type="button" role="menuitem" data-app-command="about"><span>关于</span></button>
+            <button type="button" role="menuitem" data-app-command="about"><span>关于 AutoFlow Studio</span></button>
           </div>
         </div>
       </nav>
@@ -98,7 +164,7 @@
       </div>
     </div>
     <nav id="studio-rail" aria-label="工作台导航"></nav>
-    <div id="studio-divider" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="studio-rail" aria-label="导航栏宽度" aria-description="拖动调整宽度，双击重置" title="拖动调整宽度，双击重置"><span aria-hidden="true"></span></div>
+    <div id="studio-divider" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="studio-rail" aria-label="导航栏宽度" aria-description="拖动调整宽度，双击重置" title="拖动调整宽度，双击重置"></div>
     <main class="workbench-frame-shell">
       <div id="workbench-frame" class="workbench-frame" aria-label="顶层模块工作区"></div>
       <div id="workbench-module-store" class="workbench-module-store">
@@ -120,7 +186,14 @@
         <!-- @include: features/settings/template.html -->
       </div>
     </main>
-    <footer class="studio-status"><div class="studio-status-left"><span id="studio-state" role="status">状态：就绪</span><span id="studio-content-status" class="studio-content-status"></span></div><span>AutoFlow Studio</span></footer>
+    <footer class="studio-status">
+      <div class="studio-status-left">
+        <span id="studio-state" role="status">状态：就绪</span>
+        <span id="studio-content-status" class="studio-content-status"></span>
+        <span id="studio-page-status" class="studio-content-status" hidden></span>
+      </div>
+      <span>AutoFlow Studio</span>
+    </footer>
 
     <div id="impact-confirm-modal" class="impact-confirm-modal hidden" role="presentation" aria-hidden="true">
       <section class="impact-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="impact-confirm-title">

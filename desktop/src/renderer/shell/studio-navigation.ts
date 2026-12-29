@@ -52,7 +52,6 @@ function installRailResize(rail: HTMLElement) {
   };
   divider.onpointermove = event => {
     if (divider.hasPointerCapture(event.pointerId)) resize(start + event.clientX);
-    else divider.style.setProperty('--grip-y', `${event.offsetY}px`);
   };
   divider.onkeydown = event => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
@@ -68,6 +67,8 @@ export function createStudioNavigation(show: (id: Destination) => void, writing:
   const rail = document.querySelector<HTMLElement>('#studio-rail')!;
   installRailResize(rail);
   const state = document.querySelector<HTMLElement>('#studio-state')!;
+  const scriptStatus = document.getElementById('studio-content-status')!;
+  const pageStatus = document.getElementById('studio-page-status')!;
   const toggle = document.querySelector<HTMLButtonElement>('#studio-toggle')!;
   const back = document.querySelector<HTMLButtonElement>('#studio-back')!;
   const forward = document.querySelector<HTMLButtonElement>('#studio-forward')!;
@@ -102,6 +103,35 @@ export function createStudioNavigation(show: (id: Destination) => void, writing:
   const history: Destination[] = [];
   let index = -1;
   let pending: Destination | undefined;
+  const statusSources: Partial<Record<Destination, string>> = {
+    soulCalculator: '#soul-count',
+    onmyojiTeamBuilder: '[data-atlas="count"]',
+    duelPrediction: '.duel-prediction-categories',
+    settings: '.settings-nav [role="tablist"]',
+  };
+  let source: HTMLElement | null = null;
+  let pageLabel = '';
+  function refreshStatus() {
+    const detail = (source?.querySelector('[aria-selected="true"]') ?? source)?.textContent?.trim();
+    pageStatus.textContent = detail ? pageLabel + ' · ' + detail : pageLabel;
+  }
+  const observer = new MutationObserver(refreshStatus);
+  function showStatus(id: Destination) {
+    const scripts = id === 'overview' || id === 'write';
+    scriptStatus.hidden = !scripts;
+    pageStatus.hidden = scripts;
+    pageLabel = scripts ? '' : buttons.get(id)?.getAttribute('aria-label') ?? '';
+    const selector = statusSources[id];
+    const next = selector ? document.querySelector<HTMLElement>(selector) : null;
+    if (next !== source) {
+      observer.disconnect();
+      source = next;
+      if (source) observer.observe(source, {
+        childList: true, subtree: true, characterData: true, attributeFilter: ['aria-selected'],
+      });
+    }
+    refreshStatus();
+  }
   function sync(id?: Destination) {
     if (id === 'contentBrowser' || id === 'runConfig' || id === 'runtime') id = 'overview';
     if (id === 'overview' && writing()) id = 'write';
@@ -110,6 +140,7 @@ export function createStudioNavigation(show: (id: Destination) => void, writing:
     if (!pending) queueMicrotask(() => {
       const current = pending!;
       pending = undefined;
+      showStatus(current);
       if (history[index] !== current) {
         history.splice(index + 1, Infinity, current);
         if (history.length > 64) history.shift();
@@ -118,6 +149,13 @@ export function createStudioNavigation(show: (id: Destination) => void, writing:
       back.disabled = index <= 0;
       forward.disabled = index >= history.length - 1;
       buttons.forEach((button, key) => button.setAttribute('aria-pressed', String(key === current)));
+      for (const entry of document.querySelectorAll<HTMLElement>('.titlebar-menu [data-menu-pages]')) {
+        entry.hidden = !entry.dataset.menuPages!.split(' ').includes(current);
+        if (entry.hidden && entry.classList.contains('open')) {
+          entry.classList.remove('open');
+          entry.querySelector('.menu-trigger')?.setAttribute('aria-expanded', 'false');
+        }
+      }
     });
     pending = id;
   }

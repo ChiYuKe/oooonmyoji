@@ -178,9 +178,6 @@
 :root[data-theme="light"] .dock-module {
     background: var(--dock-panel-background, #ededed)
 }
-:root[data-theme="light"] .duel-prediction-divider {
-    background: var(--dock-panel-background, #ededed)
-}
 :root[data-theme="light"] .duel-block-skill {
     border-color: color-mix(in srgb, var(--hero-rarity-ssr, #978055) 50%, var(--border-soft))
 }

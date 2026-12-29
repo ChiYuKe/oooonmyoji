@@ -4,19 +4,19 @@
   color-scheme: dark;
   background: var(--ui-bg); color: var(--ui-text);
   --dark-chrome: var(--ui-panel); --dark-canvas: var(--ui-bg); --dark-header: var(--ui-surface);
-  --dark-selection: #283f59; --dark-selection-text: var(--ui-focus);
-  --ui-bg: #1b2029; --ui-panel: #202630; --ui-field: #161b23;
-  --ui-surface: #293240; --ui-hover: #343f50; --ui-selected: var(--dark-selection);
-  --ui-line: #323b49; --ui-text: #e2e8f2; --ui-muted: #a3afc2;
-  --ui-danger: #ed9098; --ui-focus: #76baff;
+  --dark-selection: #3c3c3f; --dark-selection-text: #f5f5f6;
+  --ui-bg: #151517; --ui-panel: #1b1b1c; --ui-field: #121214;
+  --ui-surface: #2c2c2e; --ui-hover: #343537; --ui-selected: var(--dark-selection);
+  --ui-line: #353538; --ui-text: #e5e5e7; --ui-muted: #adaeb2;
+  --ui-danger: #ed9098; --ui-focus: #91bfea;
   --ui-selected-text: var(--dark-selection-text); --ui-on-primary: var(--ui-bg);
-  --ui-tooltip-bg: #353941; --ui-tooltip-text: #eeeeee;
+  --ui-tooltip-bg: #303032; --ui-tooltip-text: #eeeeee;
   --ui-tooltip-shadow: 0 4px 14px #0005;
   --bg: var(--dark-canvas); --surface: var(--ui-panel); --surface-raised: var(--ui-surface); --surface-hover: var(--ui-hover);
-  --panel: var(--ui-panel); --panel-2: var(--ui-surface); --border: #50545d; --border-soft: var(--ui-line);
+  --panel: var(--ui-panel); --panel-2: var(--ui-surface); --border: #49494c; --border-soft: var(--ui-line);
   --text: var(--ui-text); --fg: var(--ui-text); --muted: var(--ui-muted); --status: var(--dark-chrome);
   --blue: var(--ui-focus); --blue-strong: var(--dark-selection-text); --accent: var(--ui-focus);
-  --button: #3e4652; --button-hover: #4c5665;
+  --button: #39393c; --button-hover: #48484b;
   --green: #8bc6a4; --red: #ed9098; --yellow: #dbbc7e;
   --hero-rarity-ur: #e6a0b6; --hero-rarity-sp: #e4ab80; --hero-rarity-ssr: #dbbc7e;
   --hero-rarity-sr: #baa5df; --hero-rarity-r: #8ebfdb; --hero-rarity-n: #b3b8bf;
@@ -126,9 +126,24 @@
   --vscode-editor-background: var(--light-canvas); --vscode-sideBar-background: var(--ui-panel);
   --vscode-editorWidget-background: var(--ui-surface); --vscode-panel-border: var(--border);
   --vscode-foreground: var(--ui-text); --vscode-descriptionForeground: var(--ui-muted);
-  --vscode-input-background: #fff; --vscode-list-hoverBackground: var(--ui-hover);
+  --vscode-input-background: var(--ui-field); --vscode-list-hoverBackground: var(--ui-hover);
   --vscode-list-activeSelectionBackground: var(--light-selection); --vscode-menu-background: var(--ui-panel);
   --vscode-menu-selectionBackground: var(--light-selection);
+}
+:root[data-theme="light"][data-palette="cream"] {
+  --light-chrome: #f2ebde; --light-canvas: #f1ebdf; --light-header: #f8f2e7;
+  --light-selection: #eadcc5; --light-selection-text: #654724;
+  --ui-bg: #f6f1e7; --ui-panel: #fffbf3; --ui-field: #fffdf8;
+  --ui-surface: #f3ecdf; --ui-hover: #eee4d4; --ui-selected: var(--light-selection);
+  --ui-line: #e1d7c6; --ui-text: #39342e; --ui-muted: #70665b;
+  --ui-danger: #a63e46; --ui-focus: #885921; --accent: var(--ui-focus);
+  --ui-tooltip-bg: #fffdf8; --ui-tooltip-text: #3b3b3b;
+  --panel: var(--ui-panel); --panel-2: var(--ui-surface); --border: #cec0aa; --border-soft: var(--ui-line);
+  --hero-rarity-sr: #7550a4; --hero-rarity-r: #27698f; --hero-rarity-n: #70665b;
+  --wire: #998b77; --grid: rgba(67,86,103,.045);
+  --content-folder-icon: #515b64; --content-folder-tile: #efe6d6;
+  --content-file-icon: #53616c; --content-file-tile: #f4ecde;
+  --content-selection-border: #515a61; --content-selection-tile: #e8dcc8; --content-selection-text: #171b1e;
 }
 :root[data-theme="light"] .ui-segmented .ui-segment.active { color: #252525; }
 :root[data-theme="light"] .ui-checkbox { border-color: #929292; }
@@ -145,7 +160,7 @@
   --dv-activegroup-hiddenpanel-tab-background-color: var(--light-chrome);
   --dv-inactivegroup-hiddenpanel-tab-background-color: var(--light-chrome);
   --dock-panel-background: var(--ui-panel); --dock-panel-header-background: var(--ui-panel);
-  --dv-tab-divider-color: var(--ui-line); --dv-separator-border: #c8d0d7;
+  --dv-tab-divider-color: var(--ui-line); --dv-separator-border: var(--border);
   --dv-floating-titlebar-background-color: var(--light-chrome); --dv-floating-border: 1px solid var(--border);
   --dv-activegroup-visiblepanel-tab-color: #29343e; --dv-inactivegroup-visiblepanel-tab-color: #465460;
   --dv-activegroup-hiddenpanel-tab-color: #5e6b76; --dv-inactivegroup-hiddenpanel-tab-color: #5e6b76;
@@ -187,7 +202,7 @@
 :root[data-theme="light"] :is(.ui-input, .ui-dropdown-button) { background: var(--ui-field); color: var(--ui-text); }
 :root[data-theme="light"] .ui-dropdown-button { box-shadow: inset 0 0 0 1px #dde4e9; }
 :root[data-theme="light"] .ui-dropdown-button:hover:not(:disabled) { background: #f7fafc; }
-:root[data-theme="light"] .ui-segmented .ui-segment.active { background: var(--ui-selected); color: #31546e; }
+:root[data-theme="light"] .ui-segmented .ui-segment.active { background: var(--ui-selected); color: var(--ui-selected-text); }
 :root[data-theme="light"] :is(.ui-section-header, .source-tabs, #topbar) { background: var(--light-header); }
 :root[data-theme="light"] :is(.step-overview:hover, .step-details) { background: #eaf0f4; }
 :root[data-theme="light"] .source-tabs .ui-button.active { background: var(--light-selection); color: var(--light-selection-text); }

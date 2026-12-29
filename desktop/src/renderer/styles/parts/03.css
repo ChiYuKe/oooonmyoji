@@ -42,31 +42,22 @@
   color: var(--muted);
   font-size: 12px;
 }
-.team-builder-categories, .team-builder-content-body {
+.team-builder-content-body {
   min-width: 0;
   min-height: 0;
   overflow: auto;
 }
-.team-builder-categories { display: flex; flex-direction: column; gap: 6px; padding: 8px 6px; }
-.team-builder-category {
-  width: 100%;
-  min-height: 30px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-.team-builder-category[aria-current="page"] { background: var(--vscode-list-activeSelectionBackground, var(--surface-raised)); }
-.shikigami-atlas { display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow: hidden; background: var(--dock-panel-background, var(--surface)); container-type: inline-size; }
+.shikigami-atlas { display: flex; flex-direction: column; gap: 12px; padding: 10px 12px 12px; overflow: hidden; background: var(--dock-panel-background, var(--surface)); container-type: inline-size; }
 .shikigami-atlas button, .shikigami-atlas input { font: inherit; font-size: 12px; color: var(--text); }
 .shikigami-atlas button { cursor: pointer; background: var(--surface); border: 1px solid var(--border-soft); border-radius: 4px; }
 .shikigami-atlas button:hover { background: var(--surface-hover); }
 .shikigami-atlas button[aria-pressed="true"] { border-color: var(--content-selection-frame); background: var(--content-selection-surface); color: var(--content-selection-text); }
 .shikigami-atlas button:focus-visible, .shikigami-atlas input:focus-visible { outline: 2px solid var(--ui-focus, var(--blue)); outline-offset: 2px; }
-.shikigami-atlas-toolbar { display: flex; align-items: center; gap: 14px; flex: none; }
+.shikigami-atlas-toolbar { display: flex; align-items: center; gap: 14px; flex: none; border-bottom: 1px solid var(--border-soft); padding-bottom: 10px; }
+.shikigami-atlas-toolbar h2 { margin: 0; font-size: 14px; white-space: nowrap; }
+.shikigami-atlas-browser { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow: auto; }
+.shikigami-atlas-browser .shikigami-atlas-list { flex: 1 0 160px; }
+.shikigami-atlas-warehouse > button { min-height: 28px; padding-inline: 10px; }
 .shikigami-atlas-search { display: flex; align-items: center; gap: 9px; flex: 0 1 260px; min-width: 160px; padding: 7px 10px; border: 1px solid transparent; border-radius: 4px; background: var(--surface-raised); color: var(--muted); box-shadow: 0 2px 5px rgba(0,0,0,.2), 0 1px 2px rgba(0,0,0,.12); transition: background-color 120ms ease; }
 .shikigami-atlas-search:hover, .shikigami-atlas-search:focus-within { background: var(--surface-hover); }
 .shikigami-atlas-search input { width: 100%; min-width: 0; border: 0; background: transparent; padding: 0; }
@@ -110,7 +101,7 @@
 .shikigami-atlas-rarities button { min-width: 48px; height: 29px; padding: 4px 12px; border-color: transparent; background: var(--surface-raised); color: color-mix(in srgb, var(--text) 85%, var(--muted)); box-shadow: 0 2px 5px rgba(0,0,0,.2), 0 1px 2px rgba(0,0,0,.12); transition: background-color 120ms ease; }
 .shikigami-atlas .shikigami-atlas-rarities button[aria-pressed="true"], .shikigami-atlas .shikigami-atlas-rarities button:active { border-color: transparent; background: var(--ui-selected, var(--surface-hover)); color: var(--content-selection-text); font-weight: 500; }
 .shikigami-atlas-rarities button:focus-visible { outline: none; background: var(--ui-selected, var(--surface-hover)); text-decoration: underline; text-underline-offset: 3px; }
-.shikigami-atlas-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; flex: 1; min-height: 0; }
+.shikigami-atlas-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 25%, 420px); gap: 12px; flex: 1; min-height: 0; }
 .shikigami-atlas-list { min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
 .shikigami-atlas-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; padding: 10px; align-content: start; }
 .shikigami-atlas-card { min-width: 0; text-align: center; }
@@ -166,8 +157,8 @@
 .shikigami-skill-extra > div { padding: 8px 12px; border-top: 1px solid var(--border-soft); }
 @media (prefers-reduced-motion: reduce) { .shikigami-skill-buttons button { transition: none; } }
 @container (max-width: 650px) {
-  .shikigami-atlas-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
-  .shikigami-atlas-detail { order: -1; padding: 12px; max-height: 340px; }
+  .shikigami-atlas-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; }
+  .shikigami-atlas-detail { order: -1; padding: 12px; }
   .shikigami-atlas-detail-heading .soul-picker-portrait { width: 44px; height: 44px; }
   .shikigami-atlas-detail-heading h2 { font-size: 14px; margin-top: 4px; }
   .shikigami-atlas-stats { gap: 10px 14px; padding: 10px 0; margin-top: 10px; }
@@ -210,7 +201,12 @@
   --dv-floating-box-shadow: 0 14px 34px rgba(0, 0, 0, .58);
 }
 .onmyoji-dockview .dv-groupview { border: 0; }
-.onmyoji-dockview .dv-split-view-container.dv-horizontal > .dv-view-container > .dv-view:not(:first-child)::before { width: 3px; }
+.onmyoji-dockview .dv-split-view-container.dv-horizontal > .dv-view-container > .dv-view:not(:first-child)::before {
+  width: 3px;
+  top: 0;
+  height: 100%;
+  border-radius: 999px;
+}
 .onmyoji-dockview .dv-split-view-container.dv-vertical > .dv-view-container > .dv-view:not(:first-child)::before { height: 3px; }
 .onmyoji-dockview .dv-split-view-container.dv-horizontal > .dv-sash-container > .dv-sash,
 .dockview-popout-host .dv-split-view-container.dv-horizontal > .dv-sash-container > .dv-sash { width: 8px; }
@@ -229,7 +225,13 @@
   transition: opacity .08s ease-out;
 }
 .onmyoji-dockview .dv-split-view-container.dv-horizontal > .dv-sash-container > .dv-sash:not(.dv-disabled)::after,
-.dockview-popout-host .dv-split-view-container.dv-horizontal > .dv-sash-container > .dv-sash:not(.dv-disabled)::after { top: 0; bottom: 0; left: 2px; width: 3px; }
+.dockview-popout-host .dv-split-view-container.dv-horizontal > .dv-sash-container > .dv-sash:not(.dv-disabled)::after {
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 3px;
+  border-radius: 999px;
+}
 .onmyoji-dockview .dv-split-view-container.dv-vertical > .dv-sash-container > .dv-sash:not(.dv-disabled)::after,
 .dockview-popout-host .dv-split-view-container.dv-vertical > .dv-sash-container > .dv-sash:not(.dv-disabled)::after { left: 0; right: 0; top: 2px; height: 3px; }
 .onmyoji-dockview .dv-split-view-container .dv-sash-container .dv-sash:not(.dv-disabled):hover::after,

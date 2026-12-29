@@ -148,36 +148,76 @@ select option:checked { color: #fff; }
 .dock-module { display: flex; flex-direction: column; overflow: hidden; background: var(--dock-panel-background, #242424); }
 .onmyoji-team-builder-module {
   display: grid;
-  grid-template-columns: minmax(0, var(--team-builder-sidebar-width, 15%)) 5px minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
-.team-builder-sidebar, .team-builder-content {
-  display: grid;
-  grid-template-rows: 30px minmax(0, 1fr);
-  min-width: 0;
-  min-height: 0;
-}
-.team-builder-resizer { -webkit-app-region: no-drag; }
 .duel-prediction-module {
   display: grid;
-  grid-template-columns: minmax(120px, clamp(120px, 9vw, 200px)) 5px minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   background: var(--dock-panel-background, var(--surface));
 }
-.duel-prediction-sidebar, .duel-prediction-main {
+.duel-prediction-main {
   display: grid;
-  grid-template-rows: 30px minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
 }
 .duel-prediction-main { container-type: inline-size; }
-.duel-prediction-divider { background: var(--dock-panel-background, #242424); border-left: 1px solid var(--border-soft); border-right: 1px solid var(--border-soft); }
-.duel-prediction-categories { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow: auto; padding: 8px 6px; }
-.duel-prediction-category { width: 100%; min-height: 30px; padding: 0 10px; border: 0; border-radius: 3px; background: var(--vscode-list-activeSelectionBackground, var(--surface-raised)); color: var(--text); text-align: left; font: inherit; }
-.duel-prediction-category[aria-selected="false"] { background: transparent; }
+.duel-prediction-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px 0;
+  --duel-shadow: 0 2px 5px #0003, 0 1px 2px #0002;
+}
+.duel-prediction-categories {
+  display: flex;
+  min-width: 0;
+  padding: 2px;
+  gap: 2px;
+  overflow-x: auto;
+  border: 1px solid var(--border-soft);
+  border-radius: 7px;
+  background: var(--surface);
+}
+.duel-prediction-category {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: none;
+  min-width: 94px;
+  height: 31px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.duel-prediction-category svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.duel-prediction-category[aria-selected="true"] {
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: 0 1px 2px #0002;
+}
+.duel-prediction-category[aria-selected="true"] svg { color: var(--studio-accent, var(--ui-focus, var(--blue))); }
 .duel-prediction-category[aria-selected="false"]:hover { background: var(--surface-hover); }
 .duel-prediction-category:focus-visible { outline: 1px solid var(--ui-focus, var(--blue)); outline-offset: -1px; }
 .duel-prediction-main > [role="tabpanel"] { min-width: 0; min-height: 0; overflow: auto; }
 .duel-prediction-main > [role="tabpanel"][hidden] { display: none !important; }
-.duel-prediction-content { min-height: 0; padding: 18px; }
+.duel-prediction-content { min-height: 0; padding: 12px; }
 .duel-live { display: grid; gap: 12px; }
 .duel-live-rosters { display: grid; gap: 12px; }
 .duel-team-heading-actions { display: flex; align-items: center; gap: 6px; }

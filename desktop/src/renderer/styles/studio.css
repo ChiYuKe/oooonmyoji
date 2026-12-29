@@ -30,23 +30,30 @@
   outline: none;
   -webkit-app-region: no-drag;
 }
-/* Tooltip hosts suppress pseudo-elements, so the grip is a real child. */
-#studio-divider > span {
-  position: absolute;
-  top: clamp(24px, var(--grip-y, 50%), 100% - 24px);
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 3px;
-  height: 36px;
-  border-radius: 3px;
-  background: var(--studio-muted);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity .15s;
-}
-#studio-divider:hover > span { opacity: .55; }
-#studio-divider:active > span { opacity: .9; }
+#studio-divider:focus-visible { outline: 1px solid var(--studio-accent); }
 #app:has(#studio-divider:active) { user-select: none; }
+.content-browser-resizer::after,
+:where(.dv-split-view-container > .dv-sash-container > .dv-sash:not(.dv-disabled))::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.content-browser-resizer::after { pointer-events: none; }
+.py-splitter::before,
+.script-browser-divider::before,
+.content-browser-resizer::after,
+.dv-split-view-container > .dv-sash-container > .dv-sash:not(.dv-disabled)::before {
+  --grip-color: color-mix(in srgb, var(--ui-muted, #999) 38%, transparent);
+  --grip-dot: radial-gradient(circle, var(--grip-color) .85px, transparent 1.15px);
+  background:
+    var(--grip-dot) center calc(50% - 5px) / 2px 2px no-repeat,
+    var(--grip-dot) center / 2px 2px no-repeat,
+    var(--grip-dot) center calc(50% + 5px) / 2px 2px no-repeat;
+}
+.dv-split-view-container.dv-vertical > .dv-sash-container > .dv-sash:not(.dv-disabled)::before {
+  background-position: calc(50% - 5px) center, center, calc(50% + 5px) center;
+}
 #app .custom-titlebar { grid-area: bar; background: var(--studio-panel); }
 #app .workbench-frame-shell {
   grid-area: frame;
@@ -122,6 +129,9 @@
 #app .titlebar-account .titlebar-account-icon { color: var(--studio-muted); width: 16px; height: 16px; }
 #app .titlebar-dropdown { top: 100%; width: 242px; padding: 5px; border-radius: var(--ui-menu-radius); background: var(--studio-panel); border: 0; box-shadow: var(--ui-menu-shadow); }
 #app .titlebar-dropdown button { height: 31px; border-radius: var(--ui-control-radius); color: var(--studio-text); }
+#app .titlebar-menu [hidden] { display: none; }
+#app .titlebar-dropdown button:disabled { opacity: .45; }
+#app .menu-script-name { padding: 6px 11px; font-size: 11px; color: var(--studio-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #app .titlebar-dropdown button:enabled:is(:hover,:focus-visible) { background: var(--studio-selected); color: var(--ui-selected-text); }
 #app .window-control { width: 46px; height: 34px; }
 #app .window-control svg { width: 14px; height: 14px; stroke-width: 1.7; }
@@ -155,6 +165,8 @@
   white-space: nowrap;
 }
 .studio-content-status:empty { display: none; }
+#app:has(#studio-page-status:not([hidden])) #soul-count { display: none; }
+.soul-result-count > .soul-note { margin-left: auto; }
 .studio-status > span:last-child { flex: 0 0 auto; }
 #studio-state[data-state=running] { color: var(--studio-accent); }
 #studio-state[data-state=failed] { color: var(--ui-danger); }
@@ -185,3 +197,94 @@
   box-shadow: inset 0 -2px var(--studio-accent); font-weight: 600;
 }
 #workbench-frame .dv-tab .dv-default-tab { font-size: 14px; }
+/* The outer Dockview strip doubles as the window title bar. Nested docks keep their tabs. */
+.dockview-popout-host:has(.dv-groupview-popout > .dv-tabs-and-actions-container:not(.dv-hidden)) {
+  --window-bar: 40px;
+  --window-button: clamp(32px, 6vw, 44px);
+  .popout-titlebar {
+    position: fixed;
+    inset: 0 0 auto auto;
+    height: var(--window-bar);
+    z-index: 10;
+    padding: 0;
+    background: transparent;
+    border: 0;
+  }
+  .popout-title { display: none; }
+  .popout-window-controls button { width: var(--window-button); }
+  .popout-window-controls svg { width: 15px; height: 15px; }
+  .dv-popout-window { top: 0 !important; height: 100vh !important; }
+  .dv-groupview-popout > .dv-tabs-and-actions-container {
+    --dv-tabs-and-actions-container-height: var(--window-bar);
+    height: var(--window-bar);
+    padding: 0 calc(4 * var(--window-button) + 16px) 0 8px;
+    border-bottom: 1px solid var(--ui-line) !important;
+    background: var(--ui-panel);
+    -webkit-app-region: drag;
+  }
+  .dv-groupview-popout > .dv-tabs-and-actions-container .dv-tab {
+    -webkit-app-region: no-drag;
+    height: 100%;
+    font-size: 13px;
+  }
+  .dv-groupview-popout > .dv-single-tab .dv-tab.dv-active-tab {
+    color: var(--ui-text);
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    font-weight: 600;
+  }
+  .dv-groupview-popout > .dv-single-tab .dv-default-tab-action { opacity: 0; }
+  .dv-groupview-popout > .dv-single-tab .dv-tab:is(:hover,:focus-within) .dv-default-tab-action { opacity: 1; }
+  .dv-groupview-popout > .dv-tabs-and-actions-container :is(button, .dv-tabs-overflow-dropdown-default) { -webkit-app-region: no-drag; }
+  .dv-groupview-popout > .dv-single-tab .dv-default-tab::before {
+    content: "";
+    width: 8px;
+    height: 15px;
+    margin-right: 9px;
+    background: radial-gradient(circle, var(--ui-muted) 1px, transparent 1.2px) center / 4px 5px;
+    opacity: .65;
+  }
+}
+
+.dockview-popout-host #module-soul-calculator {
+  grid-template-rows: minmax(0, 1fr);
+  > .team-builder-pane-header { display: none; }
+  .soul-calculator { padding: 14px 16px 0; gap: 12px; overflow: auto; }
+  .soul-source { border: 0; padding: 0; }
+  .soul-toolbar, .soul-filters { row-gap: 8px; }
+  .soul-toolbar :is(button, select), .soul-filters > button, .soul-search-field {
+    min-height: 32px;
+    border: 1px solid var(--ui-line);
+    border-radius: 6px;
+    box-shadow: none;
+    font-size: 12px;
+  }
+  .soul-search-field { background: var(--ui-bg); }
+  .soul-status-area { font-size: 12px; }
+  .soul-status-area :empty:not(progress) { display: none; }
+  .soul-status-area .soul-fetch-hint { color: var(--ui-muted); }
+  .soul-source:has(#soul-instance option[value=""]:checked) .soul-fetch-hint { display: none; }
+  .soul-results { background: var(--ui-bg); border-radius: 8px; }
+  .soul-empty:not([hidden]) {
+    min-height: 100%;
+    align-content: center;
+    gap: 14px;
+    font-size: 14px;
+    color: var(--ui-text);
+  }
+  .soul-empty::before {
+    content: "";
+    width: 44px;
+    height: 44px;
+    background: var(--ui-muted);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.3' stroke-linejoin='round'%3E%3Cpath d='m2 7 10-5 10 5-10 5zM2 7v10l10 5 10-5V7M12 12v10M7 4.5l10 5'/%3E%3C/svg%3E") center / contain no-repeat;
+    opacity: .7;
+  }
+  .soul-result-count { border: 0; padding-bottom: 10px; }
+  @media (max-width: 620px) {
+    .soul-calculator { padding: 10px 10px 0; }
+    .soul-sort-controls { margin-left: 0; }
+    #soul-instance { flex-basis: calc(100% - 90px); max-width: none; }
+  }
+}

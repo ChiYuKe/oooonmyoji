@@ -6,7 +6,7 @@ const path = require('node:path');
 const base = path.join(__dirname, '..');
 const read = file => { const filename = path.join(base, file); if (file.startsWith('src/renderer/') && file.endsWith('.html')) return readExpandedHtml(filename); if (file === 'src/renderer/styles/workbench.css') return readExpandedCss(filename); return fs.readFileSync(filename, 'utf8'); };
 
-test('「御魂配装」注册为工作台可停靠面板（与设置/概览同层），并配了窗口菜单项', () => {
+test('「御魂配装」注册为工作台可停靠面板（与设置/概览同层），并配了工具菜单项', () => {
   const docking = read('src/renderer/shell/docking/index.ts');
   // 面板 id 进入 WorkbenchPanelId 联合类型，定义里带模块元素与默认停靠位置。
   assert.match(docking, /export type WorkbenchPanelId = [^;]*'soulOptimizer'[^;]*SharedDockPanelId;/);
@@ -14,10 +14,10 @@ test('「御魂配装」注册为工作台可停靠面板（与设置/概览同�
   assert.match(docking, /moduleElementId: 'module-soul-optimizer'/);
   assert.match(docking, /reference: 'soulCalculator',\s*direction: 'within'/);
   const html = read('src/renderer/index.html');
-  // 模块元素放进工作台模块仓库；窗口菜单里可开关它。
+  // 模块元素放进工作台模块仓库；工具菜单提供唯一入口。
   assert.match(html, /<section id="module-soul-optimizer" class="dock-module soul-optimizer-module" aria-label="御魂配装"><\/section>/);
-  assert.match(html, /data-workbench-panel="soulOptimizer"[^>]*><span>御魂配装<\/span>/);
-  assert.match(html, /扩展<\/button>[\s\S]*?data-app-command="soulOptimizer"[^>]*><span>御魂配装<\/span>/);
+  assert.doesNotMatch(html, /data-workbench-panel="soulOptimizer"[^>]*><span>御魂配装<\/span>/);
+  assert.match(html, /工具<\/button>[\s\S]*?data-app-command="soulOptimizer"[^>]*><span>御魂配装<\/span>/);
   const main = read('src/renderer/app/bootstrap.ts');
   assert.match(main, /button\.dataset\.appCommand === 'soulOptimizer'\) soulOptimizer\.open\(\)/);
   assert.match(main, /openCalculator: openSoulCalculator/);

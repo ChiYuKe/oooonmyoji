@@ -143,13 +143,13 @@ test('every palette persists, synchronizes and retains the appropriate base styl
   const host={getTheme:()=>persisted,setTheme:value=>{persisted=value;for(const fn of listeners)fn(value);return value;},onThemeChanged:fn=>{listeners.add(fn);return()=>listeners.delete(fn);}};
   const first=themeWindow(host); const second=themeWindow(host);
   const html=readExpandedHtml(path.join(root,'src/renderer/index.html'));
-  for(const id of ['dark','graphite','warm','contrast','pink','light']) {
+  for(const id of ['dark','graphite','warm','contrast','pink','cream','light']) {
     assert(html.includes('value="'+id+'"'));
     assert.equal(first.win.StudioTheme.set(id),true);
     assert.equal(second.win.StudioTheme.get(),id);
     assert.equal(second.doc.documentElement.dataset.palette,id);
-    assert.equal(second.doc.documentElement.dataset.theme,['light','pink'].includes(id)?'light':'dark');
-    assert.equal(second.doc.documentElement.style.colorScheme,['light','pink'].includes(id)?'light':'dark');
+    assert.equal(second.doc.documentElement.dataset.theme,['light','pink','cream'].includes(id)?'light':'dark');
+    assert.equal(second.doc.documentElement.style.colorScheme,['light','pink','cream'].includes(id)?'light':'dark');
     assert.equal(themeWindow(host).win.StudioTheme.get(),id);
     const store={}; const preview=themeWindow(null,store);
     preview.win.StudioTheme.set(id);
@@ -160,7 +160,7 @@ test('every palette persists, synchronizes and retains the appropriate base styl
   assert.equal(themeWindow(null,{'onmyoji-studio.appearance':'removed-theme'}).win.StudioTheme.get(),'dark');
 });
 
-test('studio, native backgrounds and settings previews follow all six palettes',()=>{
+test('studio, native backgrounds and settings previews follow all palettes',()=>{
   const native = require('../dist-electron/shared/appearance.js');
   const styles = new Map();
   for (const file of ['public/theme/theme.css','public/settings/settings.css','src/renderer/styles/studio.css']) {

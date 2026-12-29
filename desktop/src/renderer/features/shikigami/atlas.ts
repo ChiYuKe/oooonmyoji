@@ -19,11 +19,15 @@ type OwnershipApi = Pick<StudioApi, 'listHeroInstances' | 'loadHeroOwnership' | 
 export function installShikigamiAtlas(root: HTMLElement, api?: OwnershipApi): () => void {
   const doc = root.ownerDocument;
   const heroes = [...soulCatalog.heroes].sort((a, b) => b.rarity - a.rarity || a.id - b.id);
-  root.innerHTML = `<div class="shikigami-atlas-toolbar"><label class="shikigami-atlas-search"><span aria-hidden="true">⌕</span><input type="search" placeholder="搜索式神名称或拼音" aria-label="搜索图鉴式神" data-atlas="search"></label><span data-atlas="count" role="status" aria-live="polite"></span><button type="button" data-atlas="share">分享</button></div>
+  root.innerHTML = `<header class="shikigami-atlas-toolbar"><h2>式神图鉴</h2><label class="shikigami-atlas-search"><span aria-hidden="true">⌕</span><input type="search" placeholder="搜索式神名称或拼音" aria-label="搜索图鉴式神" data-atlas="search"></label><span data-atlas="count" role="status" aria-live="polite"></span><button type="button" data-atlas="share">分享</button></header>
+    <div class="shikigami-atlas-layout">
+    <section class="shikigami-atlas-browser" aria-label="式神列表">
     <div class="shikigami-atlas-warehouse"><label>模拟器实例 <select data-atlas="instance" aria-label="仓库检测实例"></select></label><button type="button" data-atlas="refresh">刷新实例</button><button type="button" data-atlas="detect">仓库检测</button><button type="button" data-atlas="cancel" hidden>取消检测</button><span>请先在游戏中切到「式神录」，等待式神列表加载完成。</span></div>
     <p class="shikigami-atlas-ownership-status" data-atlas="ownership-status" role="status" aria-live="polite"></p>
     <nav class="shikigami-atlas-rarities" aria-label="按式神稀有度筛选" data-atlas="rarities"></nav>
-    <div class="shikigami-atlas-layout"><div class="shikigami-atlas-list" data-atlas="list"><div class="shikigami-atlas-cards" data-atlas="cards"></div></div><aside class="shikigami-atlas-detail" data-atlas="detail" aria-label="式神属性与技能"></aside></div>`;
+    <div class="shikigami-atlas-list" data-atlas="list"><div class="shikigami-atlas-cards" data-atlas="cards"></div></div>
+    </section>
+    <aside class="shikigami-atlas-detail" data-atlas="detail" aria-label="式神属性与技能"></aside></div>`;
   const termView = installShikigamiSkillTerms(root);
   const ownedDetail = installShikigamiOwnedDetail(root, api?.loadHeroBasePanel ? request => api.loadHeroBasePanel!(request) : undefined, api);
   const shareView = installShikigamiShare(root, heroes, api?.saveCanvas ? request => api.saveCanvas!(request) : undefined,

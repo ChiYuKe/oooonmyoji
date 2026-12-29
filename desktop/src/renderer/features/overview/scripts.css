@@ -221,7 +221,13 @@
 .py-source .cm-editor .cm-cursor { border-color: var(--text); }
 .py-source .cm-editor :is(.cm-activeLine,.cm-activeLineGutter) { background: var(--surface-raised); }
 .py-source .cm-editor .cm-gutters { color:var(--muted); background: var(--bg); border-right: 1px solid var(--border-soft); }
-.py-source .cm-editor.cm-focused .cm-selectionBackground,.py-source .cm-editor .cm-selectionBackground { background: color-mix(in srgb, var(--blue) 40%, transparent); }
+/* CodeMirror's focused selection rule has higher specificity than the editor theme. */
+.py-source .cm-editor .cm-selectionBackground {
+  background-color: color-mix(in srgb, var(--blue) 15%, transparent) !important;
+}
+.py-source .cm-editor.cm-focused .cm-selectionBackground {
+  background-color: color-mix(in srgb, var(--blue) 28%, transparent) !important;
+}
 .py-source .cm-editor :is(.cm-tooltip,.cm-panels) { color:var(--text); background: var(--surface); border-color:var(--border); }
 .py-source .cm-editor .cm-tooltip {
   border: 1px solid var(--border);
@@ -586,12 +592,16 @@
 .py-splitter { display: none; }
 .py-writing > .py-splitter {
   display: block; position: relative; flex: 0 0 6px; align-self: stretch;
-  background: var(--border); cursor: col-resize; touch-action: none; user-select: none;
+  cursor: col-resize; touch-action: none; user-select: none;
 }
 .py-splitter::before {
   content: ""; position: absolute; inset: 0 -3px; z-index: 1;
 }
-.py-writing > .py-splitter:is(:hover, :active) {
+.py-writing > .py-splitter::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: var(--border); border-radius: 999px;
+}
+.py-writing > .py-splitter:is(:hover, :active)::after {
   background: var(--studio-accent, var(--blue));
 }
 /* Shared semantic icon tones for runnable scripts and helper modules. */

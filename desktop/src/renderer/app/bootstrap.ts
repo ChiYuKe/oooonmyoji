@@ -10,7 +10,6 @@ import { createSettingsPanel } from '../features/settings/panel';
 import { installTitlebarMenuBar } from '../shell/titlebar-menus';
 import { createStudioNavigation } from '../shell/studio-navigation';
 import { installTeamBuilderPages } from '../features/shikigami/atlas';
-import { installTeamBuilderResizer } from '../features/souls/components/team-builder-layout';
 import { installDuelPredictionPanel } from '../features/duel/prediction/view';
 import { installDuelLive } from '../features/duel/live/view';
 import { installSoulCalculator } from '../features/souls/calculator/index';
@@ -26,7 +25,7 @@ const api = window.onmyoji;
 const desktopIcons = { ArrowLeft, ChevronDown, Copy, LayoutGrid, List, Minus, Play, RefreshCw, Search, Square, X };
 const runtimeLogFrame = document.querySelector<HTMLIFrameElement>('#runtime-log-frame')!;
 let workbenchFrame: WorkbenchFrameController | undefined;
-const navigation = createStudioNavigation(id => {
+function showPage(id: WorkbenchPanelId | 'write'): void {
   if (id === 'settings') settings.openSettingsPanel();
   else if (id === 'write' || id === 'overview') {
     workbenchFrame?.show('overview');
@@ -34,7 +33,8 @@ const navigation = createStudioNavigation(id => {
     workbenchFrame?.setWriting(scriptPanel.isWriting());
     navigation.sync('overview');
   } else workbenchFrame?.show(id);
-}, () => scriptPanel.isWriting());
+}
+const navigation = createStudioNavigation(showPage, () => scriptPanel.isWriting());
 const scriptPanel = createScriptPanel(api,
   message => showToast(message, true),
   () => workbenchFrame?.show('overview'),
@@ -101,12 +101,10 @@ function updateRuntimeState(event: RuntimeStateEvent): void {
 
 function updateMaximizedState(maximized: boolean): void {
   const button = document.querySelector<HTMLButtonElement>('#window-maximize')!;
-  const menuButton = document.querySelector<HTMLButtonElement>('#menu-window-maximize')!;
   button.title = maximized ? '还原' : '最大化';
   button.setAttribute('aria-label', maximized ? '还原' : '最大化');
   button.classList.toggle('maximized', maximized);
   button.innerHTML = `<i data-lucide="${maximized ? 'copy' : 'square'}"></i>`;
-  menuButton.firstElementChild!.textContent = maximized ? '还原' : '最大化';
   createIcons({ icons: desktopIcons, root: button });
 }
 
@@ -118,7 +116,10 @@ function closeTitlebarMenus(): void {
 }
 
 function updateDockMenuState(): void {
-  navigation.sync(workbenchFrame?.activePanelId());
+  const active = workbenchFrame?.activePanelId();
+  navigation.sync(active);
+  const popout = document.querySelector<HTMLButtonElement>('[data-dock-command="popoutActive"]');
+  if (popout) popout.disabled = !active || active === 'overview';
   document.querySelectorAll<HTMLButtonElement>('[data-workbench-panel]').forEach(button => {
     const open = workbenchFrame?.isOpen(button.dataset.workbenchPanel as WorkbenchPanelId) ?? false;
     button.setAttribute('aria-checked', String(open));
@@ -190,7 +191,6 @@ let disposeSoulCalculator: (() => void) | undefined;
 let disposeSoulOptimizer: (() => void) | undefined;
 let disposeSoulCommunity: (() => void) | undefined;
 let disposeTeamBuilderPages: (() => void) | undefined;
-let disposeTeamBuilderResizer: (() => void) | undefined;
 let disposeDuelPrediction: (() => void) | undefined;
 let disposeDuelLive: (() => void) | undefined;
 
@@ -224,11 +224,6 @@ function bindUi(): void {
   disposeSoulOptimizer = () => { soulWorkspace.dispose(); soulOptimizer.dispose(); speedCalculator.dispose(); };
   disposeSoulCalculator = installSoulCalculator(document.querySelector<HTMLElement>('#team-builder-soul-calculator')!, api, soulOptimizer, speedCalculator);
   disposeTeamBuilderPages = installTeamBuilderPages(document.querySelector<HTMLElement>('#module-onmyoji-team-builder')!, api);
-  disposeTeamBuilderResizer = installTeamBuilderResizer(
-    document.querySelector<HTMLElement>('#module-onmyoji-team-builder')!,
-    document.querySelector<HTMLElement>('#team-builder-resizer')!,
-    api,
-  );
   disposeDuelPrediction = installDuelPredictionPanel(document.querySelector<HTMLElement>('#module-duel-prediction')!);
   disposeDuelLive = installDuelLive(document.querySelector<HTMLElement>('#module-duel-prediction')!);
   document.querySelectorAll<HTMLButtonElement>('[data-python-command]').forEach(button => {
@@ -241,7 +236,11 @@ function bindUi(): void {
   });
   document.querySelectorAll<HTMLElement>('[data-app-command]').forEach((button) => {
     button.addEventListener('click', () => {
-      if (button.dataset.appCommand === 'settings') settings.openSettingsPanel();
+      const command = button.dataset.appCommand;
+      if (command === 'settings' || command === 'overview' || command === 'write') showPage(command);
+      if (command === 'sidebar') document.getElementById('studio-toggle')?.click();
+      if (command === 'soulCommunityUpload' || command === 'upload') workbenchFrame?.showFloating('soulCommunityUpload');
+      if (command === 'calculate' || command === 'community' || command === 'speed') soulWorkspace.show(command);
       if (button.dataset.appCommand === 'visionTest') void openVisionTest();
       if (button.dataset.appCommand === 'liveView') void openLiveView();
       if (button.dataset.appCommand === 'yoloLiveView') void openLiveView(true);
@@ -265,11 +264,12 @@ function bindUi(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-workbench-panel]').forEach((button) => {
     button.addEventListener('click', () => {
       const panelId = button.dataset.workbenchPanel as WorkbenchPanelId;
-      if (panelId === 'settings') {
-        if (workbenchFrame?.isOpen('settings')) workbenchFrame.toggle('settings');
-        else settings.openSettingsPanel();
+      const onTasks = !scriptPanel.isWriting() && document.querySelector<HTMLElement>('.sb-tasks')?.offsetWidth;
+      if (onTasks) workbenchFrame?.toggle(panelId);
+      else {
+        showPage('overview');
+        workbenchFrame?.show(panelId);
       }
-      else if (panelId !== 'overview') workbenchFrame?.toggle(panelId);
     });
   });
   document.querySelectorAll<HTMLButtonElement>('[data-dock-command]').forEach((button) => {
@@ -283,12 +283,6 @@ function bindUi(): void {
     });
   });
   installTitlebarMenuBar(closeTitlebarMenus);
-  document.querySelectorAll<HTMLElement>('[data-window-command]').forEach((button) => {
-    button.addEventListener('click', () => {
-      if (button.dataset.windowCommand === 'minimize') void api.minimizeWindow();
-      if (button.dataset.windowCommand === 'toggleMaximize') void api.toggleMaximizeWindow().then(updateMaximizedState);
-    });
-  });
   document.querySelector('#window-minimize')!.addEventListener('click', () => void api.minimizeWindow());
   document.querySelector('#window-maximize')!.addEventListener('click', async () => updateMaximizedState(await api.toggleMaximizeWindow()));
   document.querySelector('#window-close')!.addEventListener('click', () => void api.closeWindow());
@@ -346,7 +340,6 @@ window.addEventListener('beforeunload', () => {
   stopApproval();
   settings.dispose();
   scriptPanel.dispose();
-  disposeTeamBuilderResizer?.();
   disposeDuelPrediction?.();
   disposeDuelLive?.();
   disposeSoulCalculator?.();

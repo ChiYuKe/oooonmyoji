@@ -127,7 +127,19 @@ app.whenReady().then(async () => {
       const log = output.querySelector('.duel-battle-log'), entries = log.querySelector('ol');
       const bounds = output.getBoundingClientRect(), list = entries.getBoundingClientRect();
       const page = document.getElementById('duel-prediction-page-simulation').getBoundingClientRect();
-      if (getComputedStyle(output).position === 'sticky') {
+      const tabs = [...document.querySelectorAll('.duel-prediction-category')];
+      assert.equal(tabs.length, 3);
+      assert.ok(tabs.every(tab => tab.offsetTop === tabs[0].offsetTop), 'horizontal tabs');
+      if (page.width >= 900) {
+        const teams = document.querySelector('.duel-teams').getBoundingClientRect();
+        assert.ok(bounds.left >= teams.right && Math.abs(bounds.top - teams.top) < 2, 'log beside teams');
+        const panels = document.querySelectorAll('.duel-teams > .duel-team');
+        assert.equal(panels.length, 2);
+        assert.ok(Math.abs(panels[0].clientHeight - panels[1].clientHeight) <= 1, 'equal roster heights');
+        assert.ok(Math.abs(panels[1].getBoundingClientRect().bottom - bounds.bottom) <= 1, 'rosters fill the pane');
+        for (const table of document.querySelectorAll('.duel-teams .duel-roster-scroll')) {
+          assert.ok(table.scrollHeight <= table.clientHeight + 1, 'all rows visible');
+        }
         assert.ok(bounds.bottom <= page.bottom + 1, 'output fits dock height');
         assert.ok(list.bottom <= bounds.bottom + 1, 'log fits panel');
         assert.ok(list.height > 140, 'remaining space is available to log');
@@ -156,6 +168,8 @@ app.whenReady().then(async () => {
   const pause = () => new Promise(r => setTimeout(r, 150));
   const capture = async name => { await pause(); fs.writeFileSync(path.join(out, name), (await win.webContents.capturePage()).toPNG()); };
   await capture('duel-result-layout-fixed.png');
+  win.setContentSize(1453, 934); await pause(); await win.webContents.executeJavaScript('checkPreview()');
+  await capture('duel-result-layout-studio.png');
   for (const height of [850, 1200]) {
     win.setContentSize(1843, height); await pause(); await win.webContents.executeJavaScript('checkPreview()');
   }

@@ -3,6 +3,19 @@ const assert = require('node:assert/strict');
 const {compileSteps, parseSteps, clickDefaults, validateSteps} = require('../dist-test-renderer/renderer/features/overview/step-model.js');
 const {recoverSteps} = require('../dist-test-renderer/renderer/features/overview/recover-steps.js');
 
+test('新步骤直接使用公共库，旧版导入可恢复但不吞掉手写代码', () => {
+  const steps = [{kind:'ocr', text:'确认', retries:1}, {kind:'sync', text:'组队'}, {kind:'sleep', seconds:2}];
+  const source = compileSteps(steps);
+  for (const names of ['Game, Image', 'ScreenTimeout', 'sync']) assert.ok(source.includes(`from autoflow import ${names}`));
+  assert.doesNotMatch(source, /oooonmyoji/);
+  const old = source.replace('from autoflow import sync', 'from src.oooonmyoji.sdk.barrier import sync')
+    .replaceAll('from autoflow import ', 'from src.oooonmyoji.sdk import ').replaceAll('\n', '\r\n');
+  assert.deepEqual(parseSteps(old), steps);
+  assert.deepEqual(recoverSteps(old.replace('sleep(2)', 'sleep(3)')), [...steps.slice(0, 2), {kind:'sleep', seconds:3}]);
+  assert.equal(recoverSteps(old + 'print(42)\n'), undefined);
+  assert.equal(parseSteps(old.replace('import sync', 'import sync as other')), undefined);
+});
+
 function checkEdit(before, after) {
   const source = compileSteps(before).split('\n')[0] + '\n' + compileSteps(after).split('\n').slice(1).join('\n');
   assert.equal(parseSteps(source), undefined);

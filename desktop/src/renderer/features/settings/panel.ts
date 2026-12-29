@@ -1,13 +1,14 @@
 /** Python 工作台的设备发现、调试截图和 OCR 运行环境设置。 */
 
-import type { RuntimeResourceProgress, RuntimeResourceStatus, RuntimeResourceVariantId } from '../../../shared/contracts';
+import type { OcrMode, RuntimeResourceProgress, RuntimeResourceStatus, RuntimeResourceVariantId } from '../../../shared/contracts';
+const modeLabels = { auto: '自动选择', gpu: 'NVIDIA CUDA', directml: '通用 GPU（DirectML）', cpu: 'CPU 通用版' };
 export interface SettingsPanelDeps {
   api: {
     getDebugSettings(): Promise<{ enabled: boolean; annotateScreenshots: boolean }>;
     updateDebugSettings(settings: { enabled: boolean; annotateScreenshots: boolean }): Promise<{ enabled: boolean; annotateScreenshots: boolean }>;
     getRuntimeResourceStatus(): Promise<RuntimeResourceStatus>;
     installRuntimeResources(variant: RuntimeResourceVariantId): Promise<void>;
-    activateRuntimeResources(variant: RuntimeResourceVariantId): Promise<RuntimeResourceStatus>;
+    activateRuntimeResources(variant: OcrMode): Promise<RuntimeResourceStatus>;
     removeRuntimeResources(variant: RuntimeResourceVariantId): Promise<RuntimeResourceStatus>;
     onRuntimeResourceProgress(listener: (event: RuntimeResourceProgress) => void): () => void;
   };
@@ -59,16 +60,36 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelContr
 
   function renderRuntimeResources(value: RuntimeResourceStatus): void {
     runtimeResources.textContent = '';
+    const mode = value.mode ?? value.activeVariant;
+    const auto = document.createElement('article');
+    auto.className = 'runtime-resource-card' + (mode === 'auto' ? ' active' : '');
+    auto.innerHTML = '<span class="runtime-resource-icon">自动</span><span class="runtime-resource-copy"><strong>自动选择（推荐）</strong><small>按 CUDA → DirectML → CPU 的顺序尝试初始化。</small></span><span class="runtime-resource-actions"><button type="button" data-runtime-action="activate" data-variant="auto">切换</button></span>';
+    const backend = value.backend ?? value.activeVariant;
+    const dml = auto.cloneNode(true) as HTMLElement;
+    dml.classList.toggle('active', mode === 'directml');
+    dml.querySelector('.runtime-resource-icon')!.textContent = 'GPU';
+    dml.querySelector('strong')!.textContent = modeLabels.directml + (backend === 'directml' ? ' · 当前使用' : '');
+    dml.querySelector('small')!.textContent = value.directmlReady ? '使用 Windows 默认显卡，支持兼容 DirectX 12 的 AMD、Intel 和 NVIDIA 显卡。' : '当前环境未安装 RapidOCR 和 ONNX Runtime DirectML 组件。';
+    const switchDml = dml.querySelector('button')!;
+    switchDml.dataset.variant = 'directml';
+    switchDml.disabled = resourceBusy || !value.directmlReady;
+    if (mode === 'directml' && value.directmlReady) switchDml.remove();
+    if (mode === 'auto') {
+      auto.querySelector('strong')!.textContent += ' · 当前选择';
+      auto.querySelector('button')!.remove();
+    } else auto.querySelector('button')!.disabled = resourceBusy || !value.variants.some(v => v.ready && v.supported);
+    runtimeResources.appendChild(auto);
+    runtimeResources.appendChild(dml);
     for (const item of value.variants) {
       const card = document.createElement('article');
-      card.className = `runtime-resource-card${value.activeVariant === item.id ? ' active' : ''}${item.supported ? '' : ' unsupported'}`;
+      card.className = `runtime-resource-card${mode === item.id ? ' active' : ''}${item.supported ? '' : ' unsupported'}`;
       const icon = document.createElement('span');
       icon.className = 'runtime-resource-icon';
       icon.textContent = item.id === 'gpu' ? 'GPU' : 'CPU';
       const copy = document.createElement('span');
       copy.className = 'runtime-resource-copy';
       const title = document.createElement('strong');
-      title.textContent = `${item.label}${value.activeVariant === item.id ? ' · 当前使用' : ''}`;
+      title.textContent = `${modeLabels[item.id]}${backend === item.id ? ' · 当前使用' : ''}`;
       const description = document.createElement('small');
       description.textContent = item.description;
       const meta = document.createElement('em');
@@ -78,18 +99,20 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelContr
       copy.append(title, description, meta);
       const actions = document.createElement('span');
       actions.className = 'runtime-resource-actions';
-      if (!item.ready) {
+      if (!item.ready && !item.downloadBytes) {
+        meta.textContent = item.supportMessage ?? '环境未就绪';
+      } else if (!item.ready) {
         const install = document.createElement('button');
         install.type = 'button'; install.textContent = '安装'; install.dataset.runtimeAction = 'install'; install.dataset.variant = item.id;
         install.disabled = resourceBusy || !item.supported;
         actions.appendChild(install);
-      } else if (value.activeVariant !== item.id) {
+      } else if (mode !== item.id) {
         const activate = document.createElement('button');
         activate.type = 'button'; activate.textContent = '切换'; activate.dataset.runtimeAction = 'activate'; activate.dataset.variant = item.id;
-        activate.disabled = resourceBusy;
+        activate.disabled = resourceBusy || !item.supported;
         actions.appendChild(activate);
         // 本地源码环境只是切换 OCR 设备，不管理下载包；安装包运行时才提供删除入口。
-        if (item.downloadBytes > 0) {
+        if (item.downloadBytes > 0 && value.activeVariant !== item.id) {
           const remove = document.createElement('button');
           remove.type = 'button'; remove.textContent = '删除'; remove.className = 'danger'; remove.dataset.runtimeAction = 'remove'; remove.dataset.variant = item.id;
           remove.disabled = resourceBusy;
@@ -220,7 +243,7 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelContr
       const target = event.target as HTMLElement | null;
       const button = target?.closest<HTMLButtonElement>('[data-runtime-action]');
       const id = button?.dataset.variant;
-      if (!button || (id !== 'cpu' && id !== 'gpu') || resourceBusy) return;
+      if (!button || (id !== 'cpu' && id !== 'gpu' && id !== 'auto' && id !== 'directml') || resourceBusy) return;
       const action = button.dataset.runtimeAction;
       if (action === 'remove' && !window.confirm('删除该运行环境？以后仍可重新下载。')) return;
       void (async () => {
@@ -228,12 +251,12 @@ export function createSettingsPanel(deps: SettingsPanelDeps): SettingsPanelContr
         runtimeProgress.textContent = action === 'install' ? '正在准备下载…' : action === 'activate' ? '正在切换运行环境…' : '正在删除…';
         await refreshRuntimeResources().catch(() => undefined);
         try {
-          if (action === 'install') await api.installRuntimeResources(id);
+          if (action === 'install' && (id === 'cpu' || id === 'gpu')) await api.installRuntimeResources(id);
           else if (action === 'activate') {
             await api.activateRuntimeResources(id);
-            showToast(`已切换到${id === 'gpu' ? 'NVIDIA GPU 加速版' : 'CPU 通用版'}`);
+            showToast(`已切换到${modeLabels[id]}`);
             refreshInstances();
-          } else if (action === 'remove') await api.removeRuntimeResources(id);
+          } else if (action === 'remove' && (id === 'cpu' || id === 'gpu')) await api.removeRuntimeResources(id);
           runtimeProgress.textContent = action === 'install' ? '安装完成，可点击“切换”启用。' : '';
         } catch (error) {
           runtimeProgress.textContent = '';

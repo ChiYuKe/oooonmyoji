@@ -42,7 +42,7 @@ const api: StudioApi = {
   writeLayout: (key, value) => ipcRenderer.send('layout:write', key, value),
   getRuntimeResourceStatus: () => ipcRenderer.invoke('resources:status'),
   installRuntimeResources: (variant: RuntimeResourceVariantId) => ipcRenderer.invoke('resources:install', variant),
-  activateRuntimeResources: (variant: RuntimeResourceVariantId) => ipcRenderer.invoke('resources:activate', variant),
+  activateRuntimeResources: (variant: RuntimeResourceVariantId | 'auto' | 'directml') => ipcRenderer.invoke('resources:activate', variant),
   removeRuntimeResources: (variant: RuntimeResourceVariantId) => ipcRenderer.invoke('resources:remove', variant),
   onRuntimeResourceProgress: (listener) => {
     const wrapped = (_event: Electron.IpcRendererEvent, value: import('../shared/contracts').RuntimeResourceProgress): void => listener(value);

@@ -59,9 +59,7 @@ export class PythonLsp {
     rpc.listen();
     const initial: Record<string, string> = { [`${scripts}__init__.py`]: '' };
     if (this.sdk) {
-      initial[`${root}/src/__init__.py`] = '';
-      initial[`${root}/src/oooonmyoji/__init__.py`] = '';
-      initial[`${root}/src/oooonmyoji/sdk/__init__.pyi`] = this.sdk;
+      initial[`${root}/autoflow/__init__.pyi`] = this.sdk;
     }
     for (const [file, source] of files) initial[scripts + file] = source;
     const initialize = rpc.sendRequest('initialize', {

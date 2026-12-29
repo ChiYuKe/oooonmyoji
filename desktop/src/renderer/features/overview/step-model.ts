@@ -117,7 +117,7 @@ export function validateSteps(steps: Step[]): string | undefined {
 
 export function compileSteps(steps: Step[], locations?: Map<number,string>): string {
   if (!isSteps(steps)) throw new Error('步骤格式无效，或嵌套超过 32 层');
-  const lines = [prefix + JSON.stringify(steps), 'from src.oooonmyoji.sdk import Game, Image', '', '',
+  const lines = [prefix + JSON.stringify(steps), 'from autoflow import Game, Image', '', '',
     'def run(game: Game, 轮数: int = 1):', '    if 轮数 < 1:', '        raise ValueError("轮数应为正整数")'];
   // Keep unfinished drafts editable, but do not partially execute them outside the editor.
   const error = validateList(steps);
@@ -175,7 +175,7 @@ export function compileSteps(steps: Step[], locations?: Map<number,string>): str
         lines.push(`${indent}with game.step("${title}", timeout=${Math.max(300, duration + 10)}):`);
         const base = body;
         if (retries) {
-          lines.push(`${base}from src.oooonmyoji.sdk import ScreenTimeout`, `${base}for attempt in range(${retries + 1}):`, `${base}    try:`);
+          lines.push(`${base}from autoflow import ScreenTimeout`, `${base}for attempt in range(${retries + 1}):`, `${base}    try:`);
           body += '        ';
         }
         switch (kind) {
@@ -183,7 +183,7 @@ export function compileSteps(steps: Step[], locations?: Map<number,string>): str
           case 'add': lines.push(`${body}if type(variables.get(${key}, 0)) is not int: raise ValueError(${JSON.stringify('变量不是整数：' + step.variable)})`,`${body}variables[${key}] = variables.get(${key}, 0) + ${value}`); break;
           case 'ocr': lines.push(`${body}game.click_text(${JSON.stringify(step.text?.trim() ?? '')}, timeout=${timeout}${random})`); break;
           case 'swipe': lines.push(`${body}game.swipe(${x ?? 0}, ${y ?? 0}, ${step.endX ?? 0}, ${step.endY ?? 0}, duration_ms=${step.durationMs ?? 500})`); break;
-          case 'sync': lines.push(`${body}from src.oooonmyoji.sdk.barrier import sync`, `${body}sync(game, ${JSON.stringify(step.text?.trim() ?? '')}, timeout=${timeout})`); break;
+          case 'sync': lines.push(`${body}from autoflow import sync`, `${body}sync(game, ${JSON.stringify(step.text?.trim() ?? '')}, timeout=${timeout})`); break;
           case 'tap': lines.push(`${body}game.tap(${x ?? 0}, ${y ?? 0}${random})`); break;
           case 'sleep': lines.push(`${body}game.sleep(${seconds})`); break;
           case 'click': lines.push(`${body}game.click(${image}, timeout=${timeout}, page=True${random})`); break;
@@ -204,8 +204,18 @@ export function compileSteps(steps: Step[], locations?: Map<number,string>): str
   return lines.join('\n') + '\n';
 }
 
+// Only migrate complete import lines emitted by the original v1 compiler.
+// The full body must still round-trip before we allow visual editing.
+export function normalizeStepSource(source: string): string {
+  const text = source.replace(/\r\n/g, '\n');
+  if (!text.startsWith(prefix)) return text;
+  return text.replace(/^from src\.oooonmyoji\.sdk import Game, Image$/gm, 'from autoflow import Game, Image')
+    .replace(/^( +)from src\.oooonmyoji\.sdk import ScreenTimeout$/gm, '$1from autoflow import ScreenTimeout')
+    .replace(/^( +)from src\.oooonmyoji\.sdk\.barrier import sync$/gm, '$1from autoflow import sync');
+}
+
 export function parseSteps(source: string): Step[] | undefined {
-  const normalized = source.replace(/\r\n/g, '\n');
+  const normalized = normalizeStepSource(source);
   if (!normalized.startsWith(prefix)) return undefined;
   try {
     const steps: unknown = JSON.parse(normalized.slice(prefix.length, normalized.indexOf('\n')));

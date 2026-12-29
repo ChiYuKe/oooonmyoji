@@ -359,6 +359,7 @@ export interface SaveTemplateRequest {
 }
 
 export type RuntimeResourceVariantId = 'cpu' | 'gpu';
+export type OcrMode = RuntimeResourceVariantId | 'auto' | 'directml';
 
 export interface RuntimeResourceVariantStatus {
   id: RuntimeResourceVariantId;
@@ -375,6 +376,9 @@ export interface RuntimeResourceVariantStatus {
 }
 
 export interface RuntimeResourceStatus {
+  mode?: OcrMode;
+  directmlReady?: boolean;
+  backend?: Exclude<OcrMode, 'auto'>;
   ready: boolean;
   activeVariant?: RuntimeResourceVariantId;
   variants: RuntimeResourceVariantStatus[];
@@ -411,7 +415,7 @@ export interface StudioApi {
   writeLayout(key: string, value: string | null): void;
   getRuntimeResourceStatus(): Promise<RuntimeResourceStatus>;
   installRuntimeResources(variant: RuntimeResourceVariantId): Promise<void>;
-  activateRuntimeResources(variant: RuntimeResourceVariantId): Promise<RuntimeResourceStatus>;
+  activateRuntimeResources(variant: OcrMode): Promise<RuntimeResourceStatus>;
   removeRuntimeResources(variant: RuntimeResourceVariantId): Promise<RuntimeResourceStatus>;
   onRuntimeResourceProgress(listener: (event: RuntimeResourceProgress) => void): () => void;
   runScript(request: RunScriptRequest): Promise<void>;

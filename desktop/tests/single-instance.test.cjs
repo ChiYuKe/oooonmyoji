@@ -39,12 +39,12 @@ function fixture({ primary = true, setup = false } = {}) {
     './core/layoutStore': { createLayoutStore: () => ({ readLayoutStore: () => ({}) }) },
     './windowState': { parseWindowState() {}, resolveWindowGeometry: () => ({}) },
     './runtimeResources': { resolveRuntimeManifest: () => setup ? 'test' : undefined,
-      RuntimeResourceManager: class { status() { return { ready: false }; } } },
+      RuntimeResourceManager: class { status() { return { ready: false, variants: [] }; } } },
   };
   const context = vm.createContext({ exports: {}, __dirname, URL, require: id => modules[id] ?? {},
     process: { platform: 'win32', env: { ONMYOJI_DESKTOP_DEV_URL: 'http://localhost/' } } });
   vm.runInContext(source, context);
-  vm.runInContext('registerShellIpc = registerResourceIpc = () => {}; localRuntimeResourceStatus = () => ({}); initializeRuntimeServices = async () => { runtimeInitialized = true; };', context);
+  vm.runInContext('registerShellIpc = registerResourceIpc = () => {}; localRuntimeResourceStatus = () => ({ variants: [] }); initializeRuntimeServices = async () => { runtimeInitialized = true; };', context);
   return { app, calls, windows, again: () => app.emit('second-instance', {}, ['ignored'], 'ignored') };
 }
 

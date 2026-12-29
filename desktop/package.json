@@ -24,6 +24,8 @@
     "package:win": "npm run build && node scripts/package-windows-portable.cjs",
     "package:win:installer": "npm run build && node scripts/package-windows-installer.cjs",
     "package:win:initial": "npm run build && node scripts/package-initial-installer.cjs",
+    "studio": "npm run build:electron && electron studio/main.cjs",
+    "test:studio": "npm run build:electron && node --test tests/studio-project.test.cjs tests/studio-documents.test.cjs tests/studio-renderer.test.cjs",
     "start": "npm run build && electron ."
   },
   "dependencies": {

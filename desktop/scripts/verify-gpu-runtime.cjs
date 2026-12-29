@@ -8,7 +8,8 @@ const python = path.join(root, 'tools', 'python312-embed', 'python.exe');
 if (!fs.existsSync(python)) throw Error(`缺少 GPU Python：${python}`);
 function probe(module, expression) {
   const code = [
-    'from src.oooonmyoji.vision.ocr import _configure_windows_cuda_dlls',
+    'import src.oooonmyoji',
+    'from autoflow.vision.paddle import _configure_windows_cuda_dlls',
     '_configure_windows_cuda_dlls()',
     `import ${module}`,
     `print(${expression})`,

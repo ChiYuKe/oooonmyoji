@@ -1,4 +1,4 @@
-import { compileSteps, type Step } from './step-model';
+import { compileSteps, normalizeStepSource, type Step } from './step-model';
 
 function locate(steps: Step[], path: string): Step | undefined {
   let step: Step | undefined;
@@ -65,7 +65,7 @@ function update(step: Step, line: string): void {
 }
 
 export function recoverSteps(source: string): Step[] | undefined {
-  const lines = source.replace(/\r\n/g, '\n').split('\n');
+  const lines = normalizeStepSource(source).split('\n');
   const prefix = '# AutoFlow Steps v1: ';
   if (!lines[0].startsWith(prefix)) return;
   try {

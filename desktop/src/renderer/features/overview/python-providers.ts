@@ -21,6 +21,7 @@ export function sdkStub(api: ScriptWorkspace['api']) {
       lines.push(`    def ${method}:`, `        ${JSON.stringify(doc || '')}`, '        ...');
     }
   }
+  lines.push('def sync(game: Game, name: str, timeout: float = 30) -> None: ...');
   return lines.join('\n');
 }
 

@@ -1047,7 +1047,7 @@ function localRuntimeResourceStatus(projectRoot: string): RuntimeResourceStatus 
     encoding: 'utf8', windowsHide: true, timeout: 4000,
   });
   const gpuName = typeof gpuProbe.stdout === 'string' ? gpuProbe.stdout.trim().split(/\r?\n/)[0] : '';
-  const gpuReady = Boolean(hasPaddle && gpuVersion && gpuName);
+  const gpuReady = Boolean(hasPaddle && gpuVersion && gpuName && existsSync(path.join(sitePackages, 'paddleocr', '__init__.py')));
   const activeVariant: RuntimeResourceVariantId = useGpu && gpuReady ? 'gpu' : 'cpu';
   const localVersion = gpuVersion || app.getVersion();
   const variants: RuntimeResourceStatus['variants'] = hasPaddle ? [
@@ -1067,11 +1067,54 @@ function localRuntimeResourceStatus(projectRoot: string): RuntimeResourceStatus 
     installedVersion: app.getVersion(), downloadBytes: 0, installed: true, ready: true,
     supported: true, supportMessage: '已内置',
   }];
-  return { ready: true, activeVariant, variants };
+  if (!gpuVersion) variants.push({id:'gpu', label:'NVIDIA GPU 加速版', description:'需要 PaddlePaddle GPU 和 PaddleOCR。', version:'', installed:false, ready:false, supported:false, downloadBytes:0, supportMessage: gpuName ? `${gpuName} · 未安装 GPU 推理环境` : '未检测到 NVIDIA 显卡或驱动'});
+  const directmlReady = hasDirectML(projectRoot);
+  return { ready: true, activeVariant, variants, directmlReady };
+}
+
+function hasDirectML(root: string): boolean {
+  const site = path.join(root, '.venv', 'Lib', 'site-packages');
+  return process.platform === 'win32' && existsSync(path.join(site, 'onnxruntime', 'capi', 'DirectML.dll'))
+    && existsSync(path.join(site, 'rapidocr', '__init__.py'));
+}
+
+type OcrMode = NonNullable<RuntimeResourceStatus['mode']>;
+const ocrModePath = () => path.join(app.getPath('userData'), 'ocr-mode.json');
+function readOcrMode(): OcrMode {
+  try {
+    const mode = JSON.parse(readFileSync(ocrModePath(), 'utf8')).mode;
+    if (mode === 'auto' || mode === 'cpu' || mode === 'gpu' || mode === 'directml') return mode;
+  } catch { /* First launch. */ }
+  return 'auto';
+}
+function ocrStatus(projectRoot: string): RuntimeResourceStatus {
+  if (!resourceManager) return localRuntimeResourceStatus(projectRoot);
+  const status = resourceManager.status();
+  return { ...status, directmlReady: status.ready && hasDirectML(resourceManager.runtimeRoot) };
+}
+
+function selectOcr(status: RuntimeResourceStatus, mode: OcrMode): RuntimeResourceStatus {
+  const available = (id: RuntimeResourceVariantId) => status.variants.some(v => v.id === id && v.ready && v.supported);
+  const id = mode === 'auto' ? (available('gpu') ? 'gpu' : status.directmlReady ? 'directml' : 'cpu') : mode;
+  if (id === 'directml' ? !status.directmlReady : !available(id)) throw Error(`${id.toUpperCase()} OCR 环境不可用，请检查安装和驱动`);
+  if (resourceManager) {
+    if (id !== 'directml' && status.activeVariant !== id) status = resourceManager.activate(id);
+    process.env.ONMYOJI_RUNTIME_ROOT = resourceManager.runtimeRoot;
+    status.directmlReady = hasDirectML(resourceManager.runtimeRoot);
+  }
+  process.env.ONMYOJI_OCR_BACKEND = id;
+  process.env.ONMYOJI_OCR_DIRECTML = status.directmlReady ? '1' : '0';
+  process.env.ONMYOJI_OCR_USE_GPU = id === 'cpu' ? '0' : '1';
+  process.env.ONMYOJI_OCR_AUTO = mode === 'auto' ? '1' : '0';
+  return { ...status, mode, backend:id, activeVariant:id === 'directml' ? status.activeVariant : id };
 }
 
 function registerResourceIpc(projectRoot: string): void {
-  ipcMain.handle('resources:status', () => resourceManager?.status() ?? localRuntimeResourceStatus(projectRoot));
+  ipcMain.handle('resources:status', () => {
+    const status = ocrStatus(projectRoot);
+    if (!status.ready) return status;
+    return { ...status, mode:readOcrMode(), backend:process.env.ONMYOJI_OCR_BACKEND };
+  });
   const variantId = (value: unknown): RuntimeResourceVariantId => {
     if (value !== 'cpu' && value !== 'gpu') throw new Error('未知的运行环境类型');
     return value;
@@ -1087,25 +1130,9 @@ function registerResourceIpc(projectRoot: string): void {
   });
   ipcMain.handle('resources:activate', async (_event, value: unknown) => {
     if (runtime?.running || visionTestStream?.running) throw new Error('有任务或测试正在运行，请先停止后再切换');
-    const id = variantId(value);
-    let result: RuntimeResourceStatus;
-    if (resourceManager) {
-      result = resourceManager.activate(id);
-      process.env.ONMYOJI_RUNTIME_ROOT = resourceManager.runtimeRoot;
-    } else {
-      const local = localRuntimeResourceStatus(projectRoot);
-      const selected = local.variants.find((item) => item.id === id);
-      if (!selected?.ready || !selected.supported) throw new Error(`本地${id === 'gpu' ? ' GPU' : ' CPU'} OCR 环境不可用`);
-      const configPath = path.join(projectRoot, 'config', 'config.json');
-      const config = JSON.parse(readFileSync(configPath, 'utf8')) as Record<string, unknown>;
-      const ocr = config.ocr && typeof config.ocr === 'object' && !Array.isArray(config.ocr)
-        ? config.ocr as Record<string, unknown>
-        : {};
-      config.ocr = { ...ocr, use_gpu: id === 'gpu' };
-      writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
-      result = localRuntimeResourceStatus(projectRoot);
-    }
-    process.env.ONMYOJI_OCR_USE_GPU = result.activeVariant === 'gpu' ? '1' : '0';
+    const mode = value === 'auto' || value === 'directml' ? value : variantId(value);
+    const result = selectOcr(ocrStatus(projectRoot), mode);
+    writeFileSync(ocrModePath(), JSON.stringify({ mode }), 'utf8');
     await initializeRuntimeServices(projectRoot);
     if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createWindow();
     setupWindow?.close();
@@ -1130,12 +1157,11 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     resourceManager = new RuntimeResourceManager(projectRoot, app.getPath('userData'), manifestPath);
   }
   registerResourceIpc(projectRoot);
-  const resourceStatus = resourceManager?.status() ?? localRuntimeResourceStatus(projectRoot);
-  if (resourceManager && resourceStatus.ready) {
-    process.env.ONMYOJI_RUNTIME_ROOT = resourceManager.runtimeRoot;
-    process.env.ONMYOJI_OCR_USE_GPU = resourceStatus.activeVariant === 'gpu' ? '1' : '0';
-  } else if (!resourceManager) {
-    process.env.ONMYOJI_OCR_USE_GPU = resourceStatus.activeVariant === 'gpu' ? '1' : '0';
+  const resourceStatus = ocrStatus(projectRoot);
+  if (resourceStatus.directmlReady || resourceStatus.variants.some(v => v.ready && v.supported)) {
+    const mode = readOcrMode();
+    const supported = mode === 'directml' ? resourceStatus.directmlReady : resourceStatus.variants.some(v => v.id === mode && v.ready && v.supported);
+    selectOcr(resourceStatus, supported ? mode : 'auto');
   }
   if (!resourceManager || resourceManager.status().ready) await initializeRuntimeServices(projectRoot);
   if (runtimeInitialized) {

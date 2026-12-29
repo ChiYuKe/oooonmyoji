@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>AutoFlow Studio · 离线工作台</title>
+  <link rel="stylesheet" href="studio.css">
+  <script defer src="renderer.js"></script>
+</head>
+<body>
+  <header><h1>AutoFlow Studio</h1><span>离线工作台</span><button id="open">打开项目</button><button id="refresh">刷新</button></header>
+  <p id="root">选择包含 scripts 目录的项目。</p>
+  <main>
+    <section>
+      <label for="scripts">公开脚本</label><select id="scripts"></select>
+      <label for="inputs">运行参数 · JSON</label><textarea spellcheck="false" id="inputs">{}</textarea>
+      <label for="frames">模拟帧 · 项目根目录</label><input id="frames" value="frames.json">
+      <footer><button id="check">检查参数</button><button id="replay">回放脚本</button></footer>
+    </section>
+    <section>
+      <footer><label for="source">Python 源码</label><span id="dirty" role="status"></span><button id="save" title="Ctrl+S">保存</button></footer>
+      <textarea id="source" rows="12" wrap="off" spellcheck="false" autocomplete="off" aria-label="Python 源码"></textarea>
+      <h2>执行结果</h2><div id="status" role="status">尚未打开项目</div><pre id="result">检查参数不会执行脚本。回放只适用于可信项目。</pre></section>
+  </main>
+</body>
+</html>

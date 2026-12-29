@@ -26,8 +26,8 @@ cd oooonmyoji
 
 推荐直接编写 [Python 脚本](scripts/README.md)。在 `scripts/` 新建文件并定义 `run(game, ...)`，参数默认值会生成桌面表单。桌面端启动即打开「Python 脚本」，可以直接新建、编辑和调试。Ctrl+Enter 检查当前草稿，Ctrl+S 保存。选择「截图回放」可以用本地截图离线验证，勾选实例后点「运行」会控制真实设备。Python 入口直接使用设备、识别和进程调度。
 
-- [活动循环](scripts/活动循环.py) 展示单实例脚本。
-- [御魂](scripts/御魂.py) 和 [觉醒](scripts/觉醒.py) 共用 [组队操作](scripts/_party.py)。
+- [结界突破](scripts/结界突破.py) 展示各实例独立运行。
+- [御魂](scripts/御魂.py) 使用 [组队操作](scripts/_party.py)。
 - 运行 `.venv/Scripts/python.exe -m src.oooonmyoji run-script 御魂.py --check --set 轮数=1` 可以离线检查入口和参数。正式运行会执行本机 Python 代码，请只选择可信脚本。
 
 [文档索引](docs/README.md) · [架构与开发约定](docs/ARCHITECTURE.md)
@@ -106,7 +106,7 @@ OCR 引擎时会下载中文模型，并在 OCR 工作进程中共享一份模�
 $py = '.\.venv\Scripts\python.exe'
 & $py -m src.oooonmyoji list-scripts
 & $py -m src.oooonmyoji script-api
-& $py -m src.oooonmyoji run-script 活动循环.py --check
+& $py -m src.oooonmyoji run-script 御魂.py --check
 & $py -m src.oooonmyoji --config config/config.json list-instances
 ```
 

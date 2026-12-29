@@ -1,1 +1,1 @@
-"""Trusted local Python automation scripts."""
+"""本地 Python 自动化脚本包。"""

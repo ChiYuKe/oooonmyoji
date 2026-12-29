@@ -155,3 +155,99 @@ def test_failed_library_load_is_atomic(tmp_path):
     with pytest.raises(ValueError, match="broken"):
         replay.load("test")
     assert replay.images == {}
+
+
+def test_frame_bgr_ocr_and_game_key_and_group_id():
+    from autoflow.devices.protocol import DeviceFrame
+    from autoflow.exceptions import VisionError
+
+    # 映射帧无像素但支持脚本化 OCR 与按键记录
+    text_a = OcrResult("Lv.28", 0.96, ((10, 10), (40, 10), (40, 30), (10, 30)))
+    text_b = OcrResult("Lv.29", 0.97, ((10, 10), (40, 10), (40, 30), (10, 30)))
+    replay = Replay([{"ok": (10, 10)}], ocr=[[text_a], [text_b]])
+    frame = replay.frame()
+    assert not frame.has_pixels()
+    with pytest.raises(VisionError):
+        frame.bgr()
+    assert frame.ocr((0, 0, 100, 50)) == [text_a]
+    assert frame.ocr((0, 0, 100, 50)) == [text_a]  # 同一帧命中缓存
+    assert replay.frame().ocr((0, 0, 100, 50)) == [text_b]  # 下一帧推进 OCR 队列
+
+    replay.key("BACK")
+    assert replay.keys == ["BACK"]
+    with pytest.raises(ValueError):
+        replay.key("   ")
+
+    assert replay.group_id == ""
+    replay.device.group_id = "grp-42"
+    assert replay.group_id == "grp-42"
+
+    # 像素帧支持参考分辨率缩放和原始分辨率访问
+    small = np.full((540, 960, 3), 120, dtype=np.uint8)
+    pixel_replay = Replay([DeviceFrame(960, 540, small)])
+    pframe = pixel_replay.frame()
+    assert pframe.has_pixels()
+    assert pframe.bgr().shape == (1080, 1920, 3)
+    assert pframe.bgr(reference=False).shape == (540, 960, 3)
+    assert pframe.bgr() is pframe.bgr()
+
+
+def test_mumu_swipe_rejects_adb_resolution_mismatch():
+    from autoflow.devices.mumu import MumuDevice
+    from autoflow.exceptions import DeviceInputError
+
+    device = MumuDevice.__new__(MumuDevice)
+    device.adb_serial = "127.0.0.1:16384"
+    device.adb_path = None
+    device.instance_id = "mumu-0"
+    device.width = 1920
+    device.height = 1080
+    device._adb_input = Mock(width=1280, height=720)
+    with pytest.raises(DeviceInputError, match="分辨率不一致"):
+        device.swipe(100, 200, 100, 400, 300)
+    device._adb_input.swipe.assert_not_called()
+
+    device._adb_input = Mock(width=1920, height=1080)
+    device.swipe(100, 200, 100, 400, 300)
+    device._adb_input.swipe.assert_called_once_with(100, 200, 100, 400, 300)
+
+
+def test_asymmetric_random_offset_and_click_offset():
+    replay = Replay([{"dialog": (800, 400)}, {}])
+    assert replay.click("dialog", offset=(120, -50), random_offset=(30, 5), random_interval=(0, 0))
+    assert len(replay.taps) == 1
+    x, y = replay.taps[0]
+    assert abs(x - 920) <= 30 and abs(y - 350) <= 5
+    for bad in [(-1, 5), (5,), (True, 5)]:
+        with pytest.raises(ValueError):
+            replay.tap(100, 100, random_offset=bad, random_interval=(0, 0))  # type: ignore[arg-type]
+
+
+def test_wait_stable_frames():
+    replay = Replay([{"a": (1, 1)}, {}, {"a": (2, 2)}, {"b": (3, 3)}, {"b": (4, 4)}])
+    hit = replay.wait("a", "b", timeout=5, interval=0.1, stable=2)
+    assert hit.target == "b" and (hit.x, hit.y) == (4, 4)
+    assert replay.device.captures == 5
+
+    unstable = Replay([{"a": (1, 1)}, {}, {"a": (1, 1)}, {}])
+    with pytest.raises(ScreenTimeout):
+        unstable.wait("a", timeout=0.3, interval=0.1, stable=2)
+
+
+def test_group_shared_data_memory_and_disk(tmp_path):
+    replay = Replay([])
+    replay.device.group_id = "g1"
+    assert replay.read_shared("token") is None
+    replay.share("token", b"hello")
+    assert replay.read_shared("token") == b"hello"
+    replay.clear_shared("token")
+    assert replay.read_shared("token") is None
+
+    replay.device.signals_dir = tmp_path
+    replay.share("item.bin", b"\x01\x02")
+    assert replay.shared_file("item.bin").read_bytes() == b"\x01\x02"
+    assert replay.read_shared("item.bin") == b"\x01\x02"
+    replay.clear_shared("item.bin")
+    assert not replay.shared_file("item.bin").exists()
+    with pytest.raises(ValueError):
+        replay.share("../escape", b"x")

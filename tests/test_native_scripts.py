@@ -40,7 +40,7 @@ def test_list_and_dispatch_validate_without_executing(tmp_path):
         read_script(tmp_path, path.name)
 
 
-@pytest.mark.parametrize("name,reward,count", [("御魂.py", "souls_reward", 2), ("觉醒.py", "awakening_reward", 3)])
+@pytest.mark.parametrize("name,reward,count", [("御魂.py", "souls_reward", 2), ("御魂.py", "souls_reward", 3)])
 @pytest.mark.parametrize("index", [0, 1])
 def test_task_runner_uses_native_path(tmp_path, monkeypatch, name, reward, count, index):
     config = replace(load_config(_write_config(tmp_path)), root_dir=ROOT)

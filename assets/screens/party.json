@@ -73,12 +73,12 @@
   },
   "battle": {
     "name": "battle",
-    "template": "assets/templates/tap_challenge_button_1-disappeared_states.png",
+    "templates": ["assets/templates/tap_challenge_button_1-disappeared_states.png", "assets/templates/navigation/souls-battle.png", "assets/templates/souls/party/battle-auto.png"],
     "roi": [
-      8,
-      547,
-      196,
-      171
+      0,
+      0,
+      1920,
+      1080
     ],
     "threshold": 0.8
   },
@@ -150,7 +150,7 @@
   },
   "challenge": {
     "name": "challenge",
-    "template": "assets/templates/wait_floor_from_map_1-template.png",
+    "templates": ["assets/templates/wait_floor_from_map_1-template.png", "assets/templates/navigation/solo-challenge.png"],
     "roi": [
       1669,
       832,

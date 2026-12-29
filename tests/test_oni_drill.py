@@ -4,6 +4,7 @@ import pytest
 from autoflow import ScreenTimeout
 from autoflow.devices.protocol import DeviceFrame
 from autoflow.sdk.testing import Replay
+from autoflow.vision.image import frame_to_bgr
 from autoflow.vision.paddle import OcrResult
 from scripts.英杰试炼.源赖光 import 鬼兵演武 as drill
 
@@ -234,7 +235,7 @@ def test_uncertain_battle_result_never_restarts():
 
 def test_unknown_light_dialog_is_not_bonus():
     frame = _page_pixels(dim=True)
-    image = drill.frame_to_bgr(frame).copy()
+    image = frame_to_bgr(frame).copy()
     image[320:680, 540:1380] = (195, 215, 225)
     game = Replay([DeviceFrame(1920, 1080, image)])
     assert drill._观察(game) is None
@@ -251,7 +252,7 @@ def test_frozen_reward_stops_without_launching_again():
 
 def test_enable_exp_without_warning_before_first_challenge():
     def panel(remaining):
-        image = drill.frame_to_bgr(_page_pixels(dim=True, panel=True)).copy()
+        image = frame_to_bgr(_page_pixels(dim=True, panel=True)).copy()
         for y in (332, 433):
             image[y-30:y+30, 570:625] = (244, 190, 126)
             image[y-18:y+18, 1160:1290] = (30, 15, 180) if y in remaining else (40, 180, 40)

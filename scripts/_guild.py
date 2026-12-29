@@ -1,18 +1,20 @@
-from pathlib import Path
+"""阴阳寮突破的次数、进度和对手卡片识别。"""
+
 from functools import lru_cache
+from pathlib import Path
 
 import cv2
 import numpy as np
 
-from autoflow.vision.image import frame_to_bgr
+_模板路径: dict[str, str] = {
+    "guild-percent": "assets/templates/realm/guild-percent.png",
+    "guild-percent-filled": "assets/templates/realm/guild-percent-filled.png",
+    "task_2-templates": "assets/templates/task_2-templates.png",
+    "task_2-template": "assets/templates/task_2-template.png",
+}
 
 
-def pixels(game):
-    a = frame_to_bgr(game.context.last_frame)
-    return cv2.resize(a, (1920, 1080)) if a.shape[:2] != (1080, 1920) else a
-
-
-def _shape(mask):
+def _shape(mask: np.ndarray) -> np.ndarray:
     x, y, w, h = cv2.boundingRect(mask)
     if not h:
         raise ValueError("数字为空")
@@ -20,18 +22,18 @@ def _shape(mask):
 
 
 @lru_cache(maxsize=1)
-def _digits():
-    samples = []
+def _digits() -> np.ndarray:
+    samples: list[np.ndarray] = []
     for font in (cv2.FONT_HERSHEY_SIMPLEX, cv2.FONT_HERSHEY_DUPLEX, cv2.FONT_HERSHEY_PLAIN):
         for thickness in (1, 2, 3):
             for n in range(10):
                 mask = np.zeros((55, 50), np.uint8)
-                cv2.putText(mask, str(n), (4, 45), font, 1.4, 1, thickness)
+                cv2.putText(mask, str(n), (4, 45), font, 1.4, (1,), thickness)
                 samples.append(_shape(mask))
     return np.stack(samples)
 
 
-def _number(mask):
+def _number(mask: np.ndarray) -> int:
     h, w = mask.shape
     if w < h * 0.44:
         return 1
@@ -49,12 +51,12 @@ def _number(mask):
     return n
 
 
-def _parts(mask):
-    stats = cv2.connectedComponentsWithStats(mask)[2][1:]
-    return [mask[y : y + h, x : x + w] for x, y, w, h, area in sorted(stats, key=lambda b: b[0]) if area >= 7 and h >= 2]
+def _parts(mask: np.ndarray) -> list[np.ndarray]:
+    components = cv2.connectedComponentsWithStats(mask)[2][1:]
+    return [mask[y : y + h, x : x + w] for x, y, w, h, area in sorted(components, key=lambda b: b[0]) if area >= 7 and h >= 2]
 
 
-def stats(a, dx=0, dy=0):
+def stats(a: np.ndarray, dx: int = 0, dy: int = 0) -> tuple[int, float | None]:
     # 只取击败次数与进度数字，避免奖励数量、恢复倒计时混入。
     region = a[842 + dy : 884 + dy, 409 + dx : 477 + dx].max(2)
     # 已攻破后整块面板变暗，按当前数字和背景的对比度分离笔画。
@@ -72,11 +74,14 @@ def stats(a, dx=0, dy=0):
         return count, None
 
 
-def _progress(a):
+def _progress(a: np.ndarray) -> float:
     region = a[558:619, 290:485]
     _, score, _, (end, y) = max(
-        (cv2.minMaxLoc(cv2.matchTemplate(region, _template(name), cv2.TM_CCOEFF_NORMED))
-         for name in ("guild-percent", "guild-percent-filled")), key=lambda hit: hit[1]
+        (
+            cv2.minMaxLoc(cv2.matchTemplate(region, _template(name), cv2.TM_CCOEFF_NORMED))
+            for name in ("guild-percent", "guild-percent-filled")
+        ),
+        key=lambda hit: hit[1],
     )
     if score < 0.74:
         raise ValueError("未识别到进度百分号")
@@ -84,7 +89,7 @@ def _progress(a):
     # 进度条的发光竖线会穿过数字区域，数字本身不接触上边缘。
     for x in np.flatnonzero(mask[0]):
         if mask[0, x]:
-            cv2.floodFill(mask, None, (int(x), 0), 0)
+            cv2.floodFill(mask, None, (int(x), 0), (0,))  # type: ignore[call-overload]
     edges = np.flatnonzero(np.diff(np.r_[0, mask.any(axis=0), 0]))
     digits = ""
     for lo, hi in edges.reshape(-1, 2):
@@ -102,18 +107,17 @@ def _progress(a):
 
 
 @lru_cache(maxsize=8)
-def _template(name):
-    folder = Path(__file__).resolve().parents[1] / "assets/templates"
-    file = folder / (name if name.startswith("task_") else "realm/" + name)
-    return cv2.imdecode(np.frombuffer(file.with_suffix(".png").read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+def _template(name: str) -> np.ndarray:
+    file = Path(__file__).resolve().parents[1] / _模板路径[name]
+    return cv2.imdecode(np.frombuffer(file.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
 
 
-def cards(a):
+def cards(a: np.ndarray) -> list[tuple[int, int, np.ndarray]]:
     # 奖章与空槽的纵坐标一致。只读取姓名和头像都可见的卡片。
-    result = []
+    result: list[tuple[int, int, np.ndarray]] = []
     for x in (630, 1136):
         strip = a[260:975, x + 130 : x + 456]
-        rows = []
+        rows: list[int] = []
         for name in ("task_2-templates", "task_2-template"):
             scores = cv2.matchTemplate(strip, _template(name), cv2.TM_CCOEFF_NORMED)
             peaks = scores.max(axis=1)
@@ -128,13 +132,13 @@ def cards(a):
             crop = a[y - 100 : y - 48, x + 133 : x + 434]
             if np.median(crop[:, :, 2]) < 183:
                 continue
-            name = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-            if name.std() < 7:
+            gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+            if gray.std() < 7:
                 continue
-            result.append((x + 235, y - 46, name))
+            result.append((x + 235, y - 46, gray))
     return sorted(result, key=lambda c: (round(c[1] / 15), c[0]))
 
 
-def same(a, b):
+def same(a: np.ndarray, b: np.ndarray) -> bool:
     # 允许滑动停下后几个像素的纵向误差。
-    return cv2.matchTemplate(a, b[9:-9, 3:-3], cv2.TM_CCOEFF_NORMED).max() > 0.94
+    return bool(cv2.matchTemplate(a, b[9:-9, 3:-3], cv2.TM_CCOEFF_NORMED).max() > 0.94)

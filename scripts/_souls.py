@@ -1,25 +1,20 @@
 """多开御魂在本次任务内交换队员头像和昵称特征，无需填写昵称或调用 OCR。"""
 
+import io
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from autoflow.vision.image import frame_to_bgr
-from autoflow import Image, ScreenTimeout
+from autoflow import Game, Image, ScreenTimeout
 
 
-def _画面(game):
-    a = frame_to_bgr(game.context.last_frame)
-    return cv2.resize(a, (1920, 1080)) if a.shape[:2] != (1080, 1920) else a
-
-
-def _特征(a):
+def _特征(a: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
     avatar = a[45:124, 40:124].copy()
     return _清理昵称(avatar, a[48:79, 195:420].min(2) > 148)
 
 
-def _清理昵称(avatar, mask):
+def _清理昵称(avatar: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
     # 庭院头像框的高光会扫过昵称，去除贴边的反光块，保留完整文字。
     name = mask.astype(np.float32)
     _, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
@@ -32,9 +27,9 @@ def _清理昵称(avatar, mask):
     return avatar, name[:, : cols[-1] + 1].copy()
 
 
-def _匹配(a, avatar, name):
+def _匹配(a: np.ndarray, avatar: np.ndarray, name: np.ndarray) -> tuple[int, int] | None:
     # 仅搜索好友面板可见区域，同时核验同一行头像与昵称。
-    hits = []
+    hits: list[tuple[int, int]] = []
     # 两处字体笔画粗细不同，轻微平滑后再匹配。
     names = [cv2.GaussianBlur(cv2.resize(name, None, fx=z, fy=z), (3, 3), 0) for z in (1.08, 1.10, 1.11, 1.12, 1.14)]
     for x in (526, 960):
@@ -57,41 +52,49 @@ def _匹配(a, avatar, name):
     return hits[0] if len(hits) == 1 else None
 
 
-def 文件(game, index):
-    return Path(game.context.signals_dir) / f"souls-{game.context.group_id}-{index}.npz"
+def _键名(index: int) -> str:
+    return f"souls-{index}.npz"
 
 
-def 登记(game):
+def 文件(game: Game, index: int) -> Path:
+    return game.shared_file(_键名(index))
+
+
+def 清理登记(game: Game) -> None:
+    game.clear_shared(_键名(game.index))
+
+
+def 登记(game: Game) -> None:
     frame = game.frame()
     if frame.first("room", "accept", "auto_accept", "ready", "battle", "souls_reward"):
         return
     if frame.find("souls_map"):
-        game.tap(60, 56, random_offset=6)
+        game.tap(60, 56, random_offset=10)
         game.wait("souls_home", timeout=10)
         game.sleep(0.55)
     if not game.visible("souls_home"):
         game.log("未识别到庭院，等待手动邀请")
         return
-    samples = []
+    samples: list[np.ndarray] = []
+    last_image: np.ndarray | None = None
     for _ in range(5):
-        if not game.visible("souls_home"):
+        frame = game.frame()
+        if not frame.find("souls_home"):
             break
-        a = _画面(game)
-        samples.append(a[48:79, 195:420].min(2) > 148)
+        last_image = frame.bgr()
+        samples.append(last_image[48:79, 195:420].min(2) > 148)
         game.sleep(0.12)
-    if not samples:
+    if not samples or last_image is None:
         return
-    features = _清理昵称(a[45:124, 40:124].copy(), np.mean(samples, axis=0) >= 0.6)
+    features = _清理昵称(last_image[45:124, 40:124].copy(), np.mean(samples, axis=0) >= 0.6)
     if features is not None:
-        path = 文件(game, game.index)
-        path.parent.mkdir(exist_ok=True, parents=True)
-        temp = path.with_suffix(".tmp.npz")
-        np.savez(temp, avatar=features[0], name=features[1])
-        temp.replace(path)
+        buffer = io.BytesIO()
+        np.savez(buffer, avatar=features[0], name=features[1])
+        game.share(_键名(game.index), buffer.getvalue())
         game.log("已登记本轮队员，等待队长邀请")
 
 
-def 等待归队(game, slot, 检查次数):
+def 等待归队(game: Game, slot: str, 检查次数: int) -> str:
     """连续两帧满队才放行，邀请弹窗优先于其后的房间。"""
     stable = False
     for _ in range(检查次数):
@@ -106,7 +109,7 @@ def 等待归队(game, slot, 检查次数):
     return "等待"
 
 
-def _打开邀请(game, slot):
+def _打开邀请(game: Game, slot: str) -> bool:
     for _ in range(2):
         frame = game.frame()
         if frame.find("souls_invite"):
@@ -125,10 +128,13 @@ def _打开邀请(game, slot):
     return False
 
 
-def 自动邀请(game, slot):
-    paths = [文件(game, i) for i in range(1, game.count)]
+def 自动邀请(game: Game, slot: str) -> None:
+    keys = [_键名(i) for i in range(1, game.count)]
+    payloads: list[bytes] = []
     for _ in range(24):
-        if all(p.exists() for p in paths):
+        raws = [game.read_shared(key) for key in keys]
+        if all(raw is not None for raw in raws):
+            payloads = [raw for raw in raws if raw is not None]
             break
         game.sleep(0.25)
     else:
@@ -139,15 +145,16 @@ def 自动邀请(game, slot):
     game.sleep(0.6)
     if not game.visible("souls_invite"):
         return
-    members = []
-    for p in paths:
-        with np.load(p, allow_pickle=False) as data:
+    members: list[tuple[np.ndarray, np.ndarray]] = []
+    for raw in payloads:
+        with np.load(io.BytesIO(raw), allow_pickle=False) as data:
             members.append((data["avatar"], data["name"]))
     for attempt in range(5):
-        if not game.visible("souls_invite"):
+        frame = game.frame()
+        if not frame.find("souls_invite"):
             return
-        a = _画面(game)
-        points = []
+        a = frame.bgr()
+        points: list[tuple[int, int]] = []
         for i, features in enumerate(members, 1):
             point = _匹配(a, *features)
             if point is None or point in points:
@@ -163,7 +170,7 @@ def 自动邀请(game, slot):
     for x, y in points:
         if not game.visible("souls_invite"):
             return
-        game.tap(x, y, random_offset=8, random_interval=(0.1, 0.22))
+        game.tap(x, y, random_offset=20, random_interval=(0.1, 0.5))
         game.sleep(0.25)
     frame = game.frame()
     if not frame.find("souls_invite"):

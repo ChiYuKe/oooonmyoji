@@ -56,9 +56,9 @@ def offline(tmp_path, request):
     scripts = tmp_path / "scripts"
     scripts.mkdir()
 
-    def snapshot(body):
+    def snapshot(body, *, header=""):
         path = scripts / "probe.py"
-        path.write_text("def run(game):\n" + "".join("    " + line + "\n" for line in body.splitlines()), encoding="utf-8")
+        path.write_text(header + "def run(game):\n" + "".join("    " + line + "\n" for line in body.splitlines()), encoding="utf-8")
         return read_script(tmp_path, path.name)
 
     supervisor = _OfflineSupervisor(load_config(config_path, devices_only=True))
@@ -166,6 +166,21 @@ def test_spawn_worker_crash_reports_interruption_and_restarts(offline):
     assert supervisor.workers["one"].process.pid != pid
     retry = supervisor.run_script(snapshot("return 7"), ["one"], {}, wait=False)
     assert supervisor.wait_for(retry, timeout_seconds=8)["output"] == 7
+
+
+@pytest.mark.parametrize("offline", [3], indirect=True)
+@pytest.mark.parametrize("header,peer", [
+    ("from autoflow import multi_instance\n@multi_instance(independent=True)\n", "succeeded"),
+    ("from autoflow import multi_instance\n@multi_instance(independent=False)\n", "cancelled"),
+    ("", "cancelled"),
+])
+def test_three_instance_failure_policy(offline, header, peer):
+    supervisor, snapshot = offline
+    script = snapshot("if game.index == 1: raise RuntimeError('failed')\ngame.sleep(2)\nreturn game.index", header=header)
+    group = supervisor.run_script(script, ["one", "two", "three"], {}, wait=False)
+    record = supervisor.wait_for(group, timeout_seconds=15)
+    assert record["status"] == "failed"
+    assert [row["status"] for row in record["runs"]] == [peer, "failed", peer]
 
 
 def test_spawn_stopping_one_group_member_does_not_stop_the_other(offline):

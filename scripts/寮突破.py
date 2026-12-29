@@ -1,16 +1,22 @@
-"""阴阳寮突破。优先打到 100%，出现已攻破后仍会挑战剩余对手。每位对手仅在失败后重试，耗尽后跳过，次数用完或无人可打时结束。"""
+"""阴阳寮突破。可从庭院、探索或任一突破页启动。优先打到 100%，出现已攻破后仍会挑战剩余对手。每位对手仅在失败后重试，耗尽后跳过，次数用完或无人可打时结束。"""
 
-from scripts._guild import cards, pixels, same, stats
-from autoflow.devices.adb import AdbDevice
-from autoflow.devices.mumu import MumuDevice
-from autoflow import Game, Image, ScreenTimeout
+import numpy as np
 
-寮页 = Image("assets/templates/realm/guild-tab.png", (1750, 510, 165, 245), 0.83)
+from autoflow import Game, Image, ScreenTimeout, multi_instance
+
+from scripts._guild import cards, same, stats
+from scripts._navigation import 尝试导航, 寮页, 结界突破标题
+
 已攻破 = Image("assets/templates/realm/guild-cleared.png", (235, 205, 310, 225), 0.85)
 次数栏 = Image("assets/templates/realm/guild.png", (145, 785, 340, 150), 0.81)
 滑块 = Image("assets/templates/realm/guild-thumb.png", (1650, 177, 127, 803), 0.78)
 进攻 = Image("assets/templates/task_4-template.png", (575, 380, 1110, 695), 0.84)
-失败 = Image("assets/templates/realm/retreat-loss.png", (930, 100, 660, 400), 0.75, ("assets/templates/realm/loss-alt.png",))
+失败 = Image(
+    "assets/templates/realm/retreat-loss.png",
+    (930, 100, 660, 400),
+    0.75,
+    ("assets/templates/realm/loss-alt.png",),
+)
 继续 = Image(
     "assets/templates/task_6-templates.png",
     (679, 917, 555, 163),
@@ -19,29 +25,20 @@ from autoflow import Game, Image, ScreenTimeout
 )
 
 
-def _滑动(game, 回顶):
+def _滑动(game: Game, 回顶: bool) -> None:
     start, end, ms = (275, 914, 130) if 回顶 else (860, 422, 720)
-    device = getattr(game.context, "device", None)
-    if isinstance(device, MumuDevice):
-        # MuMu 原生接口只有点击，滑动走同一实例的 ADB。
-        with AdbDevice(device.adb_serial, adb_path=device.adb_path, instance_id=device.instance_id) as adb:
-            if (adb.width, adb.height) != (device.width, device.height):
-                raise RuntimeError("ADB 与模拟器分辨率不一致")
-            game.check()
-            adb.swipe(*game.context.mapper.point(1100, start), *game.context.mapper.point(1100, end), ms)
-    else:
-        game.swipe(1100, start, 1100, end, ms)
+    game.swipe(1100, start, 1100, end, ms)
     game.sleep(1.55 if 回顶 else 0.75)
 
 
-def _读取(game):
-    with game.step("读取击败次数和突破进度", timeout=18):
+def _读取(game: Game) -> tuple[int, float | None, int | None, list[tuple[int, int, np.ndarray]], bool]:
+    with game.step("前往寮突破，读取击败次数和突破进度", timeout=50):
         error = "未找到阴阳寮突破列表"
         for _ in range(24):
             frame = game.frame()
             # 达到攻破线后左栏变暗，进度可能不足 100%，右侧仍有玩家。
-            if frame.find(寮页) and (label := frame.find(次数栏)):
-                a = pixels(game)
+            if frame.find(结界突破标题) and frame.find(寮页) and (label := frame.find(次数栏)):
+                a = frame.bgr()
                 try:
                     count, progress = stats(a, label.x - 321, label.y - 863)
                 except ValueError as exc:
@@ -49,15 +46,17 @@ def _读取(game):
                 else:
                     thumb = frame.find(滑块)
                     return count, progress, thumb.y if thumb else None, cards(a), bool(frame.find(已攻破))
+            else:
+                尝试导航(game, frame, "寮突破")
             game.sleep(0.35)
         raise ScreenTimeout(error)
 
 
-def _点击(game, x, y):
-    game.tap(x, y, random_offset=10, random_interval=(0.10, 0.22))
+def _点击(game: Game, x: int, y: int) -> None:
+    game.tap(x, y, random_offset=20, random_interval=(0.1, 0.4))
 
 
-def _挑战(game, x, y):
+def _挑战(game: Game, x: int, y: int) -> bool | None:
     _点击(game, x, y)
     try:
         hit = game.wait(进攻, timeout=3, interval=0.15)
@@ -88,28 +87,30 @@ def _挑战(game, x, y):
             if frame.find(失败):
                 lost = True
                 _点击(game, 960, 1030)
-            elif hit := frame.find(继续):
-                _点击(game, hit.x, hit.y)
+            elif next_hit := frame.find(继续):
+                _点击(game, next_hit.x, next_hit.y)
             elif frame.find(寮页) and frame.find(次数栏):
                 game.sleep(0.45)
                 return not lost
             game.sleep(0.6)
 
 
-def _结束(game, 原因, wins):
+def _结束(game: Game, 原因: str, wins: int) -> int:
     game.log(f"{原因}，正常结束，本次击败 {wins} 人。", notify="guild_finished")
     return wins
 
 
+@multi_instance(independent=True)
 def run(game: Game, 重试次数: int = 2) -> int:
     if 重试次数 < 0:
         raise ValueError("重试次数不能小于 0")
     # 名字图像跟随对手，避免把列表重排后的新对手当成刚才失败的人。
-    skipped = []
-    pending = []
+    skipped: list[np.ndarray] = []
+    pending: list[tuple[np.ndarray, int, int]] = []
     opponent = wins = exhausted = 0
     回顶 = True
-    previous = last_stats = None
+    previous: int | None = None
+    last_stats: tuple[int, float | None] | None = None
     stagnant = 0
     while True:
         count, progress, pos, visible, cleared = _读取(game)
@@ -147,7 +148,10 @@ def run(game: Game, 重试次数: int = 2) -> int:
         previous = None
         stagnant = 0
         # 优先重打失败的对手。暂时不在屏幕上时保留其编号和失败次数。
-        retry = next(((idx, card) for idx, (name, _, _) in enumerate(pending) for card in options if same(card[2], name)), None)
+        retry = next(
+            ((idx, card) for idx, (name, _, _) in enumerate(pending) for card in options if same(card[2], name)),
+            None,
+        )
         if retry is None:
             current = options[0]
             opponent += 1

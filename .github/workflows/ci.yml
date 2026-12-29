@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ChiYuKe/autoflow-device-sdk
-          ref: 1cf99cc5503286339a93fb24a86ca35611604615
+          ref: 5ab497c495b6fb9d0c4cdd694ed205ec3a831fb4
           path: autoflow-device-sdk
           persist-credentials: false
       - uses: actions/setup-python@v5

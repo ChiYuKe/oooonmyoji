@@ -1,7 +1,7 @@
 import cv2
 import numpy as np
 
-from scripts import 御魂
+from scripts import 御魂, _navigation as nav
 from scripts._souls import _匹配, 文件
 from src.oooonmyoji.sdk.testing import Replay
 
@@ -10,7 +10,7 @@ def test_souls_ready_before_rewards():
     room = {"room": (230, 60), "challenge": (1836, 952)}
     ready = {"battle": (95, 635), "ready": (1757, 880)}
     reward = {"souls_reward": (960, 1030)}
-    game = Replay([room, room, room, ready, ready, ready, reward, reward, reward, reward, room], count=3)
+    game = Replay([room, room, room, room, ready, ready, ready, reward, reward, reward, reward, room], count=3)
     assert 御魂.run(game, 轮数=1) == 1
     assert len(game.taps) == 3
     assert abs(game.taps[1][0] - 1757) <= 8
@@ -20,7 +20,7 @@ def test_souls_member_waits_in_courtyard():
     invite = {"accept": (210, 383)}
     room = {"room": (230, 60)}
     reward = {"souls_reward": (960, 1030)}
-    game = Replay([{"souls_home": (690, 1000)}, invite, invite, room, reward, reward, reward, room], index=1, count=3)
+    game = Replay([{"souls_home": (690, 1000)}] * 2 + [invite, invite, room, reward, reward, reward, room], index=1, count=3)
     assert 御魂.run(game, 轮数=1) == 1
     assert len(game.taps) == 2
     for (x, y), (cx, cy) in zip(game.taps, [(210, 383), (960, 1030)]):
@@ -95,3 +95,14 @@ def test_invite_dialog_has_priority_over_room():
     game = Replay([empty, empty, room, {**room, "souls_invite": (750, 864)}], count=2)
     assert _打开邀请(game, "duo_slot")
     assert len(game.taps) == 1
+
+
+def test_solo_souls_skips_party_and_returns_to_floor():
+    floor = {"souls_floor": (1510, 940), "challenge": (1780, 950)}
+    battle = {"battle": (95, 635)}
+    reward = {"souls_reward": (960, 1030)}
+    selected = {**floor, nav.大蛇标签: (68, 240), nav.御魂标题: (250, 58),
+                nav.悲鸣选中: (220, 826), nav.巫女大蛇: (1530, 212)}
+    game = Replay([selected] * 4 + [floor, floor, battle, reward, reward, reward, floor] * 2, count=1)
+    assert 御魂.run(game, 轮数=2) == 2
+    assert len(game.taps) == 4

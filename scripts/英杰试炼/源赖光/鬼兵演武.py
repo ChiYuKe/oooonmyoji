@@ -1,24 +1,31 @@
-"""从鬼兵演武挑战页启动，开启自动战斗。目标等级为 0 时只按次数挑战，设为 1～60 时达标即停。勾选使用经验加成后，首次挑战前主动检查并开启可用的限时经验加成。"""
+"""从庭院或探索自动进入英杰试炼的鬼兵演武，请预先选用源赖光并开启自动战斗。目标等级为 0 时只按次数挑战，设为 1～60 时达标即停。勾选使用经验加成后，首次挑战前主动检查并开启可用的限时经验加成。"""
 
 import re
 
 import cv2
 import numpy as np
 
-from autoflow import Game, Image, ScreenTimeout
-from autoflow.vision.image import frame_to_bgr
+from autoflow import Game, Image, Match, ScreenTimeout, multi_instance
+
+from scripts._navigation import 尝试导航, 演武标题 as 标题
 
 挑战 = Image("assets/templates/oni-drill/oni-drill-challenge.png", (1580, 805, 340, 275), 0.82)
-标题 = Image("assets/templates/oni-drill/title.png", (170, 0, 320, 125), 0.78)
 战斗 = Image("assets/templates/oni-drill/battle.png", (30, 100, 520, 125), 0.74)
 提醒 = Image("assets/templates/oni-drill/exp-warning.png", (570, 340, 780, 200), 0.85)
 加成 = Image("assets/templates/oni-drill/bonus.png", (1160, 10, 160, 160), 0.78)
 奖励 = Image("assets/templates/task_3-templates.png", (678, 566, 555, 437))
 继续 = Image(
-    "assets/templates/task_6-templates.png", (679, 917, 555, 163), 0.79,
+    "assets/templates/task_6-templates.png",
+    (679, 917, 555, 163),
+    0.79,
     ("assets/templates/wait_for_empty_party_slot_1-templates.png", "assets/templates/realm/realm-reward-continue.png"),
 )
-失败 = Image("assets/templates/realm/retreat-loss.png", (930, 100, 660, 400), 0.75, ("assets/templates/realm/loss-alt.png",))
+失败 = Image(
+    "assets/templates/realm/retreat-loss.png",
+    (930, 100, 660, 400),
+    0.75,
+    ("assets/templates/realm/loss-alt.png",),
+)
 # 1920×1080 参考坐标，只截左下角的 Lv. 行，避开下方经验值。
 等级区域 = (158, 735, 158, 43)
 点击偏移 = 30
@@ -27,8 +34,14 @@ from autoflow.vision.image import frame_to_bgr
 
 def _读取等级(game: Game) -> int:
     for _ in range(4):
-        game.wait(挑战, timeout=5)
-        items = game.context.ocr_current(roi=等级区域)
+        for _ in range(25):
+            frame = game.frame()
+            if frame.find(挑战):
+                break
+            game.sleep(0.2)
+        else:
+            raise ScreenTimeout(f"等待画面超时 {(挑战,)}")
+        items = frame.ocr(等级区域)
         if items and all(item.confidence >= 0.8 for item in items):
             text = "".join(item.text for item in sorted(items, key=lambda item: min(x for x, _ in item.box)))
             match = re.fullmatch(r"(?:lv[.。:：]?)?([1-9]\d?)", "".join(text.split()), re.I)
@@ -38,11 +51,11 @@ def _读取等级(game: Game) -> int:
     raise ScreenTimeout("无法确认鬼兵部等级，已停止挑战，请检查挑战页和 OCR")
 
 
-def _点击(game, x, y):
+def _点击(game: Game, x: int, y: int) -> None:
     game.tap(x, y, random_offset=点击偏移, random_interval=点击间隔)
 
 
-def _经验开关(image):
+def _经验开关(image: np.ndarray) -> list[int]:
     # 面板随可用加成数量变化，按行查找蓝色经验瓶和同一高度的红色关闭开关。
     image = cv2.resize(image, (1920, 1080)) if image.shape[:2] != (1080, 1920) else image
     panel = image[170:800, 550:1370]
@@ -50,37 +63,37 @@ def _经验开关(image):
     if np.mean(panel[240:390, :, 2] > 175) < 0.5:
         raise ScreenTimeout("未确认加成面板，停止以免误点")
     icons = panel[:, 12:90]
-    blue = cv2.inRange(icons, (175, 115, 50), (255, 226, 190))
+    blue = cv2.inRange(icons, np.array((175, 115, 50), dtype=np.uint8), np.array((255, 226, 190), dtype=np.uint8))
     blue[cv2.subtract(icons[:, :, 0], icons[:, :, 2]) < 35] = 0
-    red = cv2.inRange(panel[:, 610:725], (0, 0, 120), (95, 85, 255))
+    red = cv2.inRange(panel[:, 610:725], np.array((0, 0, 120), dtype=np.uint8), np.array((95, 85, 255), dtype=np.uint8))
     rows = np.flatnonzero(np.count_nonzero(red, axis=1) > 45)
-    switches = []
+    switches: list[int] = []
     for group in np.split(rows, np.flatnonzero(np.diff(rows) > 5) + 1):
         if len(group) < 15:
             continue
         y = int((group[0] + group[-1]) // 2)
-        if cv2.countNonZero(blue[max(0, y - 32):y + 32]) > 450:
+        if cv2.countNonZero(blue[max(0, y - 32) : y + 32]) > 450:
             switches.append(y + 170)
     return switches
 
 
-def _面板(game):
+def _面板(game: Game) -> list[int]:
     game.sleep(0.8)
-    game.frame()
-    return _经验开关(frame_to_bgr(game.context.last_frame))
+    return _经验开关(game.frame().bgr())
 
 
-def _处理提醒(game, warning, *, 取消):
+def _处理提醒(game: Game, warning: Match, *, 取消: bool) -> None:
     for _ in range(3):
         _点击(game, warning.x + (-55 if 取消 else 285), warning.y + 238)
         game.sleep(0.8)
-        warning = game.frame().find(提醒)
-        if not warning:
+        next_warning = game.frame().find(提醒)
+        if not next_warning:
             return
+        warning = next_warning
     raise ScreenTimeout("经验提醒连续 3 次未关闭")
 
 
-def _开启加成(game):
+def _开启加成(game: Game) -> bool:
     for attempt in range(3):
         game.click(加成, timeout=5, page=True, random_offset=点击偏移, random_interval=点击间隔)
         try:
@@ -112,7 +125,7 @@ def _开启加成(game):
     return True
 
 
-def _观察(game):
+def _观察(game: Game) -> Match | None:
     frame = game.frame()
     if frame.find(标题):
         if warning := frame.find(提醒):
@@ -121,16 +134,16 @@ def _观察(game):
         if not button:
             return None
         # 相关性匹配也能命中变暗的底图。先排除遮罩，只把已确认的面板当作可关闭项。
-        if game.context.last_frame is not None:
-            image = frame_to_bgr(game.context.last_frame)
+        if frame.has_pixels():
+            image = frame.bgr(reference=False)
             h, w = image.shape[:2]
-            region = image[round(h * .82):round(h * .87), round(w * .89):round(w * .95), 2]
+            region = image[round(h * 0.82) : round(h * 0.87), round(w * 0.89) : round(w * 0.95), 2]
             if np.mean(region > 160) < 0.15:
                 # 加成面板的左侧有蓝色经验瓶或金币；仅有浅色背景不足以确认弹窗类型。
-                icons = image[round(h * .16):round(h * .74), round(w * .295):round(w * .33)]
-                blue = cv2.inRange(icons, (175, 115, 50), (255, 226, 180))
-                gold = cv2.inRange(icons, (0, 140, 205), (85, 245, 255))
-                if np.mean((blue | gold) > 0) < 0.012:
+                icons = image[round(h * 0.16) : round(h * 0.74), round(w * 0.295) : round(w * 0.33)]
+                blue = cv2.inRange(icons, np.array((175, 115, 50), dtype=np.uint8), np.array((255, 226, 180), dtype=np.uint8))
+                gold = cv2.inRange(icons, np.array((0, 140, 205), dtype=np.uint8), np.array((85, 245, 255), dtype=np.uint8))
+                if np.mean(cv2.bitwise_or(blue, gold) > 0) < 0.012:
                     return None
                 try:
                     _经验开关(image)
@@ -138,12 +151,15 @@ def _观察(game):
                     return None
                 return frame.find(加成)
         return button
-    return frame.first(战斗, 继续, 奖励, 失败)
+    hit = frame.first(战斗, 继续, 奖励, 失败)
+    if not hit:
+        尝试导航(game, frame, "鬼兵演武")
+    return hit
 
 
-def _回到挑战页(game, hit=None):
+def _回到挑战页(game: Game, hit: Match | None = None) -> Match:
     # 只清理已识别的界面；未知画面等候恢复，不点返回键或任意坐标。
-    clicks = {}
+    clicks: dict[str | Image, int] = {}
     for attempt in range(45):
         hit = hit or _观察(game)
         if hit and hit.target in (挑战, 提醒, 战斗):
@@ -163,7 +179,7 @@ def _回到挑战页(game, hit=None):
     raise ScreenTimeout("未能返回鬼兵演武挑战页，请检查当前画面")
 
 
-def _检查加成(game):
+def _检查加成(game: Game) -> tuple[Match, bool]:
     game.log("正在检查限时经验加成")
     try:
         enabled = _开启加成(game)
@@ -176,7 +192,7 @@ def _检查加成(game):
     return _回到挑战页(game), enabled
 
 
-def _等待结果(game, 已开战):
+def _等待结果(game: Game, 已开战: bool) -> Match | None:
     # 只有点击后一直停在明亮的挑战页才判为漏点。已见战斗时，直接回页也算完成。
     连续停留 = 0
     for i in range(600):
@@ -199,7 +215,7 @@ def _等待结果(game, 已开战):
     raise ScreenTimeout("长时间未识别到结算或挑战页，已停止")
 
 
-def _完成一轮(game, button, 使用加成, 已检查):
+def _完成一轮(game: Game, button: Match, 使用加成: bool, 已检查: bool) -> bool:
     for attempt in range(3):
         if button.target == 提醒 and 使用加成 and not 已检查:
             _处理提醒(game, button, 取消=True)
@@ -222,9 +238,10 @@ def _完成一轮(game, button, 使用加成, 已检查):
     raise ScreenTimeout("多次尝试仍无法开始挑战，请检查体力或当前画面")
 
 
+@multi_instance(independent=True)
 def run(game: Game, 挑战次数: int = 20, 目标鬼兵部等级: int = 0, 使用经验加成: bool = True) -> int:
-    if game.count != 1 or 挑战次数 < 1:
-        raise ValueError("请选择一个实例，挑战次数至少为 1")
+    if 挑战次数 < 1:
+        raise ValueError("挑战次数至少为 1")
     if not 0 <= 目标鬼兵部等级 <= 60:
         raise ValueError("目标鬼兵部等级必须在 0～60 之间，0 表示只按次数挑战")
 

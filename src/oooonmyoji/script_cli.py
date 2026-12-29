@@ -160,6 +160,22 @@ def command_list_scripts(args: argparse.Namespace) -> int:
     return int(any("error" in item for item in scripts))
 
 
+def command_pack(args: argparse.Namespace) -> int:
+    import zipfile
+    from .sdk.migration import export_pack, import_pack
+
+    root = _script_root(_config_path(args.config))
+    try:
+        if args.script:
+            result = export_pack(root, args.archive, args.script)
+        else:
+            result = import_pack(root, args.archive, args.approval)
+    except (OSError, ValueError, SyntaxError, RuntimeError, zipfile.BadZipFile) as exc:
+        raise ConfigError(f"迁移失败：{exc}") from exc
+    _print(result)
+    return 0
+
+
 def command_sdk(args: argparse.Namespace) -> int:
     _print(describe_sdk())
     return 0
@@ -249,6 +265,12 @@ def command_run_script(args: argparse.Namespace) -> int:
 def add_script_commands(subparsers: Any) -> None:
     subparsers.add_parser("list-instances").set_defaults(function=command_list_instances)
     subparsers.add_parser("script-api", help="查看当前 SDK 签名与说明").set_defaults(function=command_sdk)
+    pack = subparsers.add_parser("script-pack", help="导出、预览或导入脚本迁移包")
+    pack.add_argument("archive", type=Path)
+    mode = pack.add_mutually_exclusive_group()
+    mode.add_argument("--script")
+    mode.add_argument("--approval")
+    pack.set_defaults(function=command_pack)
     listing = subparsers.add_parser("list-scripts", help="只读取本地 Python 脚本签名")
     listing.add_argument("--with-api", action="store_true", help="附带当前 SDK 的补全信息")
     listing.set_defaults(function=command_list_scripts)

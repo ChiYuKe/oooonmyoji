@@ -581,6 +581,45 @@ function registerIpc(): void {
       throw new Error('请从主窗口操作 Python 脚本');
     }
   }
+  ipcMain.handle('scripts:migrate', async (event, name?: string) => {
+    scriptOwner(event);
+    const owner = ownerWindow(event);
+    const filters = [{ name: 'AutoFlow 脚本迁移包', extensions: ['afpack'] }];
+    if (name !== undefined) {
+      validateEditableName(name);
+      const save = await dialog.showSaveDialog(owner, {
+        title: '导出脚本及依赖（使用已保存版本）', filters,
+        defaultPath: path.join(app.getPath('documents'), path.basename(name, '.py') + '.afpack'),
+        properties: ['createDirectory', 'showOverwriteConfirmation'],
+      });
+      if (save.canceled || !save.filePath) return;
+      const pack = await runtime.scriptPack(save.filePath, { script: name });
+      return `已导出 ${pack.files.length} 个文件至 ${save.filePath}`;
+    }
+    const open = await dialog.showOpenDialog(owner, { title: '导入脚本迁移包', filters, properties: ['openFile'] });
+    if (open.canceled || !open.filePaths.length) return;
+    const archive = open.filePaths[0];
+    const plan = await runtime.scriptPack(archive, {});
+    const conflict = plan.conflicts.length > 0;
+    const changes = Object.entries(plan.redirects).map(([from, to]) => `${from} → ${to}`);
+    const renamed = new Set(Object.values(plan.redirects));
+    const paths = conflict ? plan.conflicts : [...changes, ...plan.files.filter(file => !renamed.has(file))];
+    const preview = paths.slice(0, 12).join('\n') + (paths.length > 12 ? `\n… 共 ${paths.length} 个文件` : '');
+    const choice = await dialog.showMessageBox(owner, {
+      type: 'warning', title: '导入脚本迁移包',
+      message: conflict ? '以下同名文件内容不同，已停止导入' : `将 ${plan.entry} 还原到当前项目？`,
+      detail: conflict ? preview : [
+        `新增 ${plan.added} 个文件，复用 ${plan.files.length - plan.added} 个相同文件，自动重命名并重定向 ${changes.length} 个模块。`,
+        '导入不会执行脚本。运行时脚本可执行本地 Python 代码，请先检查来源和内容。',
+        preview,
+      ].join('\n\n'),
+      buttons: conflict ? ['关闭'] : ['取消', '导入'], defaultId: 0, cancelId: 0,
+    });
+    if (conflict || choice.response !== 1) return;
+    if (runtime.running) throw Error('请先停止运行中的脚本，再导入迁移包');
+    const result = await runtime.scriptPack(archive, { approval: plan.token });
+    return `已导入 ${result.entry}，新增 ${result.added} 个文件，复用 ${result.files.length - result.added} 个文件，重定向 ${Object.keys(result.redirects).length} 个模块`;
+  });
   ipcMain.handle('scripts:read', (event, name: string) => {
     scriptOwner(event);
     return scriptFiles.read(name);

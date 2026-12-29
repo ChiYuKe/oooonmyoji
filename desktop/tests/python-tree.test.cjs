@@ -8,7 +8,7 @@ function flatten(blocks) {
   return blocks.flatMap(b => [b, ...flatten(b.children)]);
 }
 
-for (const name of ['_party', '_souls', '_guild']) {
+for (const name of ['_party', '_souls', '_guild', '_navigation']) {
   test(`可视化解析功能模块 ${name}`, () => {
     const source = readFileSync(join(__dirname, '../../scripts', name + '.py'), 'utf8');
     const { blocks, errors } = pythonTree(source);
@@ -17,15 +17,16 @@ for (const name of ['_party', '_souls', '_guild']) {
   });
 }
 
-for (const name of ['御魂', '觉醒', '活动循环', '结界突破']) {
-  test(`解析内置任务 ${name}，只改 run 的轮数`, () => {
+for (const name of ['御魂', '结界突破', '寮突破', '英杰试炼/源赖光/鬼兵演武']) {
+  test(`解析内置任务 ${name}，只改 run 的次数参数`, () => {
     const source = readFileSync(join(__dirname, '../../scripts', `${name}.py`), 'utf8');
     const { blocks, errors } = pythonTree(source);
     assert.deepEqual(errors, []);
-    const run = blocks.find(b => b.label === '函数 run');
-    const rounds = run.fields.find(f => f.label === '轮数');
+    const run = flatten(blocks).find(b => b.label === '函数 run');
+    const param = ({'结界突破': '局数', '寮突破': '重试次数', '御魂': '轮数'})[name] ?? '挑战次数';
+    const rounds = run.fields.find(f => f.label === param);
     assert.equal(rounds.kind, 'number');
-    assert.equal(editField(source, rounds, '37'), source.replace(/轮数: int = \d+/, '轮数: int = 37'));
+    assert.equal(editField(source, rounds, '37'), source.replace(new RegExp(param + ': int = [0-9]+'), param + ': int = 37'));
     for (const b of flatten(blocks)) {
       assert.equal(b.line, source.slice(0, b.from).split('\n').length);
       assert.doesNotMatch(source.slice(b.from, b.to), /^\s|[\r\n]$/);

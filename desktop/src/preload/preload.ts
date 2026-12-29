@@ -60,6 +60,7 @@ const api: StudioApi = {
   trashScript: (name, hash) => ipcRenderer.invoke('scripts:trash', name, hash),
   listScriptFolders: () => ipcRenderer.invoke('scripts:folders'),
   createScriptFolder: (folder) => ipcRenderer.invoke('scripts:create-folder', folder),
+  migrateScript: name => ipcRenderer.invoke('scripts:migrate', name),
   renameScriptFolder: (folder, next) => ipcRenderer.invoke('scripts:rename-folder', folder, next),
   trashScriptFolder: (folder) => ipcRenderer.invoke('scripts:trash-folder', folder),
   saveScript: (name, source, hash) => ipcRenderer.invoke('scripts:save', name, source, hash),

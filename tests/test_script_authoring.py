@@ -13,6 +13,9 @@ from src.oooonmyoji.sdk.authoring import describe_sdk, inspect_source
 
 def test_sdk_introspection_and_json_numbers():
     api = describe_sdk()
+    for group in ("Game", "Frame"):
+        for name, item in api[group].items():
+            assert any("一" <= char <= "鿿" for char in item["doc"]), name
     assert 'until' in api['Game']['click']['signature']
     assert 'target' in api['Frame']['find']['signature']
     assert not any(name.startswith('_') for name in api['Game'])

@@ -190,6 +190,7 @@ export interface ScriptWorkspace {
   api: {
     Game: Record<string, { signature: string; doc: string }>;
     Frame?: Record<string, { signature: string; doc: string }>;
+    multi_instance?: string;
     Image?: string;
     Match?: string;
     properties: Record<string, string>;
@@ -204,6 +205,7 @@ export interface LocalScript {
   name: string;
   description?: string;
   defaults?: Record<string, string | number | boolean>;
+  choices?: Record<string, string[]>;
   error?: string;
 }
 
@@ -429,6 +431,7 @@ export interface StudioApi {
   trashScript(name: string, hash: string): Promise<boolean>;
   listScriptFolders(): Promise<string[]>;
   createScriptFolder(folder: string): Promise<void>;
+  migrateScript(name?: string): Promise<string | undefined>;
   renameScriptFolder(folder: string, next: string): Promise<void>;
   trashScriptFolder(folder: string): Promise<boolean>;
   saveScript(name: string, source: string, hash: string | null): Promise<ScriptDocument>;

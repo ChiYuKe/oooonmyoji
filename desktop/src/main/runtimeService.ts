@@ -156,6 +156,15 @@ class RuntimeWorker extends EventEmitter<RuntimeEvents> {
     });
   }
 
+  scriptPack(archive: string, options: { script?: string; approval?: string }) {
+    const args = ['script-pack', archive];
+    if (options.script) args.push('--script', options.script);
+    if (options.approval) args.push('--approval', options.approval);
+    return this.scriptCommand<{
+      entry: string; files: string[]; size: number; added: number; conflicts: string[]; redirects: Record<string, string>; token: string;
+    }>(args, '', 120000);
+  }
+
   inspectScript(name: string, source: string): Promise<LocalScript> {
     validateEditableName(name);
     return this.scriptCommand(['inspect-script', name], source, 15000);

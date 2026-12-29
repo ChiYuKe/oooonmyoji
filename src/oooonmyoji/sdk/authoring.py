@@ -8,7 +8,7 @@ from typing import Any
 
 from autoflow.exceptions import ConfigError
 from autoflow.runtime.scripts import parse_script, read_script
-from autoflow import Frame, Game, Image, Match
+from autoflow import Frame, Game, Image, Match, multi_instance
 
 
 def _diagnostic(name: str, error: ConfigError) -> dict[str, Any]:
@@ -76,6 +76,11 @@ def describe_sdk() -> dict[str, Any]:
             "检查源码不执行代码。截图回放和真实运行只用于可信脚本。",
         ],
         "Game": methods(Game), "Frame": methods(Frame),
-        "properties": {"index": "实例序号，从 0 开始", "count": "实例总数"},
+        "multi_instance": inspect.getdoc(multi_instance) or "",
+        "properties": {
+            "index": "实例序号，从 0 开始",
+            "count": "实例总数",
+            "group_id": "当前多开任务分组标识，单开或未分组时为空字符串",
+        },
         "Image": str(inspect.signature(Image)), "Match": str(inspect.signature(Match)),
     }

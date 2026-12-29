@@ -1,5 +1,5 @@
 import { isHelperModule, newScriptName } from '../../../shared/scriptNames';
-import { ChevronDown, ChevronRight, Copy, createElement, FileCode2, FilePlus2, Folder, FolderOpen, FolderPlus, Image, Layers, Blocks, Pencil, RefreshCw, Search, Trash2 } from 'lucide';
+import { ChevronDown, ChevronRight, Copy, createElement, Download, Upload, FileCode2, FilePlus2, Folder, FolderOpen, FolderPlus, Image, Layers, Blocks, Pencil, RefreshCw, Search, Trash2 } from 'lucide';
 import type { AssetImage, LocalScript, MoveContentResult, StudioApi } from '../../../shared/contracts';
 import { scriptIcon } from './script-icons';
 import { createAssetOperations } from './asset-operations';
@@ -289,7 +289,7 @@ export function mountScriptBrowser(panel: HTMLElement, api: StudioApi, actions: 
           <header class="script-browser-toolbar">
             <nav class="script-browser-breadcrumb" aria-label="当前目录"></nav>
             <label class="script-browser-search"><input type="search" placeholder="搜索脚本" aria-label="搜索内容"></label>
-            <div class="script-browser-actions"><button type="button">＋ 新建</button><button type="button">刷新</button></div>
+            <div class="script-browser-actions"><button type="button">＋ 新建</button><button type="button" title="从 .afpack 还原脚本、模块和素材">导入</button><button type="button">刷新</button></div>
           </header>
           <div class="script-browser-list" data-view="scripts"></div>
         </div>
@@ -336,7 +336,7 @@ export function mountScriptBrowser(panel: HTMLElement, api: StudioApi, actions: 
   const list = panel.querySelector<HTMLElement>('.script-browser-list')!;
   const footer = panel.querySelector<HTMLElement>('footer')!;
   footer.hidden = Boolean(panel.ownerDocument.querySelector('#studio-content-status'));
-  const [create, refresh] = panel.querySelectorAll<HTMLButtonElement>('.script-browser-actions button');
+  const [create, importPack, refresh] = panel.querySelectorAll<HTMLButtonElement>('.script-browser-actions button');
 
   let scripts: LocalScript[] = [];
   let scriptFolders: string[] = [];
@@ -389,6 +389,18 @@ export function mountScriptBrowser(panel: HTMLElement, api: StudioApi, actions: 
   function reportError(error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     showStatus(message);
+  }
+
+  async function migrate(name?: string) {
+    try {
+      const notice = await api.migrateScript(name);
+      if (!notice) return;
+      if (!name) {
+        actions.refresh();
+        await loadAssets();
+      }
+      showStatus(notice);
+    } catch (error) { reportError(error); }
   }
 
   async function copyPath(value: string) {
@@ -1276,6 +1288,7 @@ export function mountScriptBrowser(panel: HTMLElement, api: StudioApi, actions: 
       const openMenu = (x: number, y: number) => {
         showContextMenu(x, y, `${displayName}操作`, [
           { label: '打开', icon: spec.icon, action: () => actions.open(item.name) },
+          { label: '导出脚本及依赖…', icon: Download, action: () => void migrate(item.name) },
           { label: '重命名', icon: Pencil, action: () => startRenameScript(row, item, displayName) },
           { label: '复制路径', icon: Copy, action: () => void copyPath(`scripts/${item.name}`) },
           { label: '删除', icon: Trash2, action: () => actions.change(item, null) },
@@ -1428,6 +1441,7 @@ export function mountScriptBrowser(panel: HTMLElement, api: StudioApi, actions: 
     if (isScriptPath(selectedFolder)) {
       entries.push({ label: '新建脚本或模块', icon: FilePlus2, action: () => actions.create(toScriptFolder(selectedFolder), filter === 'modules') });
     }
+    entries.push({ label: '导入脚本迁移包…', icon: Upload, action: () => void migrate() });
     entries.push({ label: '刷新', icon: RefreshCw, action: () => { statusNotice = ''; actions.refresh(); void loadAssets(); } });
     showContextMenu(event.clientX, event.clientY, '目录操作', entries, null);
   };
@@ -1436,6 +1450,7 @@ export function mountScriptBrowser(panel: HTMLElement, api: StudioApi, actions: 
     closeContextMenu();
     actions.create(toScriptFolder(selectedFolder), filter === 'modules');
   };
+  importPack.onclick = () => { closeContextMenu(); void migrate(); };
   refresh.onclick = () => { closeContextMenu(); statusNotice = ''; actions.refresh(); void loadAssets(); };
   search.oninput = () => { statusNotice = ''; render(); };
 

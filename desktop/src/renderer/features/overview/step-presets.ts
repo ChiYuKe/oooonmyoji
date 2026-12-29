@@ -8,8 +8,10 @@ const shortcuts = {
 };
 export const partyActions = Object.entries(shortcuts).map(([key, title]) => {
   const entry = party[key as keyof typeof shortcuts];
+  // 组队快捷步骤只保存一张图，模板列表首项是组队用图。
+  const path = 'template' in entry ? entry.template : entry.templates[0];
   const step: Step = {
-    kind: key === 'room' || key === 'battle' ? 'wait' : 'click', path: entry.template,
+    kind: key === 'room' || key === 'battle' ? 'wait' : 'click', path,
     roi: entry.roi as Step['roi'], threshold: entry.threshold, timeout: 20,
   };
   if (step.kind === 'click') Object.assign(step, clickDefaults);

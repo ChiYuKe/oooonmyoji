@@ -17,9 +17,10 @@ import { mountScriptBrowser, type ScriptActions } from './script-browser';
 import './scripts.css';
 
 const moduleStarter = '"""供任务脚本导入的公共函数。"""\n\ndef 示例函数(game):\n    pass\n';
-const starter = `from autoflow import Game
+const starter = `from autoflow import Game, multi_instance
 
 
+@multi_instance(independent=False)
 def run(game: Game, 轮数: int = 1):
     for i in range(轮数):
         with game.step(f"第 {i + 1} 轮"):
@@ -427,7 +428,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
   }
 
   function renderArgs(meta: LocalScript, retain = false) {
-    const old = new Map([...params.querySelectorAll('input')].map(input => [input.name, input]));
+    const old = new Map([...params.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')].map(input => [input.name, input]));
     const scriptName = doc?.name;
     current = meta;
     inspected = editor.read();
@@ -435,36 +436,46 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
     description.textContent = meta.description || '';
     for (const [name, value] of Object.entries(meta.defaults || {})) {
       const row = document.createElement('label');
-      const input = document.createElement('input');
-      input.type = typeof value === 'boolean' ? 'checkbox' : typeof value === 'number' ? 'number' : 'text';
+      const input = meta.choices?.[name] ? document.createElement('select') : document.createElement('input');
+      const select = input instanceof HTMLSelectElement;
+      if (select) for (const choice of meta.choices![name]) input.add(new Option(choice, choice));
+      else input.type = typeof value === 'boolean' ? 'checkbox' : typeof value === 'number' ? 'number' : 'text';
       input.name = name;
-      input.required = input.type === 'number';
-      if (input.type === 'number') input.step = meta.types?.[name] === 'float' || !Number.isInteger(value) ? 'any' : '1';
+      input.required = !select && input.type === 'number';
+      if (!select && input.type === 'number') input.step = meta.types?.[name] === 'float' || !Number.isInteger(value) ? 'any' : '1';
       input.value = String(value);
-      input.checked = Boolean(value);
+      if (!select && input.type === 'checkbox') input.checked = Boolean(value);
       if (scriptName) {
-        const key = 'autoflow.run-arg.v1:' + JSON.stringify([root, scriptName, name, input.type, input.step]);
+        const step = !select && input.type === 'number' ? input.step : '';
+        const key = 'autoflow.run-arg.v1:' + JSON.stringify([root, scriptName, name, input.type, step]);
         try {
           const saved: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
-          if (typeof saved === 'boolean' && input.type === 'checkbox') input.checked = saved;
-          if (typeof saved === 'string' && input.type === 'text') input.value = saved;
+          if (typeof saved === 'boolean' && !select && input.type === 'checkbox') input.checked = saved;
+          if (typeof saved === 'string' && (select || input.type === 'text')) input.value = saved;
           if (typeof saved === 'number' && input.type === 'number' && Number.isFinite(saved)
             && (input.step === 'any' || Number.isSafeInteger(saved))) input.value = String(saved);
         } catch { /* Missing or unreadable preferences must not prevent loading a task. */ }
-        input.oninput = () => {
+        const remember = () => {
           if (!input.validity.valid) return;
-          const next = input.type === 'checkbox' ? input.checked : input.type === 'number' ? input.valueAsNumber : input.value;
-          if (input.step === '1' && !Number.isSafeInteger(next)) return;
+          const next = !select && input.type === 'checkbox' ? input.checked : !select && input.type === 'number' ? input.valueAsNumber : input.value;
+          if (!select && input.step === '1' && !Number.isSafeInteger(next)) return;
           try {
             if (next === value) localStorage.removeItem(key);
             else localStorage.setItem(key, JSON.stringify(next));
           } catch { log('无法记住运行参数，当前输入仍可使用。', 'warn', undefined, false); }
         };
+        // Native select controls emit `change` when an option is chosen, while
+        // some embedded Chromium paths also emit `input`. Listen to both so a
+        // choice is remembered regardless of how the control was activated.
+        input.addEventListener('change', remember);
+        input.addEventListener('input', remember);
       }
       const previous = old.get(name);
       if (retain && previous && previous.type === input.type && previous.dataset.initial === String(value)) {
         input.value = previous.value;
-        input.checked = previous.checked;
+        if (!select && input.type === 'checkbox') {
+          (input as HTMLInputElement).checked = (previous as HTMLInputElement).checked;
+        }
       }
       input.dataset.initial = String(value);
       row.append(name, input);
@@ -477,7 +488,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
 
   function inputs() {
     const values: Record<string, unknown> = Object.create(null);
-    for (const input of params.querySelectorAll('input')) {
+    for (const input of params.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) {
       if (!input.checkValidity()) throw new Error(`请检查参数「${input.name}」`);
       if (input.type === 'number' && input.step === '1' && !Number.isSafeInteger(input.valueAsNumber)) {
         throw new Error('参数「' + input.name + '」超出安全整数范围');

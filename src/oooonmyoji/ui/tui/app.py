@@ -10,8 +10,8 @@ from textual.app import App, ComposeResult
 from textual.containers import Vertical
 from textual.widgets import Input, Log, Static
 
-from ...devices.lock import InstanceLock, InstanceLockError
-from ...devices.mumu import MumuDevice, MumuDeviceError, discover_mumu_path
+from autoflow.devices.lock import InstanceLock, InstanceLockError
+from autoflow.devices.mumu import MumuDevice, MumuDeviceError, discover_mumu_path
 
 
 DEFAULT_PACKAGE = "com.netease.onmyoji.wyzymnqsd_cps"

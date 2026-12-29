@@ -20,10 +20,10 @@ except ImportError:  # pragma: no cover - only relevant to Python builds without
     filedialog = messagebox = simpledialog = None  # type: ignore[assignment]
 
 from ..config import load_config
-from ..devices.mumu import MumuDevice, discover_mumu_path
-from ..exceptions import AutomationError, DeviceError, VisionError
-from ..runtime.instances import ensure_runtime_instance, expand_runtime_instances
-from ..vision.image import frame_to_bgr
+from autoflow.devices.mumu import MumuDevice, discover_mumu_path
+from autoflow.exceptions import AutomationError, DeviceError, VisionError
+from autoflow.runtime.instances import ensure_runtime_instance, expand_runtime_instances
+from autoflow.vision.image import frame_to_bgr
 
 
 DEFAULT_PACKAGE = "com.netease.onmyoji.wyzymnqsd_cps"

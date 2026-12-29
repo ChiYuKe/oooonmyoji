@@ -6,14 +6,12 @@ from typing import Any
 
 from autoflow.runtime.supervisor import Supervisor as CoreSupervisor
 
-from ..config.model import AppConfig
+from autoflow.config.model import AppConfig
 from .artifact_cleanup import cleanup_artifacts
 from .logging import EventLogger
 from .reward_stats import RewardStatsProcessor
-from .worker import _Worker as _Worker, _instance_worker
+from .worker import _instance_worker
 from .worker_lifecycle import WorkerLifecycle
-from .worker import _activate_run_cancel as _activate_run_cancel
-from .worker import _apply_cancel_request as _apply_cancel_request
 
 
 class Supervisor(CoreSupervisor):

@@ -5,11 +5,11 @@ from pathlib import Path
 
 import autoflow
 from autoflow.runtime.scripts import ScriptJob
-from src.oooonmyoji.runtime.scripts import ScriptJob as LegacyJob
+from src.oooonmyoji.runtime import runner
 
 
 def test_standalone_worker_snapshot(tmp_path: Path) -> None:
-    assert LegacyJob is ScriptJob
+    assert runner.ScriptJob is ScriptJob
     shutil.copytree(Path(autoflow.__file__).parent, tmp_path / 'autoflow', ignore=shutil.ignore_patterns('__pycache__'))
     scripts = tmp_path / 'scripts'
     scripts.mkdir()

@@ -15,11 +15,16 @@ class HostProbe(host.TaskRunner):
         super().__init__(config)
         assert self.session_factory is DeviceSession
         self.device = Mock(width=1920, height=1080)
-        host.connect_at_task_boundary = Mock(return_value=(self.device, False))
-        host.DeviceRun.live_view_factory = None
+
+        class OfflineRun(host.DeviceRun):
+            live_view_factory = None
+            connect_backend = staticmethod(Mock(return_value=(self.device, False)))
+
+        self.run_factory = OfflineRun
 
     def execute(self, *args, **kwargs):
         record = super().execute(*args, **kwargs)
+        self.run_factory.connect_backend.assert_called_once()
         self.device.close.assert_called_once_with()
         return record
 

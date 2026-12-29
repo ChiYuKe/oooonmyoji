@@ -4,7 +4,7 @@ import queue
 from types import SimpleNamespace
 
 from src.oooonmyoji.runtime.supervisor import Supervisor
-from src.oooonmyoji.vision.ocr import SharedOcrPool
+from autoflow.vision.paddle import SharedOcrPool
 
 
 class FakeProcess:
@@ -69,7 +69,7 @@ def test_supervisor_starts_ocr_pool_only_when_requested(tmp_path, monkeypatch) -
     supervisor = Supervisor(config)  # type: ignore[arg-type]
     responses = queue.Queue()
     supervisor.workers["mumu-1"] = SimpleNamespace(response_queue=responses)  # type: ignore[assignment]
-    monkeypatch.setattr("src.oooonmyoji.runtime.ocr_dispatch.SharedOcrPool", FakeOcrPool)
+    monkeypatch.setattr("autoflow.runtime.ocr_dispatch.SharedOcrPool", FakeOcrPool)
 
     assert created == []
     supervisor._handle_ocr({"id": "request-1", "instance_id": "mumu-1", "image": "frame"})

@@ -10,8 +10,8 @@ import autoflow
 from autoflow.config import load_config
 from autoflow.exceptions import ConfigError
 from src.oooonmyoji.config import load_config as legacy_load
-from src.oooonmyoji.vision.ocr import PaddleOcrEngine
-from autoflow.vision.paddle import PaddleOcrEngine as PortableEngine
+from src.oooonmyoji.sdk import testing
+from autoflow.vision.paddle import SharedOcrPool
 
 
 def test_gpu_setting_is_project_local(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -24,7 +24,7 @@ def test_gpu_setting_is_project_local(tmp_path: Path, monkeypatch: pytest.Monkey
     assert load_config(path, ocr_gpu_override=True).ocr.use_gpu
     assert legacy_load(path).ocr.use_gpu
     assert load_config(path).artifact_dir == tmp_path / 'artifacts'
-    assert PaddleOcrEngine is PortableEngine
+    assert testing.PaddleOcrEngine is SharedOcrPool
     path.write_text(json.dumps(dict(data, tasks=[])))
     assert 'tasks' not in legacy_load(path).raw
     with pytest.raises(ConfigError):

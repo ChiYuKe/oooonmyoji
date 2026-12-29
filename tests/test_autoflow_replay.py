@@ -6,7 +6,7 @@ import sys
 import autoflow
 from autoflow.sdk.testing import Replay
 from src.oooonmyoji.sdk.testing import Replay as LegacyReplay
-from src.oooonmyoji.vision.ocr import OcrResult
+from autoflow.vision.paddle import OcrResult
 from autoflow.vision.ocr import OcrResult as PortableResult
 
 

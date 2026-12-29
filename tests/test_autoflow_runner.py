@@ -68,7 +68,7 @@ def test_host_uses_detection_session(tmp_path, monkeypatch):
 
     config, job = setup_job(tmp_path)
     device = Mock(width=1920, height=1080)
-    monkeypatch.setattr(host, 'connect_at_task_boundary', lambda *a, **kw: (device, False))
+    monkeypatch.setattr(host.DeviceRun, 'connect_backend', staticmethod(lambda *a, **kw: (device, False)))
     monkeypatch.setattr(host.DeviceRun, 'live_view_factory', None)
     factory = Mock(side_effect=DeviceSession)
     task = host.TaskRunner(config)

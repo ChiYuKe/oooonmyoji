@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from src.oooonmyoji.devices.protocol import DeviceFrame
+from autoflow.devices.protocol import DeviceFrame
 from src.oooonmyoji.runtime.live_view import (
     MAX_INTERVAL_MS,
     MAX_OVERLAY_BOXES,

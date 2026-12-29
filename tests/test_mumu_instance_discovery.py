@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from src.oooonmyoji.config.model import InstanceConfig
-from src.oooonmyoji.devices.mumu import MumuPlayerInfo, parse_mumu_manager_info
-from src.oooonmyoji.runtime.instances import merge_mumu_players
+from autoflow.config.model import InstanceConfig
+from autoflow.devices.mumu import MumuPlayerInfo, parse_mumu_manager_info
+from autoflow.runtime.instances import merge_mumu_players
 
 
 def test_parse_mumu_manager_info_keeps_android_ready_players() -> None:

@@ -1,7 +1,6 @@
-"""Desktop thumbnail helper and compatible image exports."""
+"""Desktop thumbnail helper."""
 
-from autoflow.vision.image import crop_frame, frame_to_bgr
-from autoflow.vision.storage import write_frame
+from autoflow.vision.image import frame_to_bgr
 
 
 def make_thumbnail_base64(frame: object, *, width: int = 240) -> str | None:
@@ -30,4 +29,4 @@ def make_thumbnail_base64(frame: object, *, width: int = 240) -> str | None:
         return None
 
 
-__all__ = ["crop_frame", "frame_to_bgr", "write_frame"]
+__all__ = ["make_thumbnail_base64"]

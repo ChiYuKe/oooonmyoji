@@ -43,13 +43,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..config import load_config
-from ..devices.coordinates import CoordinateMapper
-from ..devices.mumu import MumuDevice, discover_mumu_path
-from ..devices.protocol import DeviceFrame
-from ..exceptions import AutomationError, ConfigError, DeviceError, DeviceInputError, VisionError
-from ..runtime.instances import ensure_runtime_instance, expand_runtime_instances
-from ..vision.image import frame_to_bgr
-from ..vision.template import TemplateMatcher
+from autoflow.devices.coordinates import CoordinateMapper
+from autoflow.devices.mumu import MumuDevice, discover_mumu_path
+from autoflow.devices.protocol import DeviceFrame
+from autoflow.exceptions import AutomationError, ConfigError, DeviceError, DeviceInputError, VisionError
+from autoflow.runtime.instances import ensure_runtime_instance, expand_runtime_instances
+from autoflow.vision.image import frame_to_bgr
+from autoflow.vision.template import TemplateMatcher
 from .template_check import resolve_template_path
 
 

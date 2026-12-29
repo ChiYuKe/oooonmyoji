@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import threading
 
-from src.oooonmyoji.runtime.group import GroupPolicy, _Group
-from src.oooonmyoji.runtime.group_wait import GroupWaiter
-from src.oooonmyoji.runtime.records import RunStatus
+from autoflow.runtime.group import GroupPolicy, _Group
+from autoflow.runtime.group_wait import GroupWaiter
+from autoflow.runtime.records import RunStatus
 
 
 def make_group(*, run_ids: list[str], wait_for: str, cancel_on_failure: bool) -> _Group:

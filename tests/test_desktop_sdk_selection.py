@@ -29,6 +29,22 @@ else:
     sdk_root = root.parent / 'autoflow-device-sdk' if scenario == 'checkout' else root
     assert Path(autoflow.__file__).resolve() == sdk_root / 'autoflow' / '__init__.py'
     assert 'src.autoflow' not in sys.modules
+    from src.oooonmyoji import _worker_sdk_path
+    with _worker_sdk_path():
+        if scenario == 'checkout':
+            from multiprocessing import get_context
+            from autoflow import probe
+            # The OCR pool must import its initializer before any host code runs.
+            with get_context('spawn').Pool(1, initializer=probe) as pool:
+                assert pool.apply_async(probe).get(timeout=8) == autoflow.__file__
+        else:
+            assert sys.path == before[0]
+    assert sys.path == before[0]
+    try:
+        with _worker_sdk_path():
+            raise RuntimeError('cancel')
+    except RuntimeError:
+        pass
 finally:
     assert before == (sys.path, sys.meta_path)
 '''
@@ -61,7 +77,8 @@ def test_desktop_sdk_selection(tmp_path, scenario, error):
         f'Metadata-Version: 2.1\nName: autoflow-device-sdk\nVersion: {version}\n', encoding='utf8')
     if scenario == 'checkout':
         (root.parent / 'autoflow-device-sdk/autoflow').mkdir(parents=True)
-        (root.parent / 'autoflow-device-sdk/autoflow/__init__.py').touch()
+        (root.parent / 'autoflow-device-sdk/autoflow/__init__.py').write_text(
+            'def probe(): return __file__\n', encoding='utf8')
     elif scenario != 'missing':
         (root / 'autoflow').mkdir()
         code = 'raise ImportError("simulated import failure")' if scenario == 'broken' else 'OLD = False'

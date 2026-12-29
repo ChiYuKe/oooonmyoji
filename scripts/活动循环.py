@@ -1,6 +1,6 @@
 """活动副本单开。挑战后等待结算，确认回到挑战页才计数。"""
 
-from src.oooonmyoji.sdk import Game, Image
+from autoflow import Game, Image
 
 挑战 = Image("assets/templates/task_1-template.png", (1539, 785, 381, 295))
 结算 = Image("assets/templates/task_3-templates.png", (678, 566, 555, 437))

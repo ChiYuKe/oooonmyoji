@@ -10,10 +10,11 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
+from . import _worker_sdk_path
 from .config import load_config
-from .exceptions import AutomationError, ConfigError
-from .runtime.records import AtomicJsonStore
-from .runtime.scripts import MAX_SOURCE_BYTES, read_script
+from autoflow.exceptions import AutomationError, ConfigError
+from autoflow.runtime.records import AtomicJsonStore
+from autoflow.runtime.scripts import MAX_SOURCE_BYTES, read_script
 from .sdk.authoring import describe_sdk, inspect_source, list_scripts
 
 if TYPE_CHECKING:
@@ -59,6 +60,7 @@ def _result_summary(record: dict[str, Any]) -> dict[str, Any]:
     return {key: record[key] for key in fields if record.get(key) is not None}
 
 
+@_worker_sdk_path()
 def run_local(
     supervisor: Supervisor,
     artifacts: Path,
@@ -118,7 +120,7 @@ def run_local(
 def command_list_instances(args: argparse.Namespace) -> int:
     """列出自动发现与配置合并后的运行实例。"""
 
-    from .runtime.instances import discover_runtime_instances
+    from autoflow.runtime.instances import discover_runtime_instances
 
     config = load_config(_config_path(args.config), devices_only=True)
     instances = discover_runtime_instances(config)
@@ -203,7 +205,7 @@ def command_run_script(args: argparse.Namespace) -> int:
     configure_windows_runtime_dlls()
     if args.replay is not None:
         from contextlib import closing, redirect_stdout
-        from .runtime.scripts import error_location, invoke
+        from autoflow.runtime.scripts import error_location, invoke
         from .sdk.testing import Replay
 
         folder = args.replay
@@ -225,7 +227,7 @@ def command_run_script(args: argparse.Namespace) -> int:
         _print({"status": "succeeded", "output": output, "steps": replay.steps, "taps": replay.taps,
                 "swipes": replay.swipes, "captures": replay.device.captures, "elapsed": replay.elapsed, "logs": replay.device.logs})
         return 0
-    from .runtime.instances import ensure_runtime_instance, expand_runtime_instances
+    from autoflow.runtime.instances import ensure_runtime_instance, expand_runtime_instances
     from .runtime.supervisor import Supervisor
 
     config = expand_runtime_instances(load_config(config_path, devices_only=True))

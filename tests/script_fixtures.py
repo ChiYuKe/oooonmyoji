@@ -2,7 +2,7 @@ from pathlib import Path
 import json
 import cv2
 import numpy as np
-from src.oooonmyoji.devices.protocol import DeviceFrame
+from autoflow.devices.protocol import DeviceFrame
 
 ROOT = Path(__file__).resolve().parents[1]
 

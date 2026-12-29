@@ -2,7 +2,7 @@
 
 from scripts._souls import 文件, 登记
 from scripts._party import 队员, 队长
-from src.oooonmyoji.sdk import Game
+from autoflow import Game
 
 
 def run(game: Game, 轮数: int = 20, 队友一: str = "", 队友二: str = "", 单开角色: str = "队长", 单开队伍人数: int = 2) -> int:

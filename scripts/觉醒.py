@@ -1,7 +1,7 @@
 """三人觉醒。先选择副本与层数，队长进入协战房间。缺少昵称时手动组队。"""
 
 from scripts._party import 队员, 队长
-from src.oooonmyoji.sdk import Game
+from autoflow import Game
 
 
 def run(game: Game, 轮数: int = 20, 队友一: str = "", 队友二: str = "", 单开角色: str = "队长") -> int:

@@ -4,12 +4,13 @@ import os
 
 import pytest
 
-from src.oooonmyoji.devices.mumu import Frame, MumuDevice, discover_mumu_path
-from src.oooonmyoji.devices.protocol import DeviceFrame
-from src.oooonmyoji.exceptions import DeviceError
-from src.oooonmyoji.vision.image import frame_to_bgr, write_frame
-from src.oooonmyoji.vision.ocr import normalize_ocr_result
-from src.oooonmyoji.vision.ocr import SharedOcrPool
+from autoflow.devices.mumu import Frame, MumuDevice, discover_mumu_path
+from autoflow.devices.protocol import DeviceFrame
+from autoflow.exceptions import DeviceError
+from autoflow.vision.image import frame_to_bgr
+from autoflow.vision.storage import write_frame
+from autoflow.vision.paddle import normalize_ocr_result
+from autoflow.vision.paddle import SharedOcrPool
 
 
 def test_mumu_rgba_frame_is_converted_to_correct_bgr_colors() -> None:

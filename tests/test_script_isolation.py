@@ -36,7 +36,7 @@ sys.meta_path.insert(0, DenyGraph())
 from src.oooonmyoji.script_cli import main
 from src.oooonmyoji.config import load_config
 from src.oooonmyoji.runtime.runner import TaskRunner
-from src.oooonmyoji.runtime.scripts import ScriptJob, read_script
+from autoflow.runtime.scripts import ScriptJob, read_script
 from src.oooonmyoji.runtime.supervisor import Supervisor
 
 path = Path(sys.argv[1])
@@ -50,7 +50,7 @@ for outcome in ('succeeded', 'failed', 'cancelled'):
     if outcome == 'cancelled':
         event.set()
     device = Mock(width=1920, height=1080)
-    with patch('src.oooonmyoji.runtime.runner.connect_at_task_boundary', return_value=(device, False)):
+    with patch('autoflow.runtime.runner.connect_at_task_boundary', return_value=(device, False)):
         record = runner.execute(job, config.instance('fake'), cancel_event=event)
     assert record.status.value == outcome, record.error
     if outcome == 'cancelled':

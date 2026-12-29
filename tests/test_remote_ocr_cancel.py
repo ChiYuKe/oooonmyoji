@@ -6,8 +6,8 @@ import queue
 
 import pytest
 
-from src.oooonmyoji.exceptions import CancelledError
-from src.oooonmyoji.runtime.runner import RemoteOcrEngine
+from autoflow.exceptions import CancelledError
+from autoflow.runtime.remote_ocr import RemoteOcrEngine
 
 
 class NeverRespondingQueue:

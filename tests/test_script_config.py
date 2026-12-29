@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from src.oooonmyoji.config import load_config
-from src.oooonmyoji.exceptions import ConfigError
+from autoflow.exceptions import ConfigError
 from .script_fixtures import _write_config
 
 

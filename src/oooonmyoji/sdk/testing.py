@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from autoflow.sdk.testing import Observation, Replay as PortableReplay
-from ..vision.ocr import OcrResult, SharedOcrPool as PaddleOcrEngine
+from autoflow.vision.paddle import OcrResult, SharedOcrPool as PaddleOcrEngine
 
 
 class Replay(PortableReplay):

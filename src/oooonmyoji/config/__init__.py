@@ -1,6 +1,5 @@
-"""Configuration models and JSON loading."""
+"""Project configuration loading."""
 
 from .loader import load_config
-from .model import AppConfig, DebugConfig, InstanceConfig, OcrConfig, RetryConfig
 
-__all__ = ["AppConfig", "DebugConfig", "InstanceConfig", "OcrConfig", "RetryConfig", "load_config"]
+__all__ = ["load_config"]

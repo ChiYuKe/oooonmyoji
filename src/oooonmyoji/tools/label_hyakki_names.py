@@ -30,9 +30,9 @@ from typing import TYPE_CHECKING, TypedDict
 import cv2
 import numpy as np
 
-from ..devices.coordinates import CoordinateMapper
-from ..devices.protocol import DeviceFrame
-from ..vision.yolo import YoloDetector
+from autoflow.devices.coordinates import CoordinateMapper
+from autoflow.devices.protocol import DeviceFrame
+from autoflow.vision.yolo import YoloDetector
 
 if TYPE_CHECKING:
     from PIL.ImageFont import FreeTypeFont

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from src.oooonmyoji.config import load_config
-from src.oooonmyoji.runtime.scripts import read_script
+from autoflow.runtime.scripts import read_script
 from src.oooonmyoji.runtime.supervisor import Supervisor
 
 

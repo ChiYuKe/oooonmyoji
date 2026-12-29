@@ -3,9 +3,9 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from src.oooonmyoji.devices.coordinates import CoordinateMapper
-from src.oooonmyoji.devices.protocol import DeviceFrame
-from src.oooonmyoji.vision.template import TemplateMatcher
+from autoflow.devices.coordinates import CoordinateMapper
+from autoflow.devices.protocol import DeviceFrame
+from autoflow.vision.template import TemplateMatcher
 
 
 def test_template_matching_returns_confidence_and_reference_coordinates() -> None:

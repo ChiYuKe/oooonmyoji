@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Sequence
 
-from .yolo import Detection
+from autoflow.vision.yolo import Detection
 
 
 @dataclass

@@ -8,8 +8,8 @@ from typing import Any, Callable
 
 from mcp.server import MCPServer
 
-from ..exceptions import ConfigError
-from ..runtime.scripts import read_source, script_path
+from autoflow.exceptions import ConfigError
+from autoflow.runtime.scripts import read_source, script_path
 from ..sdk.authoring import describe_sdk, inspect_source, list_scripts
 from .approval import ApprovalBroker, RISK_READ, RISK_WRITE
 from .files import FileError, ProjectFiles, ScriptWrite

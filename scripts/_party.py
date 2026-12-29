@@ -1,6 +1,6 @@
 """御魂和觉醒共用的房间、邀请和结算操作。"""
 
-from src.oooonmyoji.sdk import Game, ScreenTimeout
+from autoflow import Game, ScreenTimeout
 
 
 def 回到房间(game: Game, 奖励: str, 可建队: bool) -> None:

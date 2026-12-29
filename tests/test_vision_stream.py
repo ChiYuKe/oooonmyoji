@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from src.oooonmyoji.devices.coordinates import CoordinateMapper
+from autoflow.devices.coordinates import CoordinateMapper
 from src.oooonmyoji.tools.vision_stream import (
     VisionStream,
     build_mapper,

@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from src.oooonmyoji.devices.lock import InstanceLock, InstanceLockError
-from src.oooonmyoji.runtime import records as records_module
-from src.oooonmyoji.runtime.records import AtomicJsonStore, RunRecord, RunStatus
-from src.oooonmyoji.runtime.retry import retry_call
+from autoflow.devices.lock import InstanceLock, InstanceLockError
+from autoflow.runtime import records as records_module
+from autoflow.runtime.records import AtomicJsonStore, RunRecord, RunStatus
+from autoflow.runtime.retry import retry_call
 
 
 def test_instance_lock_is_exclusive(tmp_path: Path) -> None:

@@ -14,8 +14,8 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from src.oooonmyoji.devices.mumu import MumuDevice, discover_mumu_path
-from src.oooonmyoji.exceptions import DeviceError
+from autoflow.devices.mumu import MumuDevice, discover_mumu_path
+from autoflow.exceptions import DeviceError
 
 
 P95_LIMIT_MS = 20.0

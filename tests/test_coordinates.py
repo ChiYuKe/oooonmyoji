@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from src.oooonmyoji.devices.coordinates import CoordinateMapper, Rect
-from src.oooonmyoji.exceptions import ConfigError
+from autoflow.devices.coordinates import CoordinateMapper, Rect
+from autoflow.exceptions import ConfigError
 
 
 def test_coordinate_mapper_scales_points_and_rois() -> None:

@@ -23,9 +23,8 @@ def check_provider(root: Path, dist, origin: Path) -> None:
 
 def verify(root: Path) -> None:
     sys.path.insert(0, str(root))
-    from src.oooonmyoji.runtime.runner import TaskRunner
-    from src.oooonmyoji.runtime.scripts import ScriptJob
-    from src.oooonmyoji.exceptions import ConfigError
+    from src.oooonmyoji.runtime import runner as host
+    from src.oooonmyoji.config import loader
 
     if any(key == 'src.autoflow' or key.startswith('src.autoflow.') for key in sys.modules):
         raise RuntimeError('Host still uses the legacy SDK namespace')
@@ -35,7 +34,7 @@ def verify(root: Path) -> None:
 
     dist = distribution('autoflow-device-sdk')
     check_provider(root, dist, Path(autoflow.__file__).resolve())
-    if not issubclass(TaskRunner, runner.TaskRunner) or ScriptJob is not scripts.ScriptJob or ConfigError is not exceptions.ConfigError:
+    if not issubclass(host.TaskRunner, runner.TaskRunner) or host.ScriptJob is not scripts.ScriptJob or loader.ConfigError is not exceptions.ConfigError:
         raise RuntimeError('Host and SDK use different runtime types')
     for stem in ('活动循环', '御魂', '觉醒', '结界突破', '寮突破'):
         name = stem + '.py'

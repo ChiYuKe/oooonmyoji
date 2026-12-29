@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 
-from src.oooonmyoji.devices.coordinates import CoordinateMapper
-from src.oooonmyoji.devices.protocol import DeviceFrame
-from src.oooonmyoji.runtime.debug import ACTUAL_COLOR, MATCH_COLOR, ORIGIN_COLOR, ROI_COLOR, DebugStepRecorder
+from autoflow.devices.coordinates import CoordinateMapper
+from autoflow.devices.protocol import DeviceFrame
+from autoflow.runtime.debug import ACTUAL_COLOR, MATCH_COLOR, ORIGIN_COLOR, ROI_COLOR, DebugStepRecorder
 
 
 def _frame(width: int = 200, height: int = 120) -> DeviceFrame:

@@ -10,11 +10,11 @@ import cv2
 import pytest
 
 from src.oooonmyoji.config import load_config
-from src.oooonmyoji.exceptions import CancelledError, ConfigError
+from autoflow.exceptions import CancelledError, ConfigError
 from src.oooonmyoji.runtime.runner import TaskRunner
-from src.oooonmyoji.runtime.scripts import ScriptJob, execute_script, read_script
+from autoflow.runtime.scripts import ScriptJob, execute_script, read_script
 from src.oooonmyoji.runtime.supervisor import Supervisor
-from src.oooonmyoji.sdk import Game, ScreenTimeout
+from autoflow import Game, ScreenTimeout
 from .script_fixtures import ROOT, ReplayDevice, _write_config
 
 
@@ -55,7 +55,7 @@ def test_task_runner_uses_native_path(tmp_path, monkeypatch, name, reward, count
         device.frame("battle")
     device.frame(reward)
     device.frame("room")
-    monkeypatch.setattr("src.oooonmyoji.runtime.runner.connect_at_task_boundary", lambda *a, **kw: (device, False))
+    monkeypatch.setattr("autoflow.runtime.runner.connect_at_task_boundary", lambda *a, **kw: (device, False))
     job = make_job(name, index, count)
     record = TaskRunner(config).execute(job, config.instance("fake"))
     assert record.status.value == "succeeded", record.error

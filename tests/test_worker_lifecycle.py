@@ -6,7 +6,7 @@ import json
 import threading
 from types import SimpleNamespace
 
-from src.oooonmyoji.runtime.worker import _Worker
+from autoflow.runtime.worker import _Worker
 from src.oooonmyoji.runtime.worker_lifecycle import WorkerLifecycle
 
 

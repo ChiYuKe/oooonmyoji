@@ -5,8 +5,8 @@ from pathlib import Path
 from typing import Any
 
 from autoflow.config.loader import APP_CONFIG_SCHEMA, read_config_json, parse_config as parse_portable
-from ..exceptions import ConfigError
-from .model import AppConfig
+from autoflow.exceptions import ConfigError
+from autoflow.config.model import AppConfig
 
 
 def _environment_bool(name: str) -> bool | None:

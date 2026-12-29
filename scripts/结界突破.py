@@ -2,7 +2,7 @@
 
 from random import randint, uniform
 
-from src.oooonmyoji.sdk import Game, Image, ScreenTimeout
+from autoflow import Game, Image, ScreenTimeout
 
 # 模板包含十位的空白区，避免 10/30、20/30、30/30 的末位 0 被当作零票。
 无票 = Image("assets/templates/realm/zero-tickets.png", (1705, 25, 84, 48), 0.95)

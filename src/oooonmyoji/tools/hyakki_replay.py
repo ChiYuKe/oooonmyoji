@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from ..vision.hyakki import controller_from_config
-from ..vision.yolo import Detection
+from autoflow.vision.yolo import Detection
 
 
 def replay(directory: Path, overrides: dict[str, Any] | None = None) -> dict[str, Any]:

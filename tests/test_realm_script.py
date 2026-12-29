@@ -1,7 +1,7 @@
 import pytest
 
 from scripts import 结界突破 as realm
-from src.oooonmyoji.sdk import ScreenTimeout
+from autoflow import ScreenTimeout
 from src.oooonmyoji.sdk.testing import Replay
 
 
@@ -148,7 +148,7 @@ def test_ticket_counter_includes_tens_place(name, empty):
     from pathlib import Path
     import cv2
     import numpy as np
-    from src.oooonmyoji.devices.protocol import DeviceFrame
+    from autoflow.devices.protocol import DeviceFrame
 
     path = Path(__file__).parent / "fixtures" / "realm" / f"{name}.png"
     pixels = np.zeros((1080, 1920, 3), np.uint8)

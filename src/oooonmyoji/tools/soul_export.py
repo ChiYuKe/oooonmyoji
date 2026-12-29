@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from ..config import load_config
-from ..devices.factory import resolve_adb_path
-from ..runtime.instances import discover_runtime_instances
+from autoflow.devices.factory import resolve_adb_path
+from autoflow.runtime.instances import discover_runtime_instances
 from ..souls.acquisition import DEFAULT_PACKAGE, Adb, Cancelled, acquire
 
 COOLDOWN_SECONDS = 6 * 60 * 60

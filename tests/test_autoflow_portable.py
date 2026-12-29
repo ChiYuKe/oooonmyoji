@@ -1,4 +1,4 @@
-"""Check old imports and run a standalone SDK without game files or site packages."""
+"""Check host bindings and run a standalone SDK without game files or site packages."""
 
 import shutil
 import subprocess
@@ -6,19 +6,17 @@ import sys
 from pathlib import Path
 
 import autoflow
-from src.oooonmyoji import sdk
-from src.oooonmyoji.devices.coordinates import CoordinateMapper
-from src.oooonmyoji.devices.protocol import DeviceFrame
-from src.oooonmyoji.exceptions import ConfigError
-from autoflow.exceptions import ConfigError as PortableConfigError
+from autoflow.exceptions import ConfigError
+from src.oooonmyoji.config import loader
+from src.oooonmyoji.runtime import session
+from src.oooonmyoji.sdk import authoring
 
 
-def test_compatibility_types() -> None:
-    for name in sdk.__all__:
-        assert getattr(sdk, name) is getattr(autoflow, name)
-    assert CoordinateMapper is autoflow.CoordinateMapper
-    assert DeviceFrame is autoflow.DeviceFrame
-    assert ConfigError is PortableConfigError
+def test_host_sdk_types() -> None:
+    for name in ('Game', 'Frame', 'Image', 'Match'):
+        assert getattr(authoring, name) is getattr(autoflow, name)
+    assert session.DeviceFrame is autoflow.DeviceFrame
+    assert loader.ConfigError is ConfigError
 
 
 def test_standalone_sdk(tmp_path: Path) -> None:

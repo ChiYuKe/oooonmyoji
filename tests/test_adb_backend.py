@@ -4,7 +4,7 @@ import struct
 import subprocess
 from pathlib import Path
 
-from src.oooonmyoji.devices.adb import AdbDevice
+from autoflow.devices.adb import AdbDevice
 
 
 def _png_header(width: int, height: int) -> bytes:

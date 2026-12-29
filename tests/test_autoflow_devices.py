@@ -8,18 +8,16 @@ from pathlib import Path
 import pytest
 
 import autoflow
-from autoflow.devices import adb, lock, mumu
-from src.oooonmyoji.devices import adb as old_adb, lock as old_lock, mumu as old_mumu
+from autoflow.devices import adb, factory, lock, mumu
 
 
 def test_driver_exports_and_lock_contention(tmp_path: Path) -> None:
-    for legacy, current in [(old_adb, adb), (old_mumu, mumu), (old_lock, lock)]:
-        for name in current.__all__:
-            assert getattr(legacy, name) is getattr(current, name)
+    assert factory.AdbDevice is adb.AdbDevice
+    assert factory.MumuDevice is mumu.MumuDevice
     contender = lock.InstanceLock(tmp_path, 'test:1')
-    with old_lock.InstanceLock(tmp_path, 'test:1') as owner:
+    with lock.InstanceLock(tmp_path, 'test:1') as owner:
         assert owner.path == contender.path
-        with pytest.raises(old_lock.InstanceLockError):
+        with pytest.raises(lock.InstanceLockError):
             contender.acquire()
     with contender:
         assert contender.path.is_file()

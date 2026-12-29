@@ -16,7 +16,7 @@ class DeviceSession(PortableSession):
         self._detector_lock = threading.RLock()
 
     def detect_objects(self, model: str, *, frame: DeviceFrame | None = None, **options: Any) -> Any:
-        from ..vision.yolo import YoloDetector, resolve_model
+        from autoflow.vision.yolo import YoloDetector, resolve_model
 
         self.check_cancelled()
         path = resolve_model(self.template_root, model)

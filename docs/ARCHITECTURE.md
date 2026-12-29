@@ -31,7 +31,7 @@ flowchart TD
 1. `desktop/src/renderer/features/overview/scripts.ts:805` 提交 `{name, hash, instances, inputs}`。`task-schedule.ts:86–118` 另管错过时间、忙碌、版本变化和实例在线判断；两者共享调用，不共享触发策略。
 2. `desktop/src/shared/contracts.ts:556,662` 区分 `StudioApi` 与扩展接口 `OnmyojiDesktopApi`。`preload/preload.ts:53` 调用 `scripts:run`，`main/main.ts:613–616,922–923` 路由并组装服务。渲染层不直接管理文件或子进程。
 3. `main/core/scriptCommand.ts` 只构造运行和回放的参数数组，保留实例顺序、源哈希和 `--inputs -`。`main/runtimeService.ts` 以项目为工作目录，将输入以 JSON 写入 stdin，管理事件与取消文件、进程和超时。事件按实例读取，实时图像有独立通道。回放另走 `--replay`。
-4. `src/oooonmyoji/__main__.py:3–6` 进入 `script_cli.py`，执行路径见 242 行。`runtime/supervisor.py:154–195` 检查重复、可用与占用状态，在同一锁内按顺序投递；`runtime/worker.py`、`runner.py` 承担进程内执行与设备生命周期。`runtime/scripts.py:209` 和 `script_modules.py:115` 执行本机代码；静态检查不等于运行隔离，只运行可信脚本。
+4. `src/oooonmyoji/__main__.py` 进入 `script_cli.py`。`autoflow.runtime.supervisor` 检查实例并投递任务；应用的 `runtime/worker.py` 注入桌面任务执行器。`autoflow.runtime.scripts` 和 `autoflow.runtime.script_modules` 加载本机代码；静态检查不等于运行隔离，只运行可信脚本。
 5. MCP 是另一条编辑入口。`mcp/__main__.py:12–21` 注册 `script_tools`。专用保存工具在审批前记录最近存在的父目录及其设备号和文件编号，审批后取得项目锁，复核目录身份，再创建路径、锁文件、比较版本并写回。父目录消失、同名重建或原缺失层级发生变化会返回 `file_changed`。
 
 ## 目录、责任和数据归属
@@ -39,8 +39,9 @@ flowchart TD
 | 目录 | 责任与边界 |
 | --- | --- |
 | `scripts/`、`assets/`、`config/` | 用户任务、共享模块、模板和配置；磁盘源文件是版本比较依据，草稿不是最终版本。不要把本机配置当测试夹具。 |
-| `src/oooonmyoji/sdk/`、`runtime/` | 脚本作者 API 与回放；任务、会话、队列、运行状态和事件。新调度规则不依赖界面。 |
-| `devices/`、`vision/`、`souls/`、`tools/`（Python 包内） | 设备适配、识别、御魂领域及专用工具；仓库根 `tools/` 是另一处本机工具缓存。 |
+| `../autoflow-device-sdk/autoflow/` | 脚本 API、设备驱动、通用视觉识别、任务调度与执行。应用直接导入，见[迁移说明](autoflow-core.md)。 |
+| `src/oooonmyoji/sdk/`、`runtime/` | 编写辅助、CPU OCR 回放、桌面预览、奖励统计和工作进程适配。 |
+| `vision/`、`souls/`、`tools/`（Python 包内） | 游戏识别、缩略图、御魂领域及专用工具；仓库根 `tools/` 是另一处本机工具缓存。 |
 | `desktop/src/{main,preload,shared,renderer}` | 主进程、桥接、共享契约与渲染层。`ProjectResources` 管理项目资源。 |
 | `desktop/public/`、`desktop/scripts/` | 独立页面与主题，构建、打包和验证脚本。`vite.config.mts:19–65` 注册多页面和发布清单，不能只按首页依赖判断可删文件。 |
 | `integrations/soul-community/` | Worker 路由、认证和 D1 数据；`src/index.ts:1–5,45,91–143` 直接使用桌面共享规则及目录数据，SQL 迁移由该工程管理。 |

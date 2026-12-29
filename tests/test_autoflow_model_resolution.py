@@ -22,7 +22,13 @@ def test_project_model_paths_and_legacy_locations(tmp_path, monkeypatch):
             resolve_model(paths.root, outside)
 
 
-def test_host_uses_portable_model_resolver():
-    from src.oooonmyoji.vision.yolo import resolve_model as host_resolver
+def test_host_uses_portable_model_resolver(tmp_path):
+    from unittest.mock import Mock, patch
+    from src.oooonmyoji.runtime.session import DeviceSession
 
-    assert host_resolver is resolve_model
+    session = Mock(template_root=tmp_path)
+    with patch('autoflow.vision.yolo.resolve_model', wraps=resolve_model) as resolver:
+        with pytest.raises(VisionError):
+            DeviceSession.detect_objects(session, '../outside.pt')
+        resolver.assert_called_once_with(tmp_path, '../outside.pt')
+    session.capture.assert_not_called()

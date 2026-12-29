@@ -5,12 +5,12 @@ import cv2
 import numpy as np
 import pytest
 
-from src.oooonmyoji.devices.coordinates import CoordinateMapper
-from src.oooonmyoji.exceptions import OcrError
+from autoflow.devices.coordinates import CoordinateMapper
+from autoflow.exceptions import OcrError
 from src.oooonmyoji.runtime.session import DeviceSession
-from src.oooonmyoji.sdk import CancelledError, Game, ScreenTimeout, ScriptTimeoutError
+from autoflow import CancelledError, Game, ScreenTimeout, ScriptTimeoutError
 from src.oooonmyoji.sdk.testing import Replay
-from src.oooonmyoji.vision.ocr import OcrResult
+from autoflow.vision.paddle import OcrResult
 
 
 def hit(text="挑战", score=0.95):
@@ -20,8 +20,8 @@ def hit(text="挑战", score=0.95):
 @pytest.mark.parametrize("opts", [{}, dict(random_offset=8, random_interval=(0.2, 0.6))])
 def test_randomized_taps_include_wait_and_stay_on_screen(monkeypatch, opts):
     game = Replay([{'target': (1919, 1079)}], ocr=[[hit()]])
-    monkeypatch.setattr('src.oooonmyoji.sdk.game.random.randint', lambda lo, hi: hi)
-    monkeypatch.setattr('src.oooonmyoji.sdk.game.random.uniform', lambda lo, hi: (lo + hi) / 2)
+    monkeypatch.setattr('autoflow.sdk.game.random.randint', lambda lo, hi: hi)
+    monkeypatch.setattr('autoflow.sdk.game.random.uniform', lambda lo, hi: (lo + hi) / 2)
     game.tap(1, 0, **opts)
     game.click('target', page=True, **opts)
     game.click_text('挑战', **opts)

@@ -4,7 +4,7 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
-from src.oooonmyoji.vision.image import frame_to_bgr
+from autoflow.vision.image import frame_to_bgr
 
 
 def pixels(game):

@@ -10,12 +10,12 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from ..config import load_config
-from ..devices.coordinates import CoordinateMapper, Rect
-from ..devices.factory import connect_at_task_boundary
-from ..devices.protocol import DeviceFrame
-from ..exceptions import AutomationError, VisionError
-from ..runtime.instances import ensure_runtime_instance, expand_runtime_instances
-from ..vision.template import TemplateMatcher
+from autoflow.devices.coordinates import CoordinateMapper, Rect
+from autoflow.devices.factory import connect_at_task_boundary
+from autoflow.devices.protocol import DeviceFrame
+from autoflow.exceptions import AutomationError, VisionError
+from autoflow.runtime.instances import ensure_runtime_instance, expand_runtime_instances
+from autoflow.vision.template import TemplateMatcher
 
 
 def _read_image(path: Path) -> Any:
@@ -153,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
                 base_delay_seconds=config.retry.base_delay_seconds,
                 max_delay_seconds=config.retry.max_delay_seconds,
             )
-            from ..vision.image import frame_to_bgr
+            from autoflow.vision.image import frame_to_bgr
 
             image = frame_to_bgr(device.capture()).copy()
         template_path = resolve_template_path(project_root, args.template)

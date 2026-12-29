@@ -5,7 +5,7 @@ from hashlib import sha256
 import pytest
 from mcp.server import MCPServer
 
-from src.oooonmyoji.exceptions import ConfigError
+from autoflow.exceptions import ConfigError
 from src.oooonmyoji.mcp.approval import ApprovalBroker, MODE_ALLOW, MODE_DENY
 from src.oooonmyoji.mcp.script_tools import register_script_tools
 from src.oooonmyoji.sdk.authoring import describe_sdk, inspect_source

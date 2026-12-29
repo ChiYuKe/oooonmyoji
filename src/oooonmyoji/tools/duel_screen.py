@@ -13,11 +13,11 @@ import cv2
 import numpy as np
 
 from ..config import load_config
-from ..devices.factory import connect_at_task_boundary
-from ..devices.protocol import frame_from_backend
-from ..runtime.instances import ensure_runtime_instance, expand_runtime_instances
-from ..vision.image import frame_to_bgr
-from ..vision.ocr import SharedOcrPool
+from autoflow.devices.factory import connect_at_task_boundary
+from autoflow.devices.protocol import frame_from_backend
+from autoflow.runtime.instances import ensure_runtime_instance, expand_runtime_instances
+from autoflow.vision.image import frame_to_bgr
+from autoflow.vision.paddle import SharedOcrPool
 
 
 def _read_color_image(path: Path) -> Any | None:

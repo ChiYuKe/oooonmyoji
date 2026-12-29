@@ -8,7 +8,7 @@ import pytest
 
 from src.oooonmyoji.runtime.reward_stats import RewardStatsProcessor
 from src.oooonmyoji.runtime.supervisor import Supervisor
-from src.oooonmyoji.vision.ocr import OcrResult
+from autoflow.vision.paddle import OcrResult
 
 
 def _write_reward_fixture(root: Path, *, default_quantity: int | None = 1) -> tuple[Path, Path]:

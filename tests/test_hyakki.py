@@ -5,11 +5,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from src.oooonmyoji.devices.coordinates import CoordinateMapper
-from src.oooonmyoji.devices.protocol import DeviceFrame
-from src.oooonmyoji.exceptions import CancelledError, VisionError
+from autoflow.devices.coordinates import CoordinateMapper
+from autoflow.devices.protocol import DeviceFrame
+from autoflow.exceptions import CancelledError, VisionError
 from src.oooonmyoji.vision.hyakki import TargetTracker, ThrowPolicy
-from src.oooonmyoji.vision.yolo import Detection, YoloDetector, resolve_model
+from autoflow.vision.yolo import Detection, YoloDetector, resolve_model
 
 
 def detection(x=100, *, label="target", cls=0, confidence=0.9):
@@ -140,7 +140,7 @@ def test_context_detection_captures_fresh_frame_reuses_model_and_checks_cancel(t
     import threading
 
     from src.oooonmyoji.runtime.session import DeviceSession
-    from src.oooonmyoji.vision.template import TemplateMatcher
+    from autoflow.vision.template import TemplateMatcher
 
     clock = Clock()
     backend = Context(tmp_path, clock)
@@ -154,7 +154,7 @@ def test_context_detection_captures_fresh_frame_reuses_model_and_checks_cancel(t
             assert frame.width == mapper.actual_width
             return [detection()]
 
-    monkeypatch.setattr("src.oooonmyoji.vision.yolo.YoloDetector", Detector)
+    monkeypatch.setattr("autoflow.vision.yolo.YoloDetector", Detector)
     cancelled = threading.Event()
     context = DeviceSession(device=backend, mapper=backend.mapper,
                               template_matcher=TemplateMatcher(backend.mapper), ocr_engine=None,

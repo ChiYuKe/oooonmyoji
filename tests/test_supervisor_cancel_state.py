@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import threading
 
-from src.oooonmyoji.runtime.supervisor import _activate_run_cancel, _apply_cancel_request
+from autoflow.runtime.worker import _activate_run_cancel, _apply_cancel_request
 
 
 def test_cancel_received_before_worker_activates_run_is_applied() -> None:

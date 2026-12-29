@@ -1,16 +1,20 @@
 """高速 Android 模拟器自动化程序包。"""
 
+from contextlib import contextmanager
+from typing import Iterator
 
-def _select_desktop_sdk() -> None:
+
+def _select_desktop_sdk() -> str | None:
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2]
-    if not (root / "app" / "package.json").is_file():
+    packaged = (root / "app" / "package.json").is_file()
+    if not packaged:
         # Downloaded embedded runtimes see the checkout root but not src/.
         from importlib.util import find_spec
 
         if find_spec("autoflow") is not None:
-            return
+            return None
         root = root.parent / "autoflow-device-sdk"
     else:
         from importlib.metadata import distributions
@@ -45,6 +49,25 @@ def _select_desktop_sdk() -> None:
             raise ImportError("Conflicting AutoFlow already loaded in desktop process")
     finally:
         sys.meta_path.remove(finder)
+    return None if packaged else str(root)
 
 
-_select_desktop_sdk()
+_CHECKOUT_SDK = _select_desktop_sdk()
+
+
+@contextmanager
+def _worker_sdk_path() -> Iterator[None]:
+    """Make the checkout fallback visible to spawned workers for this run only."""
+    import sys
+
+    # spawn copies sys.path, not the temporary DesktopFinder or sys.modules.
+    # Leave installed SDKs and packaged desktops on their normal import paths.
+    entry = _CHECKOUT_SDK
+    if entry is None or entry in sys.path:
+        yield
+        return
+    sys.path.append(entry)
+    try:
+        yield
+    finally:
+        sys.path.remove(entry)

@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from src.oooonmyoji.config import load_config
-from src.oooonmyoji.devices import factory
+from autoflow.devices import factory
 
 
 ROOT = Path(__file__).resolve().parents[1]

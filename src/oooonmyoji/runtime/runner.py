@@ -2,19 +2,16 @@
 
 from typing import Any
 
+from autoflow.config.model import AppConfig
 from autoflow.runtime import runner as core
-from autoflow.runtime.events import RunEventWriter
-from autoflow.runtime.remote_ocr import RemoteOcrEngine
+from autoflow.runtime.records import RunRecord
+from autoflow.runtime.scripts import ScriptJob
+from autoflow.vision.ocr import OcrEngine
 
-from ..config.model import AppConfig
-from ..devices.factory import connect_at_task_boundary
 from ..vision.image import make_thumbnail_base64
-from ..vision.ocr import OcrEngine
 from .artifact_paths import run_artifact_dir
 from .live_view import sink_from_environment
 from .logging import EventLogger
-from .records import RunRecord
-from .scripts import ScriptJob
 from .session import DeviceSession
 
 
@@ -28,10 +25,6 @@ class DeviceRun(core.DeviceRun):
     live_view_factory = staticmethod(sink_from_environment)
     thumbnail_factory = staticmethod(make_thumbnail_base64)
 
-    @staticmethod
-    def connect_backend(*args: Any, **kwargs: Any) -> Any:
-        return connect_at_task_boundary(*args, **kwargs)
-
 
 class TaskRunner(core.TaskRunner):
     run_factory = DeviceRun
@@ -43,4 +36,4 @@ def run_job(config: AppConfig, job: ScriptJob, *, ocr_engine: OcrEngine | None =
     return TaskRunner(config).execute(job, config.instance(job.instance), ocr_engine=ocr_engine)
 
 
-__all__ = ["RemoteOcrEngine", "RunEventWriter", "TaskRunner", "run_job"]
+__all__ = ["TaskRunner", "run_job"]

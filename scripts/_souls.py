@@ -5,8 +5,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from src.oooonmyoji.vision.image import frame_to_bgr
-from src.oooonmyoji.sdk import Image, ScreenTimeout
+from autoflow.vision.image import frame_to_bgr
+from autoflow import Image, ScreenTimeout
 
 
 def _画面(game):

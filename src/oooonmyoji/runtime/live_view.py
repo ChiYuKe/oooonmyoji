@@ -24,8 +24,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-from ..naming import safe_name
-from ..vision.image import frame_to_bgr
+from autoflow.naming import safe_name
+from autoflow.vision.image import frame_to_bgr
 
 #: 每类标注最多画多少个框，避免一张画面被几百个候选刷满。
 MAX_OVERLAY_BOXES = 24

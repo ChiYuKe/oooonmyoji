@@ -7,8 +7,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from src.oooonmyoji.exceptions import ConfigError
-from src.oooonmyoji.runtime.scripts import error_location, invoke, read_script
+from autoflow.exceptions import ConfigError
+from autoflow.runtime.scripts import error_location, invoke, read_script
 from src.oooonmyoji.sdk.authoring import inspect_source, list_scripts
 
 

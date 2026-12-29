@@ -6,10 +6,9 @@ import inspect
 from pathlib import Path
 from typing import Any
 
-from ..exceptions import ConfigError
-from ..runtime.scripts import parse_script, read_script
-from .game import Game
-from .vision import Frame, Image, Match
+from autoflow.exceptions import ConfigError
+from autoflow.runtime.scripts import parse_script, read_script
+from autoflow import Frame, Game, Image, Match
 
 
 def _diagnostic(name: str, error: ConfigError) -> dict[str, Any]:

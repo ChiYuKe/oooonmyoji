@@ -8,10 +8,10 @@ import numpy as np
 import pytest
 
 from src.oooonmyoji import script_cli as cli
-from src.oooonmyoji.runtime.scripts import invoke, read_script
-from src.oooonmyoji.sdk import CancelledError, RecoveryError, ScreenTimeout, ScriptTimeoutError
+from autoflow.runtime.scripts import invoke, read_script
+from autoflow import CancelledError, RecoveryError, ScreenTimeout, ScriptTimeoutError
 from src.oooonmyoji.sdk.testing import Replay
-from src.oooonmyoji.vision.ocr import OcrResult
+from autoflow.vision.paddle import OcrResult
 
 
 def test_priority_then_recapture_never_uses_underlying_stale_coordinates():
@@ -102,7 +102,7 @@ def test_cli_replay_uses_real_matcher_without_supervisor(tmp_path, monkeypatch, 
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     (scripts / "demo.py").write_text(
-        "from src.oooonmyoji.sdk import Image\ndef run(game):\n"
+        "from autoflow import Image\ndef run(game):\n"
         '    with game.step("demo"):\n'
         '        return game.click(Image("tile.png", (90, 180, 100, 90)), attempts=1, random_offset=0)\n',
         encoding="utf8",

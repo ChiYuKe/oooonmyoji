@@ -6,7 +6,7 @@
 
 ```python
 """检查队伍房间，返回当前是否在房间里。"""
-from src.oooonmyoji.sdk import Game
+from autoflow import Game
 
 
 def run(game: Game, 等待秒数: int = 5) -> bool:
@@ -31,7 +31,7 @@ def run(game: Game, 等待秒数: int = 5) -> bool:
 也可以在项目根目录使用 PowerShell。下面最后一条命令会实际操作设备。
 
 ```powershell
-.venv/Scripts/python.exe -m src.oooonmyoji.cli list-scripts
+.venv/Scripts/python.exe -m src.oooonmyoji list-scripts
 .venv/Scripts/python.exe -m src.oooonmyoji.cli run-script 御魂.py --check --set 轮数=3
 .venv/Scripts/python.exe -m src.oooonmyoji.cli run-script 御魂.py --instance mumu-3 --instance mumu-2 --set 轮数=3
 ```

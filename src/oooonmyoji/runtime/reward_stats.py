@@ -12,9 +12,9 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from ..devices.protocol import DeviceFrame
-from ..naming import safe_name
-from ..vision.template import TemplateMatcher
+from autoflow.devices.protocol import DeviceFrame
+from autoflow.naming import safe_name
+from autoflow.vision.template import TemplateMatcher
 from .artifact_paths import instance_artifact_dir, run_artifact_dir
 
 

@@ -1,9 +1,9 @@
 """阴阳寮突破。优先打到 100%，出现已攻破后仍会挑战剩余对手。每位对手仅在失败后重试，耗尽后跳过，次数用完或无人可打时结束。"""
 
 from scripts._guild import cards, pixels, same, stats
-from src.oooonmyoji.devices.adb import AdbDevice
-from src.oooonmyoji.devices.mumu import MumuDevice
-from src.oooonmyoji.sdk import Game, Image, ScreenTimeout
+from autoflow.devices.adb import AdbDevice
+from autoflow.devices.mumu import MumuDevice
+from autoflow import Game, Image, ScreenTimeout
 
 寮页 = Image("assets/templates/realm/guild-tab.png", (1750, 510, 165, 245), 0.83)
 已攻破 = Image("assets/templates/realm/guild-cleared.png", (235, 205, 310, 225), 0.85)

@@ -1,9 +1,9 @@
 from unittest.mock import Mock
 
-from src.oooonmyoji.runtime.debug import DebugStepRecorder
+from autoflow.runtime.debug import DebugStepRecorder
 from src.oooonmyoji.runtime.live_view import step_summary
 from src.oooonmyoji.runtime.runner import _step_event_payload
-from src.oooonmyoji.sdk import Game
+from autoflow import Game
 
 
 def test_nested_python_steps_and_screenshots(tmp_path, monkeypatch):

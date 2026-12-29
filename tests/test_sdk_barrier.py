@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.oooonmyoji.exceptions import CancelledError
-from src.oooonmyoji.sdk.barrier import sync
+from autoflow.exceptions import CancelledError
+from autoflow import sync
 from src.oooonmyoji.sdk.testing import Replay
 
 

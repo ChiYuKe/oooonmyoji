@@ -5,9 +5,9 @@ import sys
 from pathlib import Path
 
 from ..config import load_config
-from ..devices.coordinates import CoordinateMapper
-from ..devices.factory import connect_at_task_boundary
-from ..runtime.instances import expand_runtime_instances
+from autoflow.devices.coordinates import CoordinateMapper
+from autoflow.devices.factory import connect_at_task_boundary
+from autoflow.runtime.instances import expand_runtime_instances
 
 
 def tap_step(config_path: Path, instance_id: str, x: int, y: int) -> None:

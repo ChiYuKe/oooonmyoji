@@ -14,9 +14,9 @@ from typing import Callable
 import cv2
 import numpy as np
 
-from src.oooonmyoji.devices.protocol import DeviceFrame
-from src.oooonmyoji.runtime.scripts import parse_script
-from src.oooonmyoji.sdk import Game, Image
+from autoflow.devices.protocol import DeviceFrame
+from autoflow.runtime.scripts import parse_script
+from autoflow import Game, Image
 from src.oooonmyoji.sdk.testing import Replay
 
 

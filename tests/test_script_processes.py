@@ -9,7 +9,7 @@ from dataclasses import replace
 import pytest
 
 from src.oooonmyoji.config import load_config
-from src.oooonmyoji.runtime.scripts import read_script
+from autoflow.runtime.scripts import read_script
 from src.oooonmyoji.runtime.supervisor import Supervisor
 
 
@@ -22,7 +22,7 @@ class _Device:
 
 def _offline_worker(config, instance, *queues):
     import sys
-    from src.oooonmyoji.runtime import runner
+    from autoflow.runtime import runner
     from src.oooonmyoji.runtime.worker import _instance_worker
 
     class NoGraphImports:
@@ -206,7 +206,7 @@ def test_spawn_error_outside_step_matches_event_and_record(offline):
 @pytest.mark.parametrize('offline', [4], indirect=True)
 def test_script_sync_reuses_name_between_rounds_and_isolates_groups(offline):
     supervisor, snapshot = offline
-    script = snapshot('''from src.oooonmyoji.sdk.barrier import sync
+    script = snapshot('''from autoflow import sync
 import time
 rounds = []
 for n in range(3):
@@ -228,17 +228,17 @@ return rounds''')
 
 def test_script_sync_timeout_and_next_group_recovers(offline):
     supervisor, snapshot = offline
-    script = snapshot("from src.oooonmyoji.sdk.barrier import sync\nif game.index: game.sleep(15)\nsync(game, '组队', 1)")
+    script = snapshot("from autoflow import sync\nif game.index: game.sleep(15)\nsync(game, '组队', 1)")
     group = supervisor.run_script(script, ['one', 'two'], {}, wait=False)
     result = supervisor.wait_for(group, timeout_seconds=10)
     assert result['runs'][0]['record']['error_category'] == 'script_timeout', result
-    retry = snapshot("from src.oooonmyoji.sdk.barrier import sync\nsync(game, '组队', 3)")
+    retry = snapshot("from autoflow import sync\nsync(game, '组队', 3)")
     assert _record(supervisor, supervisor.run_script(retry, ['one', 'two'], {}))['status'] == 'succeeded'
 
 
 def test_script_sync_early_exit_releases_peer(offline):
     supervisor, snapshot = offline
-    script = snapshot("from src.oooonmyoji.sdk.barrier import sync\nif game.index: return\nsync(game, '组队', 60)")
+    script = snapshot("from autoflow import sync\nif game.index: return\nsync(game, '组队', 60)")
     group = supervisor.run_script(script, ['one', 'two'], {}, wait=False)
     result = supervisor.wait_for(group, timeout_seconds=10)
     assert result['runs'][0]['status'] == 'failed'

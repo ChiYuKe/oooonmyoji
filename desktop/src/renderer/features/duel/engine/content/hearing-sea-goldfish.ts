@@ -65,6 +65,19 @@ export function createHearingSeaGoldfishDefinition(): HeroDefinition {
       ];
     } };
   return { id: hearingSeaGoldfishIds.hero, skills: [basic, ultimate], aiCoverage: 'partial', mechanicsCoverage: 'partial',
+    policy(context, unitId) {
+      const actor = context.getUnit(unitId);
+      if (!actor || actor.hp <= 0 || actor.unitKind === 'summon') return undefined;
+      const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
+      const target = enemies[0];
+      if (!target) return undefined;
+      const cost = ultimate.resolveResourceCost?.(context.state, actor) ?? ultimate.resourceCost;
+      if (cost && (context.state.resources[actor.side]?.[cost.resourceId] ?? 0) >= cost.amount
+        && !actor.statuses.some(s => s.statusId === hearingSeaGoldfishIds.field)) {
+        return { actorId: unitId, skillId: ultimate.id, targetIds: [target.unitId], shape: ultimate.target, targetRelation: ultimate.targetRelation };
+      }
+      return { actorId: unitId, skillId: basic.id, targetIds: [target.unitId], shape: 'single', targetRelation: 'enemy' };
+    },
     initialize(context, unitId) {
       const owner = context.getUnit(unitId); if (!owner) return [];
       const source = goldfishSource(hearingSeaGoldfishIds.passive, unitId);

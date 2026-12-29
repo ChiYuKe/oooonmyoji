@@ -8,6 +8,8 @@ const root = path.join(desktopRoot, 'release', 'AutoFlowStudio-initial-stage');
 const required = [
   'AutoFlow Studio.exe',
   'resources/app/package.json',
+  'resources/scripts/_souls.py',
+  'resources/scripts/_party.py',
   'resources/config/config.json',
   'resources/runtime-manifest.json',
   '使用说明.txt',

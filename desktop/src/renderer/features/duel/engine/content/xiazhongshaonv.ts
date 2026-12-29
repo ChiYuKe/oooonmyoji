@@ -55,6 +55,19 @@ export function registerXiazhongshaonv(registry: ContentRegistry): void {
     } };
 
   const definition: HeroDefinition = { id: xiazhongshaonvIds.hero, skills: [basic, dream], aiCoverage: 'partial', mechanicsCoverage: 'partial',
+    policy(context, unitId) {
+      const actor = context.getUnit(unitId);
+      if (!actor || actor.hp <= 0 || actor.unitKind === 'summon') return undefined;
+      const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
+      const target = enemies[0];
+      if (!target) return undefined;
+      const cost = dream.resolveResourceCost?.(context.state, actor) ?? dream.resourceCost;
+      if (cost && (context.state.resources[actor.side]?.[cost.resourceId] ?? 0) >= cost.amount
+        && context.getLivingUnits(actor.side).some(ally => ally.unitId !== unitId && ally.unitKind !== 'summon' && !ally.statuses.some(s => s.statusId === xiazhongshaonvIds.dreamRecord))) {
+        return { actorId: unitId, skillId: dream.id, targetIds: [unitId], shape: dream.target, targetRelation: dream.targetRelation };
+      }
+      return { actorId: unitId, skillId: basic.id, targetIds: [target.unitId], shape: 'single', targetRelation: 'enemy' };
+    },
     mechanicsCoverageNotes: ['已接入流光按等级100%至125%伤害；溢彩在友方行动前按客户端概率80%提供匣中少女生命上限8%的护盾；回梦消耗3火，记录非召唤友方当前生命，2个匣中少女回合后将低于记录比例的友方恢复到等级阈值，并允许记录中的友方免疫一次致命伤害后立即结算。技能表提供阈值30%/60%等等级值，但等级3参数与相邻等级不单调；受击后施加给攻击者的溢彩减益及溢彩附加状态效果缺少可解码数值，未冒充已实现；回梦冷却、护盾精确时序和标记驱散交互仍需客户端帧核。'],
     handlers: {
       'turn-start': { priority: 46, handle(context, event) { return applyAllyTurnShield(context, event); } },

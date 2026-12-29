@@ -83,7 +83,7 @@ function createFoodSpiritDefinition(): HeroDefinition {
         .sort((left, right) => (right.stats.critDamage - left.stats.critDamage)
           || (left.hp / Math.max(1, left.stats.hp) - right.hp / Math.max(1, right.stats.hp)))[0];
       if (!satiated && ally && fire >= mealCosts[skillRank(actor, foodSpiritIds.meal) - 1]!)
-        return lineupIntent(unitId, foodSpiritIds.meal, [ally.unitId], 'single');
+        return { actorId: unitId, skillId: foodSpiritIds.meal, targetIds: [ally.unitId], shape: 'single', targetRelation: 'ally' };
       const target = lowestHealthEnemy(context, actor)!;
       return lineupIntent(unitId, foodSpiritIds.basic, [target.unitId], 'single');
     },

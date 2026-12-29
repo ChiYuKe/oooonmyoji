@@ -89,6 +89,18 @@ export function createWorldLanternDefinition(): HeroDefinition {
       return commands;
     } };
   const definition: HeroDefinition = { id: worldLanternIds.hero, skills: [basic, lantern], aiCoverage: 'partial', mechanicsCoverage: 'partial',
+    policy(context, unitId) {
+      const actor = context.getUnit(unitId);
+      if (!actor || actor.hp <= 0 || actor.unitKind === 'summon') return undefined;
+      const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
+      const target = enemies[0];
+      if (!target) return undefined;
+      const cost = lantern.resolveResourceCost?.(context.state, actor) ?? lantern.resourceCost;
+      if (cost && (context.state.resources[actor.side]?.[cost.resourceId] ?? 0) >= cost.amount) {
+        return { actorId: unitId, skillId: lantern.id, targetIds: enemies.map(enemy => enemy.unitId), shape: lantern.target, targetRelation: lantern.targetRelation };
+      }
+      return { actorId: unitId, skillId: basic.id, targetIds: [target.unitId], shape: 'single', targetRelation: 'enemy' };
+    },
     mechanicsCoverageNotes: ['已接入普攻浮光、告死暝灯、标记额外耗火、回收鬼火/溢出及友方技能触发收集、30火免费告死暝灯、100火终结技、全队攻击防御层数增益。御魂与10点场连续帧触发顺序仍需核对；五级鬼火行动条加成、敌方技能扣火来源及跨版本标记细节待核。'],
     initialize(context, unitId) {
       const owner = context.getUnit(unitId); if (!owner) return [];

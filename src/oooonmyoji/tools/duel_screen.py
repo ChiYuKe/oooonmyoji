@@ -34,9 +34,9 @@ def _screen_side(image: Any) -> str:
     height, width = image.shape[:2]
     badge = image[: max(1, int(height * .24)), : max(1, int(width * .15))]
     hsv = cv2.cvtColor(badge, cv2.COLOR_BGR2HSV)
-    blue = int(cv2.countNonZero(cv2.inRange(hsv, (90, 70, 55), (135, 255, 255))))
-    red = int(cv2.countNonZero(cv2.inRange(hsv, (0, 75, 60), (12, 255, 255))))
-    red += int(cv2.countNonZero(cv2.inRange(hsv, (168, 75, 60), (180, 255, 255))))
+    blue = int(cv2.countNonZero(cv2.inRange(hsv, np.array((90, 70, 55), dtype=np.uint8), np.array((135, 255, 255), dtype=np.uint8))))
+    red = int(cv2.countNonZero(cv2.inRange(hsv, np.array((0, 75, 60), dtype=np.uint8), np.array((12, 255, 255), dtype=np.uint8))))
+    red += int(cv2.countNonZero(cv2.inRange(hsv, np.array((168, 75, 60), dtype=np.uint8), np.array((180, 255, 255), dtype=np.uint8))))
     if blue >= 35 and blue > red * 1.35:
         return "blue"
     if red >= 35 and red > blue * 1.35:

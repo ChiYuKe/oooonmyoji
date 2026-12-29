@@ -92,7 +92,7 @@ export function registerGhostKingShuten(registry: ContentRegistry): void {
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue'); if (!enemies.length) return;
       if (!actor.statuses.some(status => status.statusId === ghostKingShutenIds.stance) && (context.state.resources[actor.side]?.fire ?? 0) >= 3)
         return { actorId: unitId, skillId: ultimate.id, targetIds: enemies.map(unit => unit.unitId), shape: 'all-enemies', targetRelation: 'enemy' };
-      const target = enemies.slice().sort((a, b) => b.hp / Math.max(1, b.stats.hp) - a.hp / Math.max(1, a.stats.hp))[0]!;
+      const target = enemies.slice().sort((a, b) => b.hp - a.hp)[0]!;
       return { actorId: unitId, skillId: basic.id, targetIds: [target.unitId], shape: 'single', targetRelation: 'enemy' };
     },
   };

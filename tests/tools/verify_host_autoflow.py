@@ -36,13 +36,13 @@ def verify(root: Path) -> None:
     check_provider(root, dist, Path(autoflow.__file__).resolve())
     if not issubclass(host.TaskRunner, runner.TaskRunner) or host.ScriptJob is not scripts.ScriptJob or loader.ConfigError is not exceptions.ConfigError:
         raise RuntimeError('Host and SDK use different runtime types')
-    for stem in ('活动循环', '御魂', '觉醒', '结界突破', '寮突破'):
+    for stem in ('御魂', '结界突破', '寮突破', '英杰试炼/源赖光/鬼兵演武'):
         name = stem + '.py'
         raw = subprocess.check_output([sys.executable, '-X', 'utf8', '-m', 'src.oooonmyoji', 'run-script', name, '--check'], cwd=root, timeout=30)
         data = json.loads(raw.decode('utf8'))
         if data['script'] != name or data['inputs'] != autoflow.read_script(root, name).inputs({}):
             raise RuntimeError(f'Input mismatch: {name}')
-    print('Host checks passed:', dist.version, '5 scripts')
+    print('Host checks passed:', dist.version, '4 scripts')
 
 
 if __name__ == '__main__':

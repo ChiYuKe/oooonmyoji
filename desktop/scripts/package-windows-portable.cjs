@@ -72,7 +72,7 @@ function projectFilter(source) {
   if (!includePythonSource(relative)) return false;
   if (relative[0] === 'src' && ['autoflow', 'pyproject.toml'].includes(relative[1])) return false;
   // A public initial installer must not include local user-created tasks or screenshots.
-  if (thin && relative[0] === 'scripts' && relative.length > 1 && !['__init__.py','_party.py','御魂.py','觉醒.py','活动循环.py','README.md'].includes(relative[1])) return false;
+  if (thin && relative[0] === 'scripts' && relative.length > 1 && !['__init__.py','_party.py','_souls.py','_navigation.py','御魂.py','README.md'].includes(relative[1])) return false;
   if (thin && relative[0] === 'assets' && relative[1] === 'templates' && relative[2] === 'steps') return false;
   if (relative[0] === 'scripts' && /^\..+\.(lock|tmp)$/i.test(name)) return false;
   if (relative[0] === 'assets' && iconFolders.includes(relative[1])) return false;

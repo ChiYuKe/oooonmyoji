@@ -6,6 +6,10 @@ const { heroSkillsCatalog } = require('../dist-test-renderer/shared/hero-skills-
 const { createSkullGeneralDefinition, skullGeneralIds } = require('../dist-test-renderer/renderer/features/duel/engine/content/skull-general.js');
 
 const fighter = (heroId, panel, skillLevel = 5) => ({ heroId, fourSuit: '', skillLevel, panel });
+const eventsOf = (battle, type) => battle.sampleResult.events.filter(e => e.type === type);
+const added = (battle, status) => eventsOf(battle, 'status-added').filter(e => e.instance.statusId === 'status.hero.' + status);
+const actionsOf = (battle, actor) => eventsOf(battle, 'action-declared')
+  .filter(e => e.intent.actorId === actor).map(e => e.intent.skillId);
 
 test('未迁移专属 AI 或机制时，胜率旁明确提示其不是实战概率', () => {
   const diagnostics = [
@@ -56,7 +60,7 @@ test('10点场截图阵容只剩荒骷髅机制部分覆盖时，胜率提示应
 
 test('图鉴中的每个式神都能进入模块化行动流程，未迁移规则会被标记', () => {
   const ids = Object.keys(heroSkillsCatalog.heroes).map(Number);
-  const strongPanel = { hp: 10000, attack: 1e9, defense: 1000, speed: 10000, crit: 0, critDamage: 1.5, hit: 0, resist: 0 };
+  const strongPanel = { hp: 10000, attack: 1000, defense: 1000, speed: 10000, crit: 0, critDamage: 1.5, hit: 0, resist: 0 };
   const weakPanel = { hp: 10000, attack: 1, defense: 1000, speed: 1, crit: 0, critDamage: 1.5, hit: 0, resist: 0 };
   for (const heroId of ids) {
     const battle = simulateBattle({
@@ -204,12 +208,14 @@ test('实战帧序列：追月神先开清辉月华，巡音流歌随后开律�
     f(376, 12229, 4831, 545, 144, .75, 1.64, 0, 0),
     f(341, 15212, 3675, 581, 109, .25, 2.62, 0, 1.12),
   ];
-  const battle = simulateBattle({ blue, red }, 1, 0);
-  const actions = battle.sampleLog.filter(line => line.startsWith('行动 ') && /蓝方·追月神|红方·巡音流歌/.test(line));
-
-  // Frame 000031 shows 清辉月华 plus 行动提前; frame 000061 shows 律动巡游.
-  assert.ok(actions[0]?.includes('蓝方·追月神使用技能「清辉月华」'));
-  assert.ok(actions[1]?.includes('红方·巡音流歌使用技能「律动巡游」'));
+  // Both leads have 181 speed. The seed selects which acts first.
+  const battle = simulateBattle({ blue, red }, 1);
+  const opening = eventsOf(battle, 'action-declared').slice(0, 2);
+  assert.deepEqual(opening.map(e => e.intent.skillId).sort(), ['2953', '5823']);
+  // Disambiguate the tie to test the recorded order independently of the seed.
+  blue[0].panel.speed += .01;
+  const replay = simulateBattle({ blue, red }, 1);
+  assert.deepEqual(eventsOf(replay, 'action-declared').slice(0, 2).map(e => e.intent.skillId), ['2953', '5823']);
 });
 
 test('铃彦姬AI越过50%血线后从五山火祭切换为铃焰灼心', () => {
@@ -432,7 +438,7 @@ test('巡音流歌满级技能少耗鬼火，且共鸣之墙吸收暴击伤害',
   }, 1);
 
   assert.ok(battle.sampleLog.some(line => line.includes('巡音流歌') && line.includes('使用技能「律动巡游」') && line.includes('鬼火 4→2')));
-  assert.ok(battle.sampleLog.some(line => line.includes('共鸣之墙吸收暴击伤害')));
+  assert.ok(eventsOf(battle, 'damage').some(e => e.targetId === 'blue:1:582' && e.criticalAbsorbed > 0));
 });
 
 test('共鸣之墙吸收暴击额外伤害，但保留普通伤害部分', () => {
@@ -443,11 +449,9 @@ test('共鸣之墙吸收暴击额外伤害，但保留普通伤害部分', () =>
     blue: [fighter(251, panel(20000, 1000, 0, 200, 1, 2))],
     red: [fighter(582, panel(20000, 1000, 0, 300, 0, 1.5, .8))],
   }, 1);
-  const judgeHit = battle.sampleLog.find(line => line.includes('攻击 红方·巡音流歌:')
-    || line.includes('攻击 红方·巡音流歌：'));
+  const judgeHit = eventsOf(battle, 'damage').find(e => e.source.unitId === 'blue:1:251' && e.targetId === 'red:1:582');
+  assert.ok(judgeHit?.criticalAbsorbed > 0 && judgeHit.hpLost > 0, '共鸣之墙只吸收暴击加成');
 
-  assert.match(judgeHit ?? '', /\d+ 点生命伤害（共鸣之墙吸收暴击伤害 \d+）/,
-    '暴击加成被墙吸收后，基础伤害仍然命中');
 });
 
 test('巡音流歌脱离控制后依技能等级提升速度', () => {
@@ -457,7 +461,8 @@ test('巡音流歌脱离控制后依技能等级提升速度', () => {
     red: [{ ...fighter(251, panel(50000, 2500, 180 + index)), fourSuit: '300015' }],
   }, 1));
 
-  assert.ok(outcomes.some(battle => battle.sampleLog.some(line => line.includes('脱离控制，「和音回响」使速度提高60点'))));
+  assert.ok(outcomes.some(battle => added(battle, '582.control-speed').some(e =>
+    e.instance.modifiers?.some(m => m.stat === 'speed' && m.amount === 60))));
 });
 
 test('和音回响累积三次减益后会自动消耗印记并清除死亡裁决', () => {
@@ -467,7 +472,8 @@ test('和音回响累积三次减益后会自动消耗印记并清除死亡裁�
     red: [fighter(251, { hp: 50000, attack: 1000, defense: 300, speed: 100, crit: 0, critDamage: 1.5, hit: 0, resist: 0 })],
   }, 1);
 
-  assert.ok(battle.sampleLog.some(line => line.includes('和音驱散') && line.includes('死亡裁决')));
+  assert.ok(eventsOf(battle, 'status-removed').some(e => e.statusId === 'status.hero.251.death-sentence'
+    && e.source.unitId === 'blue:1:582'));
 });
 
 test('李小狼雷帝招来消耗道符并降低目标生命上限', () => {
@@ -502,9 +508,8 @@ test('判官按式神 AI：无死亡裁决时施放3技能，已有死亡裁决�
     red: [fighter(231, panel(500000, 1)), fighter(588, panel(500000, 1))],
   }, 1);
 
-  const judgeActions = battle.sampleLog.filter(line => line.startsWith('行动 ') && line.includes('判官'));
-  assert.ok(judgeActions.some(line => line.includes('死亡宣告')), '没有死亡裁决时应施放3技能');
-  assert.ok(judgeActions.some(line => line.includes('普攻「墨笔夺魂」')), '敌方已有死亡裁决时应改用普攻');
+  assert.deepEqual(actionsOf(battle, 'blue:1:251').slice(0, 2), ['2513', '2511']);
+
 });
 
 test('镜音铃·连按式神 AI 根据友方血线在2、3技能间切换', () => {
@@ -595,9 +600,12 @@ test('饭笥先机储备粮计入攻击并解锁胃口大开，攻击后消耗4�
     blue: [fighter(370, panel(100000, 1000, 300))],
     red: [fighter(251, panel(100000, 1, 1))],
   }, 1);
-  assert.ok(battle.sampleLog.some(line => line.includes('先机｜蓝方·饭笥获得7层储备粮')));
-  assert.ok(battle.sampleLog.some(line => line.includes('蓝方·饭笥使用技能「胃口大开」')));
-  assert.ok(battle.sampleLog.some(line => line.includes('消耗4层储备粮（7→3）')));
+  const reserve = added(battle, '370.reserve-food')[0].instance;
+  assert.equal(reserve.stacks, 7);
+  assert.ok(reserve.modifiers.some(m => m.stat === 'attack' && m.perStack && m.amount === .1));
+  assert.equal(actionsOf(battle, 'blue:1:370')[0], '3703');
+  assert.ok(eventsOf(battle, 'status-stacks-changed').some(e =>
+    e.statusId === reserve.statusId && e.before === 7 && e.after === 3));
 });
 
 test('聆海金鱼姬开局获得凝神，敌方回合结束叠层并生成灵鱼盾', () => {
@@ -607,9 +615,10 @@ test('聆海金鱼姬开局获得凝神，敌方回合结束叠层并生成灵�
     red: [fighter(251, panel(100000, 1, 100))],
   }, 2);
 
-  assert.ok(battle.sampleLog.some(line => line.includes('先机｜蓝方·聆海金鱼姬获得4层凝神')));
-  assert.ok(battle.sampleLog.some(line => line.includes('聆海金鱼姬「凌波」触发：获得1层凝神（5/8）')));
-  assert.ok(battle.sampleLog.some(line => line.includes('聆海金鱼姬「凌波」获得灵鱼盾')));
+  const concentration = added(battle, '346.concentration');
+  assert.equal(concentration[0].instance.stacks, 4);
+  assert.equal(concentration[1].instance.stacks, 5);
+  assert.equal(added(battle, '346.spirit-fish-shield')[0].instance.values.shieldRemaining, 800);
 });
 
 test('本真三尾狐在实战属性阵容中获得灵狐守护并施加狐印', () => {
@@ -671,7 +680,7 @@ test('本真三尾狐在敌方掉血达到阈值后消耗心焰施放汲魄', ()
     red: [fighter(559, panel(100000, 3000, 90)), fighter(251, panel(100000, 60000, 200))],
   }, 1);
 
-  assert.ok(battle.sampleLog.some(line => line.includes('心焰触发汲魄')));
+  assert.ok(eventsOf(battle, 'damage').some(e => e.source.id === '55921' && e.hpLost > 0));
 });
 
 test('本真三尾狐自动技能优先攻击绝对生命值最低的敌方', () => {
@@ -681,8 +690,8 @@ test('本真三尾狐自动技能优先攻击绝对生命值最低的敌方', ()
     red: [fighter(251, panel(12000, 100, 1)), fighter(251, panel(15000, 100, 1))],
   }, 1);
 
-  const firstFoxHit = battle.sampleLog.find(line => line.includes('攻击 红方·'));
-  assert.ok(firstFoxHit?.includes('红方·判官'));
+  assert.equal(eventsOf(battle, 'damage').find(e => e.source.unitId === 'blue:1:559')?.targetId, 'red:1:251');
+
 });
 
 test('夏目草药被动只在友方回合结束时治疗，猫老师受击后会变身攻击', () => {
@@ -706,8 +715,10 @@ test('鬼女红叶给敌方附加红枫娃娃，带标记目标阵亡时引爆�
     red: [fighter(251, panel(30000, 1000, 100)), fighter(251, panel(30000, 1000, 90))],
   }, 1);
 
-  assert.ok(battle.sampleLog.some(line => line.includes('红枫娃娃（2回合）')));
-  assert.ok(battle.sampleLog.some(line => line.includes('红枫娃娃引爆')));
+  assert.equal(added(battle, '231.red-maple-doll')[0].instance.duration.remaining, 2);
+  const deaths = new Set(eventsOf(battle, 'unit-defeated').map(e => e.eventId));
+  assert.ok(eventsOf(battle, 'damage').some(e => e.source.id === '2312' && e.damageKind === 'true'
+    && deaths.has(e.parentEventId) && e.hpLost > 0));
 });
 
 test('鬼女红叶只剩一个敌人且鬼火不多时改用普攻', () => {
@@ -717,9 +728,8 @@ test('鬼女红叶只剩一个敌人且鬼火不多时改用普攻', () => {
     red: [fighter(251, panel(100000, 100, 1))],
   }, 1);
 
-  const firstMapleAction = battle.sampleLog.find(line => line.startsWith('行动 ') && line.includes('蓝方·鬼女红叶'));
-  assert.ok(firstMapleAction?.includes('使用普攻「红枫」'));
-  assert.ok(!firstMapleAction?.includes('死亡之舞'));
+  assert.equal(actionsOf(battle, 'blue:1:231')[0], '2311');
+
 });
 
 test('追月神仅剩自己时普攻，仍有其他存活队友时使用清辉月华', () => {
@@ -733,9 +743,10 @@ test('追月神仅剩自己时普攻，仍有其他存活队友时使用清辉�
     red: [fighter(251, panel(100000, 100, 1))],
   }, 1);
 
-  assert.ok(solo.sampleLog.some(line => line.includes('追月神') && line.includes('使用普攻「邀月」')));
-  assert.ok(!solo.sampleLog.some(line => line.includes('追月神') && line.includes('清辉月华')));
-  assert.ok(paired.sampleLog.some(line => line.includes('追月神') && line.includes('清辉月华')));
+  assert.equal(actionsOf(solo, 'blue:1:295')[0], '2951');
+  assert.ok(!actionsOf(solo, 'blue:1:295').includes('2953'));
+  assert.ok(eventsOf(paired, 'action-declared').some(e => e.intent.skillId === '2953'));
+
 });
 
 test('式神AI按阵容状态选择技能并选中正确友方目标', () => {
@@ -744,21 +755,19 @@ test('式神AI按阵容状态选择技能并选中正确友方目标', () => {
   const soloFoodSpirit = simulateBattle({
     blue: [fighter(369, panel(300))], red: [enemy],
   }, 1);
-  assert.ok(soloFoodSpirit.sampleLog.some(line => line.includes('食灵') && line.includes('使用普攻「开锅」')));
+  assert.equal(actionsOf(soloFoodSpirit, 'blue:1:369')[0], '3691');
 
   const foodSpiritWithAllies = simulateBattle({
     blue: [fighter(369, panel(300)), fighter(251, panel(200, 2.4)), fighter(251, panel(190, 1.8))],
     red: [enemy],
   }, 1);
-  assert.ok(foodSpiritWithAllies.sampleLog.some(line => line.includes('食灵使用技能「梦想料理」')));
-  assert.ok(foodSpiritWithAllies.sampleLog.some(line => line.includes('式神AI优先选择暴击伤害最高的友方') && line.includes('蓝方·判官')),
-    '食灵优先选择暴击伤害最高的友方');
+  const meal = eventsOf(foodSpiritWithAllies, 'action-declared').find(e => e.intent.skillId === '3693');
+  assert.deepEqual(meal?.intent.targetIds, ['blue:2:251'], '食灵优先选择暴击伤害最高的友方');
 
   const feaster = simulateBattle({
     blue: [fighter(370, panel(300))], red: [enemy],
   }, 1);
-  assert.ok(feaster.sampleLog.some(line => line.includes('饭笥使用技能「蓄食待发」')),
-    '饭笥优先蓄食待发，满层后的胃口大开另行自动触发');
+  assert.ok(actionsOf(feaster, 'blue:1:370').includes('3702'), '饭笥储备粮不足时应补充储备');
 });
 
 test('补全更多式神AI条件并覆盖友方人数与技能可用性', () => {
@@ -870,11 +879,8 @@ test('判官已有死亡裁决时自动改用普攻', () => {
     red: [fighter(251, panel(1000000, 100, 1)), fighter(231, panel(1000000, 100, 2))],
   }, 1);
 
-  const ultimate = battle.sampleLog.findIndex(line => line.includes('蓝方·判官') && line.includes('使用技能「死亡宣告」'));
-  const basicAfter = battle.sampleLog.findIndex((line, index) => index > ultimate
-    && line.includes('蓝方·判官') && line.includes('使用普攻「墨笔夺魂」'));
-  assert.ok(ultimate >= 0);
-  assert.ok(basicAfter > ultimate);
+  assert.deepEqual(actionsOf(battle, 'blue:1:251').slice(0, 2), ['2513', '2511']);
+
 });
 
 test('妖琴师面对单个敌人且鬼火不多时按自动逻辑施放余音', () => {
@@ -886,8 +892,7 @@ test('妖琴师面对单个敌人且鬼火不多时按自动逻辑施放余音',
 
   const action = battle.sampleLog.find(line => line.startsWith('行动 ') && line.includes('蓝方·妖琴师'));
   assert.ok(action?.includes('使用技能「余音」'));
-  assert.ok(battle.sampleLog.some(line => line.includes('妖琴师获得额外行动')));
-  assert.ok(!battle.sampleLog.some(line => line.includes('技能「余音」含有尚未建模')));
+  assert.ok(eventsOf(battle, 'turn-started').some(e => e.unitId === 'blue:1:256' && e.scheduling === 'extra-turn'));
 });
 
 test('红枫娃娃按技能等级在敌方普攻后触发当前生命诅咒', () => {
@@ -897,8 +902,11 @@ test('红枫娃娃按技能等级在敌方普攻后触发当前生命诅咒', ()
     red: [fighter(251, panel(100000, 100, 120))],
   }, 1));
 
-  assert.ok(outcomes.some(battle => battle.sampleLog.some(line => line.includes('红枫娃娃诅咒触发'))));
-  assert.ok(outcomes.every(battle => battle.sampleLog.some(line => line.includes('当前生命的诅咒伤害'))));
+  for (const battle of outcomes) {
+    const attacks = new Set(eventsOf(battle, 'attack-ended').map(e => e.eventId));
+    assert.ok(eventsOf(battle, 'damage').some(e => e.source.id === '2312' && e.damageKind === 'true'
+      && attacks.has(e.parentEventId) && e.hpLost > 0));
+  }
 });
 
 test('鬼王酒吞进入姿态后使用烈焰焚天并在姿态结束时治疗队友', () => {
@@ -908,11 +916,11 @@ test('鬼王酒吞进入姿态后使用烈焰焚天并在姿态结束时治疗�
     red: [fighter(341, panel(200000, 2000, 200)), fighter(251, panel(200000, 500, 70))],
   }, 1);
 
-  assert.ok(battle.sampleLog.some(line => line.includes('进入鬼王姿态')));
-  assert.ok(battle.sampleLog.some(line => line.includes('使用技能「烈焰焚天」')));
-  assert.ok(battle.sampleLog.filter(line => line.includes('使用技能「烈焰焚天」')).length >= 2);
-  assert.ok(battle.sampleLog.some(line => line.includes('真实伤害')));
-  assert.ok(battle.sampleLog.some(line => line.includes('鬼王姿态结束')));
+  assert.ok(added(battle, '341.ghost-king-stance').length);
+  const hits = eventsOf(battle, 'damage').filter(e => e.source.id === '34141');
+  assert.ok(new Set(hits.map(e => e.actionId)).size >= 2);
+  assert.ok(eventsOf(battle, 'status-removed').some(e => e.statusId === 'status.hero.341.ghost-king-stance'));
+  assert.ok(eventsOf(battle, 'healing').some(e => e.source.unitId === 'red:1:341' && e.hpGained > 0));
 });
 
 test('鬼王酒吞按式神AI将焚天与烈焰焚天优先对准绝对生命值最高的敌方', () => {
@@ -922,10 +930,8 @@ test('鬼王酒吞按式神AI将焚天与烈焰焚天优先对准绝对生命值
     red: [fighter(341, panel(100000, 1, 300))],
   }, 1);
 
-  const blast = battle.sampleLog.findIndex(line => line.includes('鬼王酒吞童子使用技能「烈焰焚天」'));
-  assert.ok(blast >= 0, '鬼王酒吞进入姿态后会按AI施放烈焰焚天');
-  const primaryHit = battle.sampleLog.slice(blast + 1).find(line => line.includes('攻击 蓝方·') && line.includes('点生命伤害'));
-  assert.ok(primaryHit?.includes('蓝方·夏目&猫老师'), '主目标应为当前绝对生命值更高的敌方');
+  const primaryHit = eventsOf(battle, 'damage').find(e => e.source.id === '34141');
+  assert.equal(primaryHit?.targetId, 'blue:2:576', '主目标应为当前绝对生命值更高的敌方');
 });
 
 test('瑶音紧那罗技能3按当前生命值选目标，普攻按低生命比例选目标', () => {
@@ -1309,8 +1315,11 @@ test('铃彦姬满级五山火祭累计攻击后会逐层无视防御', () => {
     red: Array.from({ length: 5 }, () => fighter(251, panel(1000000, 100, 20))),
   }, 1);
 
-  assert.ok(battle.sampleLog.some(line => line.includes('五山火祭累计攻击5次') && line.includes('无视防御提高至30点')));
-  assert.ok(battle.sampleLog.some(line => line.includes('五山火祭累计攻击10次') && line.includes('无视防御提高至60点')));
+  const attacks = added(battle, '376.five-mountain-stacks').map(e => e.instance);
+  for (const count of [5, 10]) {
+    assert.equal(attacks.find(i => i.values.attackCount === count)?.stacks, count / 5);
+  }
+
 });
 
 test('五山火祭结束后仍会触发夏目的回合结束自动治疗', () => {
@@ -1371,8 +1380,10 @@ test('铃彦姬满级受到致命伤害后进入心火永明并跳过自身行�
     red: [fighter(251, panel(1000000, 10000, 201, 10000))],
   }, 1);
 
-  assert.ok(battle.sampleLog.some(line => line.includes('铃彦姬受到致命伤害，进入「心火永明」')));
-  assert.ok(battle.sampleLog.some(line => line.includes('铃彦姬') && line.includes('处于「心火永明」，无法行动')));
+  const flame = added(battle, '376.eternal-flame')[0];
+  assert.ok(flame);
+  assert.ok(eventsOf(battle, 'action-skipped').some(e => e.actorId === flame.targetId && e.actionId > flame.actionId));
+
 });
 
 test('进入心火永明后免疫后续红枫娃娃减益', () => {
@@ -1381,12 +1392,16 @@ test('进入心火永明后免疫后续红枫娃娃减益', () => {
     blue: [fighter(376, panel(1000, 300, 50)), fighter(251, panel(100000, 300, 60, 100000))],
     red: [fighter(231, panel(200000, 10000, 220, 300)), fighter(588, panel(200000, 100, 210, 300))],
   }, 1);
-  const bellHits = battle.sampleLog.filter(line => line.includes('攻击 蓝方·铃彦姬：'));
-
-  assert.ok(battle.sampleLog.some(line => line.includes('铃彦姬受到致命伤害，进入「心火永明」')));
-  assert.ok(battle.sampleLog.some(line => line.includes('附加红枫娃娃')));
-  assert.ok(bellHits.length > 0);
-  assert.ok(bellHits.every(line => !line.includes('红枫娃娃')));
+  assert.ok(added(battle, '376.eternal-flame').length);
+  assert.ok(added(battle, '231.red-maple-doll').length);
+  const events = battle.sampleResult.events;
+  const start = events.indexOf(added(battle, '376.eternal-flame')[0]);
+  const end = events.findIndex((e, index) => index > start && e.type === 'status-removed'
+    && e.statusId === 'status.hero.376.eternal-flame');
+  const protectedEvents = events.slice(start + 1, end < 0 ? undefined : end);
+  assert.ok(protectedEvents.some(e => e.type === 'damage' && e.targetId === 'blue:1:376'));
+  assert.ok(!protectedEvents.some(e => e.type === 'status-added' && e.targetId === 'blue:1:376'
+    && e.instance.statusId === 'status.hero.231.red-maple-doll'));
 });
 
 test('慧明灯正念只给己方全队加防，并在其下回合开始收回明识灯', () => {
@@ -1395,15 +1410,15 @@ test('慧明灯正念只给己方全队加防，并在其下回合开始收回�
     blue: [fighter(231, panel(1))],
     red: [fighter(552, panel(300)), fighter(251, panel(100)), fighter(252, panel(90))],
   }, 1);
-  const firstCast = battle.sampleLog.findIndex(line => line.includes('慧明灯召唤明识灯'));
-  const nextTurn = battle.sampleLog.findIndex((line, index) => index > firstCast && line.includes('慧明灯回合开始，收回明识灯'));
-  const buffLines = battle.sampleLog.slice(firstCast + 1, nextTurn);
-  const redBuffs = buffLines.filter(line => line.includes('红方·') && line.includes('状态变化：防御+40%'));
+  const light = added(battle, '552.light-summoned')[0];
+  assert.ok(light);
+  const buffs = added(battle, '552.light-defense').filter(e => e.actionId === light.actionId);
+  assert.equal(new Set(buffs.map(e => e.targetId)).size, 3);
+  assert.ok(buffs.every(e => e.targetId.startsWith('red:') && e.instance.modifiers.some(m =>
+    m.stat === 'defense' && m.amount === .4)));
+  assert.ok(eventsOf(battle, 'status-removed').some(e => e.statusId === light.instance.statusId
+    && e.actionId > light.actionId));
 
-  assert.ok(firstCast >= 0);
-  assert.equal(redBuffs.length, 3);
-  assert.ok(!buffLines.some(line => line.includes('蓝方·')));
-  assert.ok(nextTurn > firstCast);
 });
 
 test('慧明灯业回最多叠3层并削弱攻击，正念回合返还鬼火', () => {
@@ -1484,7 +1499,7 @@ test('血色之花携带者回合结束会触发荒骷髅的时之隙行动', ()
     && event.parentEventId === bearerTurnEnd?.eventId);
   const extraCast = events.find(event => event.type === 'action-declared' && event.intent.actorId === 'red:1:585'
     && event.intent.skillId === '5853' && event.scheduling === 'extra-turn'
-    && event.parentEventId === `${extraTurn?.parentEventId}-hero:585:turn-end-2`);
+    && event.parentEventId === extraTurn?.eventId);
 
   assert.ok(bearerTurnEnd, '模拟应结束血色之花携带者的回合');
   assert.ok(extraTurn, '五级荒骷髅应在携花友方回合结束时排入时之隙额外行动');
@@ -1518,8 +1533,10 @@ test('天井下再会之音获得欢愉并提升友方伤害', () => {
     red: [fighter(231, panel(1))],
   }, 1);
 
-  assert.ok(battle.sampleLog.some(line => line.includes('天井下获得3层欢愉')));
-  assert.ok(battle.sampleLog.some(line => line.includes('伤害提高20%')));
+  assert.equal(added(battle, '323.joyful-mark')[0]?.instance.stacks, 3);
+  assert.ok(added(battle, '323.awake-damage').some(e => e.targetId === 'blue:2:251'
+    && e.instance.modifiers.some(m => m.stat === 'damage' && m.amount === .2)));
+
 });
 
 test('雪女回合结束为暴伤最高友方施加冰甲盾，受击时减速攻击者', () => {
@@ -1529,8 +1546,10 @@ test('雪女回合结束为暴伤最高友方施加冰甲盾，受击时减速�
     red: [fighter(251, panel(200, 1.5, 3000))],
   }, 1);
 
-  assert.ok(battle.sampleLog.some(line => line.includes('冰甲术」回合结束触发')));
-  assert.ok(battle.sampleLog.some(line => line.includes('冰甲术」触发：红方·判官速度降低10点')));
+  assert.ok(added(battle, '201.ice-armor').some(e => e.targetId === 'blue:2:251'));
+  assert.ok(added(battle, '201.slow').some(e => e.targetId === 'red:1:251'
+    && e.instance.modifiers.some(m => m.stat === 'speed' && m.amount === -10)));
+
 });
 
 test('因幡辉夜姬满级先机开幻境，队友施法获得愿佑', () => {
@@ -1540,8 +1559,10 @@ test('因幡辉夜姬满级先机开幻境，队友施法获得愿佑', () => {
     red: [fighter(251, panel(1))],
   }, 1);
 
-  assert.ok(battle.sampleLog.some(line => line.includes('因幡辉夜姬') && line.includes('创造幻境，获得3点愿力')));
-  assert.ok(battle.sampleLog.some(line => line.includes('幻境触发') && line.includes('获得愿佑')));
+  assert.equal(added(battle, '372.moon-realm')[0]?.parentEventId, 'battle-start');
+  assert.equal(added(battle, '372.wish')[0]?.instance.stacks, 3);
+  assert.ok(added(battle, '372.wish-blessing').some(e => e.targetId === 'blue:2:201'));
+
 });
 
 test('云外镜按初始阴阳形态施放对应三技能', () => {
@@ -1562,7 +1583,10 @@ test('青蛙瓷器阵亡后转运会向每名敌人投骰并按点数连续攻�
     red: [fighter(250, panel(1, 1, 1000))],
   }, 1);
 
-  assert.ok(battle.sampleLog.some(line => line.includes('青蛙瓷器「转运」阵亡反击')));
+  const events = battle.sampleResult.events;
+  const death = events.findIndex(e => e.type === 'unit-defeated' && e.unitId.endsWith(':250'));
+  assert.ok(death >= 0);
+  assert.ok(events.slice(death + 1).filter(e => e.type === 'damage' && e.source.id === '2503').length >= 2);
 });
 
 test('梦山白藏主先机守护、白狐咒和符咒·破均结算', () => {

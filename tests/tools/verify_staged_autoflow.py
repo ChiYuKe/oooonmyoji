@@ -18,10 +18,10 @@ def check(payload: Path, project: Path) -> None:
     assert Path(dist.locate_file('autoflow/__init__.py')).resolve() == expected
     assert issubclass(TaskRunner, CoreRunner)
     assert not any(n == 'src.autoflow' or n.startswith('src.autoflow.') for n in sys.modules)
-    for stem in ('活动循环', '御魂', '觉醒', '结界突破', '寮突破'):
+    for stem in ('御魂', '结界突破', '寮突破', '英杰试炼/源赖光/鬼兵演武'):
         snapshot = autoflow.read_script(project, stem + '.py')
         snapshot.inputs({})
-    print('verified', dist.version, '5 snapshots', flush=True)
+    print('verified', dist.version, '4 snapshots', flush=True)
 
 
 def main() -> None:

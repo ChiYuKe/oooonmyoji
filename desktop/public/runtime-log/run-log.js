@@ -129,8 +129,9 @@
     const run = activeRun();
     const source = run.source || {};
     const multi = state.sources.length > 1;
+    const script = source.script || state.descriptor?.script;
     $('script-name').textContent = state.descriptor
-      ? (multi ? `${state.descriptor.script} · ${source.label || source.instance}` : state.descriptor.script)
+      ? (multi ? `${script} · ${source.label || source.instance}` : script)
       : run.rows.length > 0 ? '最近一次运行' : '尚未运行';
     $('run-meta').textContent = state.descriptor
       ? [source.label || source.instance || state.descriptor.instance, run.runId || '等待运行事件'].filter(Boolean).join(' · ')
@@ -179,18 +180,36 @@
     renderSummary();
   }
 
+  function syncSources(sources) {
+    const selected = state.runs.get(state.activeSource)?.source;
+    const latest = new Map();
+    for (const item of sources) {
+      const source = { ...item, id: String(item.id) };
+      // Keep older IDs routable for replay and delayed events.
+      const run = state.runs.get(source.id);
+      if (run) {
+        run.source = source;
+        run.status = source.status;
+      } else {
+        state.runs.set(source.id, makeRun(source));
+      }
+      latest.set(source.instance || source.id, source);
+    }
+    state.sources = [...latest.values()];
+    state.activeSource = (latest.get(selected?.instance || selected?.id) || state.sources[0]).id;
+  }
+
   function resetRun(descriptor) {
     state.descriptor = descriptor || null;
     state.runs = new Map();
-    state.sources = descriptor && Array.isArray(descriptor.sources) && descriptor.sources.length > 0
-      ? descriptor.sources.map((source) => ({ ...source, id: String(source.id) }))
+    const sources = descriptor && Array.isArray(descriptor.sources) && descriptor.sources.length > 0
+      ? descriptor.sources
       : [{
           id: 'default', label: '', script: descriptor && descriptor.script || '',
           instance: descriptor && descriptor.instance || '', startedAt: descriptor && descriptor.startedAt,
           status: descriptor && descriptor.status || 'idle',
         }];
-    for (const source of state.sources) state.runs.set(source.id, makeRun(source));
-    state.activeSource = state.sources[0].id;
+    syncSources(sources);
     updateIdentity();
     renderSourceTabs();
     setStatus(activeRun().status);
@@ -519,7 +538,7 @@
         run.materialTotals = {};
         run.rewardBattles.clear();
       }
-      run.runStartedAt = Number(event.ts) * 1000;
+      run.runStartedAt = Number(event.ts) * 1000 || run.runStartedAt;
       run.runFinishedAt = null;
       run.runId = nextRunId;
       if (run === activeRun()) updateIdentity();
@@ -913,16 +932,7 @@
       render();
     } else if (data.type === 'descriptorUpdated') {
       state.descriptor = data.descriptor;
-      state.sources = data.descriptor.sources;
-      for (const source of state.sources) {
-        const run = state.runs.get(source.id);
-        if (run) {
-          run.source = source;
-          run.status = source.status;
-        } else {
-          state.runs.set(source.id, makeRun(source));
-        }
-      }
+      if (data.descriptor.sources?.length) syncSources(data.descriptor.sources);
       updateIdentity();
       renderSourceTabs();
       setStatus(activeRun().status);

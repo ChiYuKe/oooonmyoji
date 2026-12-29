@@ -105,11 +105,13 @@ function createFanShiDefinition(): HeroDefinition {
       const owner = context.getUnit(unitId); if (!owner || owner.hp <= 0 || owner.unitKind === 'summon') return;
       const enemies = context.getLivingUnits(owner.side === 'blue' ? 'red' : 'blue'); if (!enemies.length) return;
       const reserve = reserveStatus(owner)?.stacks ?? 0;
-      if ((context.state.resources[owner.side]?.fire ?? 0) >= 2)
-        return { actorId: unitId, skillId: fanShiIds.passive, targetIds: [unitId], shape: 'self', targetRelation: 'ally' };
-      const highestHp = enemies.slice().sort((a, b) => b.hp - a.hp)[0]!;
-      if (reserve >= 6 && (context.state.resources[owner.side]?.fire ?? 0) >= 3)
+      const fire = context.state.resources[owner.side]?.fire ?? 0;
+      if (reserve >= 6 && fire >= 3) {
+        const highestHp = enemies.slice().sort((a, b) => b.hp - a.hp)[0]!;
         return lineupIntent(unitId, fanShiIds.ultimate, [highestHp.unitId], 'single');
+      }
+      if (fire >= 2)
+        return { actorId: unitId, skillId: fanShiIds.passive, targetIds: [unitId], shape: 'self', targetRelation: 'ally' };
       const target = lowestHealthEnemy(context, owner)!;
       return lineupIntent(unitId, fanShiIds.basic, [target.unitId], 'single');
     },

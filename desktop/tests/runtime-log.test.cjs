@@ -255,3 +255,28 @@ test('live script run prioritizes steps view instead of jumping to trace',()=>{
   assert.match(scriptsSource, /await api\.runScript\([\s\S]*?showLogSteps\(false\);/);
   assert.doesNotMatch(scriptsSource, /await api\.runScript\([\s\S]*?showTrace\(false\);/);
 });
+
+test('relaunch follows the selected instance and isolates late events during live updates and replay',()=>{
+  const h=harness();
+  const a={id:'a',instance:'1',label:'A',status:'cancelled'};
+  const b={id:'b',instance:'2',label:'B',status:'running'};
+  const next={...a,id:'new',script:'next.py',status:'running',startedAt:start*1000};
+  const sources=[a,b,next];
+  const events=[step('old'),{type:'run_started',log_source:'new',run_id:'new'},
+    step('current','succeeded','new'),step('late','failed','a'),
+    {type:'run_finished',log_source:'new',ts:start+15,status:'succeeded'}];
+  init(h,events.slice(0,1),[a,b]);
+  h.send({type:'descriptorUpdated',descriptor:{script:'other.py',sources}});
+  for(const event of events.slice(1)) h.send({type:'runEvent',event});
+  function check(){
+    assert.equal(h.$('source-tabs').children.length,2);
+    assert.equal(h.api.state.activeSource,'new');
+    assert.match(h.$('script-name').textContent,/next\.py/);
+    assert.equal(h.$('completed-count').textContent,'1');
+    assert.equal(h.$('failed-count').textContent,'0');
+    assert.equal(h.$('elapsed').textContent,'00:15.0');
+  }
+  check();
+  init(h,events,sources);
+  check();
+});

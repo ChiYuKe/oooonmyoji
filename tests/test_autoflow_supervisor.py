@@ -9,6 +9,24 @@ from .test_autoflow_runner import setup_job
 from .test_autoflow_worker_entry import OfflineRunner
 
 
+def test_sync_group_persists_without_sending_result_to_itself(tmp_path, monkeypatch):
+    config, job = setup_job(tmp_path)
+    config = replace(config, instances=(*config.instances, replace(config.instances[0], id="peer", mumu_index=1)))
+    script = tmp_path / "scripts" / "large.py"
+    script.write_text('def run(game):\n    return "x" * 150000\n', encoding="utf8")
+    supervisor = Supervisor(config)
+    supervisor._workers_lifecycle.worker_target = partial(worker_main, runner_factory=OfflineRunner)
+    with supervisor:
+        # Intercept parent writes so a regression fails instead of hanging pytest at exit.
+        sent = []
+        monkeypatch.setattr(supervisor.event_queue, "put", sent.append)
+        group = supervisor.run_script(read_script(tmp_path, script.name), [job.instance, "peer"], {}, wait=True)
+        record = json.loads((config.artifact_dir / "runs" / f"{group}.json").read_text(encoding="utf8"))
+        assert record["status"] == "succeeded"
+        assert [len(row["record"]["output"]) for row in record["runs"]] == [150000, 150000]
+        assert not sent
+
+
 def test_portable_group_without_host_services(tmp_path):
     config, job = setup_job(tmp_path)
     config = replace(config, instances=(*config.instances, replace(config.instances[0], id="peer", mumu_index=1)))

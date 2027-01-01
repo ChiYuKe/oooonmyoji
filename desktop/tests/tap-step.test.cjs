@@ -9,7 +9,7 @@ test('录制点击在调用工具前拒绝非法参数和运行冲突', async t 
   for (const args of [['',0,0], ['  ',0,0], ['a',0.5,0], ['a',1920,0], ['a',0,1080], ['a',0,-1], ['a','1',1]]) {
     await assert.rejects(runtime.tapStep(...args), /实例|坐标/);
   }
-  runtime.sessions.set({}, {});
+  runtime.sessions.set({}, {instances: new Set(['a'])});
   await assert.rejects(runtime.tapStep('a',0,0), /停止任务/);
   assert.equal(send.mock.callCount(), 0);
 });

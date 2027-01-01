@@ -713,7 +713,12 @@ export class RuntimeService extends RuntimeWorker {
   }
 
   override get running(): boolean {
-    return this.tapping || this.sessions.size > 0;
+    return this.tapping || this.activeSessionCount > 0;
+  }
+
+  private get activeSessionCount(): number {
+    // A process can still be flushing output after every instance has finished.
+    return [...this.sessions.values()].filter(session => session.instances.size > 0).length;
   }
 
   override async launch(request: RunScriptRequest): Promise<void> {
@@ -734,11 +739,14 @@ export class RuntimeService extends RuntimeWorker {
     // Reserve synchronously, before saving/discovering devices can yield to another launch.
     this.sessions.set(worker, session);
     const id = randomUUID();
-    worker.on('output', event => this.emit('output', event));
+    const superseded = () => session.sources.length > 0 && !this.logSources.has(session.sources[0].id);
+    worker.on('output', event => {
+      if (!superseded()) this.emit('output', event);
+    });
     worker.on('runEvent', event => {
       const instance = String(event.instance_id || '');
       const source = session.sources.find(item => item.instance === instance);
-      if (source && !this.logSources.has(source.id)) return;
+      if (superseded()) return;
       if (source) {
         event.log_source = source.id;
         event.instance_label = source.label;
@@ -754,6 +762,10 @@ export class RuntimeService extends RuntimeWorker {
       this.emit('runEvent', event);
     });
     worker.on('state', event => {
+      if (superseded()) {
+        if (event.state !== 'stopping' && event.state !== 'running') this.sessions.delete(worker);
+        return;
+      }
       if (event.state === 'running') {
         session.sources = (event.sources ?? [{
           id: event.instance || '', label: event.label,
@@ -774,7 +786,7 @@ export class RuntimeService extends RuntimeWorker {
         script: request.name,
         sessionState: event.state,
         state: this.running && event.state !== 'stopping' ? 'running' : event.state,
-        label: this.running && event.state !== 'stopping' ? `正在运行 · ${this.sessions.size} 个脚本` : event.label,
+        label: this.running && event.state !== 'stopping' ? `正在运行 · ${this.activeSessionCount} 个脚本` : event.label,
         sources: [...this.logSources.values()],
         continuing,
       });

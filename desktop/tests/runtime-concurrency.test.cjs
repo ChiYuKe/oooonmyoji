@@ -73,6 +73,25 @@ test('different instances run concurrently; duplicate instance is rejected witho
   assert.equal(h.runtime.running, false);
 });
 
+test('completed instances leave the log before their process exits', async t => {
+  const h = harness(t);
+  await h.run('a', {instances: parallel});
+  const old = h.workers[0];
+  for (const file of old.watchedFiles.keys()) {
+    fs.writeFileSync(file, '{"type":"run_finished","status":"cancelled"}\n');
+  }
+  old.tickWatcher();
+  assert.equal(h.runtime.running, false);
+  await h.run('c');
+  assert.equal(h.states.at(-1).continuing, false);
+  assert.deepEqual(h.states.at(-1).sources.map(s => s.instance), ['c']);
+  const count = h.states.length;
+  h.processes[0].finish(1);
+  assert.equal(h.states.length, count);
+  assert.equal(h.runtime.sessions.has(old), false);
+  assert.equal(h.runtime.running, true);
+});
+
 test('reservation blocks double clicks while the first launch is discovering devices', async t => {
   let release;
   const h = harness(t, () => new Promise(resolve => { release = resolve; }));

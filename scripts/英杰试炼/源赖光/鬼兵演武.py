@@ -1,4 +1,4 @@
-"""从庭院或探索自动进入英杰试炼的鬼兵演武，请预先选用源赖光并开启自动战斗。目标等级为 0 时只按次数挑战，设为 1～60 时达标即停。勾选使用经验加成后，首次挑战前主动检查并开启可用的限时经验加成。"""
+"""从庭院或探索自动进入英杰试炼的鬼兵演武，请预先选用源赖光并开启自动战斗。目标等级为 0 时只按次数挑战，设为 1～40 时达标即停。勾选使用经验加成后，首次挑战前主动检查并开启可用的限时经验加成。"""
 
 import re
 
@@ -45,7 +45,7 @@ def _读取等级(game: Game) -> int:
         if items and all(item.confidence >= 0.8 for item in items):
             text = "".join(item.text for item in sorted(items, key=lambda item: min(x for x, _ in item.box)))
             match = re.fullmatch(r"(?:lv[.。:：]?)?([1-9]\d?)", "".join(text.split()), re.I)
-            if match and int(match[1]) <= 60:
+            if match and int(match[1]) <= 40:
                 return int(match[1])
         game.sleep(0.4)
     raise ScreenTimeout("无法确认鬼兵部等级，已停止挑战，请检查挑战页和 OCR")
@@ -101,7 +101,7 @@ def _开启加成(game: Game) -> bool:
             break
         except ScreenTimeout:
             # 只有确认仍在明亮挑战页时才重按入口，避免把已打开的面板关掉。
-            hit = _观察(game)
+            hit = _观察(game, 导航=False)
             if attempt == 2 or not hit or hit.target != 挑战:
                 raise
             game.log("加成面板未打开，重新点击入口")
@@ -125,7 +125,7 @@ def _开启加成(game: Game) -> bool:
     return True
 
 
-def _观察(game: Game) -> Match | None:
+def _观察(game: Game, *, 导航: bool = True) -> Match | None:
     frame = game.frame()
     if frame.find(标题):
         if warning := frame.find(提醒):
@@ -152,7 +152,7 @@ def _观察(game: Game) -> Match | None:
                 return frame.find(加成)
         return button
     hit = frame.first(战斗, 继续, 奖励, 失败)
-    if not hit:
+    if not hit and 导航:
         尝试导航(game, frame, "鬼兵演武")
     return hit
 
@@ -196,7 +196,7 @@ def _等待结果(game: Game, 已开战: bool) -> Match | None:
     # 只有点击后一直停在明亮的挑战页才判为漏点。已见战斗时，直接回页也算完成。
     连续停留 = 0
     for i in range(600):
-        hit = _观察(game)
+        hit = _观察(game, 导航=False)
         if hit and hit.target == 战斗:
             已开战 = True
         elif hit and hit.target == 挑战:
@@ -242,8 +242,8 @@ def _完成一轮(game: Game, button: Match, 使用加成: bool, 已检查: bool
 def run(game: Game, 挑战次数: int = 20, 目标鬼兵部等级: int = 0, 使用经验加成: bool = True) -> int:
     if 挑战次数 < 1:
         raise ValueError("挑战次数至少为 1")
-    if not 0 <= 目标鬼兵部等级 <= 60:
-        raise ValueError("目标鬼兵部等级必须在 0～60 之间，0 表示只按次数挑战")
+    if not 0 <= 目标鬼兵部等级 <= 40:
+        raise ValueError("目标鬼兵部等级必须在 0～40 之间，0 表示只按次数挑战")
 
     只按次数 = 目标鬼兵部等级 == 0
     首次检查待执行 = 使用经验加成

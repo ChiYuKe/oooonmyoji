@@ -1,6 +1,7 @@
 """突破、御魂和鬼兵演武共用的页面识别和导航路线。"""
 
 from autoflow import Frame, Game, Image, ScreenTimeout
+from autoflow.exceptions import OcrError
 
 结界突破标题 = Image("assets/templates/realm/realm-title.png", (820, 90, 260, 110), 0.85)
 个人选中 = Image("assets/templates/realm/realm-personal-active.png", (1770, 350, 145, 210), 0.85)
@@ -44,6 +45,46 @@ from autoflow import Frame, Game, Image, ScreenTimeout
     "鬼兵演武": (演武标题,),
 }
 
+# 新版精简庭院去掉了底部功能栏，探索灯笼也变为会摆动、位置随实例变化的红灯笼。
+# 旧模板无法稳定覆盖这种界面，因此用顶部探索区域的完整文字作为补充特征。
+探索文字区 = (400, 120, 1050, 360)
+
+
+def _唯一文字(frame: Frame, text: str, roi: tuple[int, int, int, int]) -> tuple[int, int] | None:
+    """返回 ROI 内唯一完整匹配且置信度足够的文字中心（参考坐标）。"""
+    try:
+        results = frame.ocr(roi)
+    except OcrError:
+        return None
+    matches = [item for item in results if item.text.strip() == text and item.confidence >= 0.8]
+    if len(matches) != 1:
+        return None
+    box = matches[0].box
+    xs = [point[0] for point in box]
+    ys = [point[1] for point in box]
+    return round((min(xs) + max(xs)) / 2), round((min(ys) + max(ys)) / 2)
+
+
+def 识别画面(frame: Frame) -> str | None:
+    """识别当前页面；旧模板优先，模板不确定时用文字补充识别新版庭院。"""
+    当前 = frame.identify(画面)
+    if 当前 is not None:
+        return 当前
+    if _唯一文字(frame, "探索", 探索文字区) is not None:
+        return "庭院"
+    return None
+
+
+def _入口坐标(frame: Frame, 当前: str, 按钮: dict[str, str | Image]) -> tuple[int, int] | None:
+    if 当前 == "庭院":
+        # 先走旧版模板；新版庭院直接点文字识别到的探索灯笼。
+        if hit := frame.find(探索入口):
+            return hit.x, hit.y
+        return _唯一文字(frame, "探索", 探索文字区)
+    if hit := frame.find(按钮[当前]):
+        return hit.x, hit.y
+    return None
+
 
 def 前往(game: Game, 目标: str) -> Frame:
     按钮: dict[str, str | Image] = {
@@ -69,50 +110,146 @@ def 前往(game: Game, 目标: str) -> Frame:
         按钮.update(探索=直回庭院, 八岐大蛇=直回庭院, 觉醒之塔=直回庭院, 御魂=直回庭院, 英杰试炼=直回庭院)
     else:
         raise ValueError(f"未配置前往{目标}的路线")
-    return game.navigate(目标, 画面, 按钮, timeout=30)
+    previous = None
+    visited: set[str] = set()
+    reason = "未识别到唯一画面"
+    for _ in range(101):
+        frame = game.frame()
+        current = 识别画面(frame)
+        if current is not None and current == previous:
+            if current == 目标:
+                game.log(f"已到达{目标}")
+                return frame
+            if current not in 按钮:
+                raise ScreenTimeout(f"没有从{current}前往{目标}的路线")
+            if current not in visited:
+                point = _入口坐标(frame, current, 按钮)
+                reason = f"{current}未找到入口"
+                if point is not None:
+                    game.log(f"当前画面为{current}，点击入口前往{目标}")
+                    game.tap(point[0], point[1], random_offset=3)
+                    visited.add(current)
+                    reason = f"点击{current}入口后未确认到达"
+        previous = current
+        game.sleep(0.3)
+    raise ScreenTimeout(f"前往{目标}超时，{reason}")
 
 
 def 尝试导航(game: Game, frame: Frame, 目标: str) -> None:
     # 探索地图也有回庭院按钮，优先使用已有的直接路线。
-    当前 = frame.identify(画面)
+    当前 = 识别画面(frame)
     if 当前 is None:
         if not frame.find(直回庭院) or any(frame.find(t) for t in (突破入口, 结界突破标题, 探索入口)):
             return
         game.sleep(0.5)
         确认 = game.frame()
-        if 确认.identify(画面) or any(确认.find(t) for t in (突破入口, 结界突破标题, 探索入口, 觉醒之塔标题)):
+        if 识别画面(确认) or any(确认.find(t) for t in (突破入口, 结界突破标题, 探索入口, 觉醒之塔标题)):
             return
         hit = 确认.find(直回庭院)
         if not hit:
             return
         game.log(f"识别到直回庭院按钮，返回庭院后前往{目标}")
         game.tap(hit.x, hit.y, random_offset=3)
-        game.wait(探索入口, timeout=8)
+        for _ in range(24):
+            game.sleep(0.35)
+            frame = game.frame()
+            当前 = 识别画面(frame)
+            if 当前 is not None:
+                break
+        else:
+            return
     if 当前 != 目标:
         前往(game, 目标)
 
 
-def 选择悲鸣(game: Game, 目标层: int = 10) -> None:
+def 选择悲鸣(game: Game) -> None:
     """只在八岐大蛇选层界面操作，核对悲鸣高亮和巫女大蛇后才允许开战。"""
-    for 次 in range(4):
+    滑动次数 = 0
+    点击次数 = 0
+    for _ in range(12):
         frame = game.frame()
         if not frame.find(御魂标题) or not frame.find(大蛇标签):
             raise ScreenTimeout("未确认八岐大蛇选层页")
         if frame.find(巫女大蛇) and frame.find(悲鸣选中):
             break
         if hit := frame.find(悲鸣):
-            game.tap(hit.x, hit.y, random_offset=3)
-            game.wait(巫女大蛇, timeout=6)
-            break
-        if 次 == 3:
+            # 松手后列表仍会惯性滚动，旧坐标可能已经变成拾层。
+            game.sleep(0.3)
+            current = game.frame()
+            if not (current.find(御魂标题) and current.find(大蛇标签)):
+                raise ScreenTimeout("未确认八岐大蛇选层页")
+            stable = current.find(悲鸣)
+            if not stable or abs(stable.y - hit.y) > 8:
+                continue
+            if 点击次数 >= 3:
+                break
+            点击次数 += 1
+            game.tap(stable.x, stable.y, random_offset=3)
+            game.sleep(0.6)
+            continue
+        if 滑动次数 == 3:
             raise ScreenTimeout("未找到悲鸣，请检查是否已解锁")
+        滑动次数 += 1
         game.swipe(215, 877, 215, 270, duration_ms=500)
         game.sleep(0.8)
     game.sleep(0.35)
     frame = game.frame()
     if not all(frame.find(t) for t in (大蛇标签, 巫女大蛇, 悲鸣选中, "souls_floor")):
         raise ScreenTimeout("未确认选中悲鸣，已停止挑战")
-    game.log(f"已确认八岐大蛇·悲鸣（目标层 {目标层}）")
+    game.log("已确认八岐大蛇·悲鸣")
+
+
+层名 = tuple(c + "层" for c in "壹贰叁肆伍陆柒捌玖拾") + ("悲鸣", "神罚", "虚无")
+层列表 = (120, 100, 280, 950)
+
+
+def _点击层名(game: Game, label: str) -> None:
+    """滑动停止后再点，只有同一帧的目标文字和红色高亮重合才算成功。"""
+    index = 层名.index(label)
+    previous_y = None
+    last_view = None
+    unchanged = 0
+    attempts = 0
+    for _ in range(20):
+        frame = game.frame()
+        if frame.has_pixels() and not (frame.find(御魂标题) and frame.find(大蛇标签)):
+            raise ScreenTimeout("未确认八岐大蛇选层页")
+        hit = _唯一文字(frame, label, 层列表) if frame.has_pixels() else game.text(label, 层列表, timeout=0.35)
+        if hit and 140 <= hit[1] <= 1020:
+            last_view = None
+            unchanged = 0
+            x, y = hit
+            if not frame.has_pixels():
+                # 纯映射回放没有颜色信息。
+                game.tap(x, y, random_offset=2)
+                return
+            if previous_y is None or abs(previous_y - y) > 8:
+                previous_y = y
+                game.sleep(0.25)
+                continue
+            b, g, r = frame.bgr()[y - 16:y + 16, 150:320].astype("int16").transpose(2, 0, 1)
+            if ((r > 90) & (r > g * 2) & (r > b * 2)).mean() > 0.42:
+                return
+            if attempts >= 3:
+                break
+            game.tap(x, y, random_offset=2)
+            attempts += 1
+            game.sleep(0.55)
+        else:
+            下拖 = index < 5
+            if frame.has_pixels():
+                visible = sorted(层名.index(t.text.strip()) for t in frame.ocr(层列表)
+                                 if t.text.strip() in 层名 and t.confidence >= 0.8)
+                if visible:
+                    下拖 = index < (min(visible) + max(visible)) / 2
+                    unchanged = unchanged + 1 if visible == last_view else 0
+                    last_view = visible
+                    if unchanged >= 3:
+                        raise ScreenTimeout(f"列表停在{层名[visible[0]]}至{层名[visible[-1]]}，未找到{label}，请检查是否已解锁")
+            game.swipe(220, 300 if 下拖 else 850, 220, 850 if 下拖 else 300, duration_ms=450)
+            game.sleep(0.85)
+        previous_y = None
+    raise ScreenTimeout(f"未确认{label}高亮，已停止")
 
 
 def 选择层(game: Game, 目标副本: str) -> None:
@@ -124,19 +261,8 @@ def 选择层(game: Game, 目标副本: str) -> None:
     if 目标副本 not in {f"{i}层" for i in range(1, 11)}:
         raise ScreenTimeout(f"未配置层级 {目标副本}")
     n = int(目标副本[:-1])
-    labels = ("壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖", "拾")
-    label = labels[n - 1] + "层"
-    hit = None
-    for _ in range(10):
-        hit = game.text(label, (120, 100, 280, 950), timeout=0.35)
-        if hit:
-            break
-        # 列表是可拖动的。低层在当前视图上方时向下拖，高层在下方时向上拖。
-        game.swipe(220, 300 if n <= 5 else 850, 220, 850 if n <= 5 else 300, duration_ms=450)
-        game.sleep(0.6)
-    if not hit:
-        raise ScreenTimeout(f"未找到目标层 {目标副本}，层级列表可能未展开")
-    game.tap(hit[0], hit[1], random_offset=2)
+    label = 层名[n - 1]
+    _点击层名(game, label)
     game.wait("souls_floor", timeout=8)
     game.log(f"已识别并选择八岐大蛇·{目标副本}（{label}）")
 
@@ -152,17 +278,7 @@ def 选择特殊副本(game: Game, 目标副本: str) -> bool:
     frame = game.frame()
     if not frame.find(御魂标题) or not frame.find(大蛇标签):
         raise ScreenTimeout("未确认八岐大蛇选层页")
-    hit = None
-    for _ in range(10):
-        hit = game.text(目标副本, (120, 100, 280, 950), timeout=0.35)
-        if hit:
-            break
-        # 特殊副本位于层级列表的下方，列表从当前视图向下拖动后继续识别。
-        game.swipe(220, 850, 220, 300, duration_ms=450)
-        game.sleep(0.6)
-    if not hit:
-        raise ScreenTimeout(f"未找到目标副本 {目标副本}")
-    game.tap(hit[0], hit[1], random_offset=2)
+    _点击层名(game, 目标副本)
     if 目标副本 == "虚无":
         # 虚无未完成序章时会显示两行按钮文字“开启 / 剧情”，而不是组队按钮。
         # 先识别这个状态，给出可操作的原因，避免误报为普通页面超时。

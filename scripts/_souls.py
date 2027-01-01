@@ -8,6 +8,8 @@ import numpy as np
 
 from autoflow import Game, Image, ScreenTimeout
 
+from scripts._navigation import 识别画面
+
 
 def _特征(a: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
     avatar = a[45:124, 40:124].copy()
@@ -73,14 +75,18 @@ def 登记(game: Game) -> None:
         game.wait("souls_home", timeout=10)
         game.sleep(0.55)
     if not game.visible("souls_home"):
-        game.log("未识别到庭院，等待手动邀请")
-        return
+        # 新版探索灯笼会摆动，单帧 OCR 偶尔识别不到；多给几帧避免队员直接放弃登记。
+        for _ in range(20):
+            if 识别画面(game.frame()) == "庭院":
+                break
+            game.sleep(0.3)
+        else:
+            game.log("未识别到庭院，等待手动邀请")
+            return
     samples: list[np.ndarray] = []
     last_image: np.ndarray | None = None
     for _ in range(5):
         frame = game.frame()
-        if not frame.find("souls_home"):
-            break
         last_image = frame.bgr()
         samples.append(last_image[48:79, 195:420].min(2) > 148)
         game.sleep(0.12)

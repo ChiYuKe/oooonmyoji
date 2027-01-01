@@ -1,9 +1,12 @@
 import cv2
 import numpy as np
+import pytest
 
 from scripts import 御魂, _navigation as nav
+from scripts import _party, _souls
 from scripts._souls import _匹配, 文件
 from src.oooonmyoji.sdk.testing import Replay
+from autoflow.vision.ocr import OcrResult
 
 
 def test_souls_ready_before_rewards():
@@ -16,6 +19,54 @@ def test_souls_ready_before_rewards():
     assert abs(game.taps[1][0] - 1757) <= 8
 
 
+def _difficulty(label, y):
+    return [OcrResult(label, 0.99, ((920, y-20), (1000, y-20), (1000, y+20), (920, y+20)))]
+
+
+def test_create_team_selects_requested_difficulty():
+    floor = {"souls_floor": (1500, 900), "challenge": (1780, 950)}
+    lobby = {"create_team": (1500, 880)}
+    dialog = {"create_confirm": (1320, 875), "souls_private": (1200, 760)}
+    room = {"room": (230, 60), "challenge": (1830, 950)}
+    game = Replay(
+        [floor, floor, lobby, lobby, lobby] + [dialog] * 7 + [room, room],
+        ocr=[_difficulty("壹层", y) for y in (315, 452, 452)],
+    )
+    _party.回到房间(game, "souls_reward", True, "1层")
+    assert len(game.taps) == 3
+    assert game.swipes == [(960, 384, 960, 521, 750)]
+    assert game.taps[2] == pytest.approx((1320, 875), abs=10)
+    assert any("创建队伍页已确认难度 壹层" in item["message"] for item in game.device.logs)
+
+
+def test_sorrow_wheel_test_never_creates_team():
+    dialog = {"create_confirm": (1320, 875), "souls_private": (1200, 760)}
+    game = Replay([dialog], ocr=[_difficulty("悲鸣", 317) + _difficulty("虚无8", 452),
+                                _difficulty("悲鸣", 458), _difficulty("悲鸣", 458)])
+    assert 御魂.run(game, 目标副本="悲鸣", 仅测试选层=True) == 0
+    assert len(game.swipes) == 1 and not game.taps
+
+
+def test_sorrow_off_center_never_confirms():
+    from autoflow import ScreenTimeout
+    dialog = {"create_confirm": (1320, 875), "souls_private": (1200, 760)}
+    game = Replay([dialog], ocr=[_difficulty("悲鸣", 317)] * 14)
+    with pytest.raises(ScreenTimeout, match="已停止创建"):
+        _party.回到房间(game, "souls_reward", True, "悲鸣")
+    assert not game.taps
+
+
+def test_wait_for_slot_before_inviting(monkeypatch):
+    loading = {"room": (230, 60), "challenge": (1830, 950)}
+    with_slot = {**loading, "duo_slot": (960, 381)}
+    calls = []
+    monkeypatch.setattr(_party, "邀请本组", lambda game, slot: calls.append(slot))
+    game = Replay([loading, loading, with_slot, with_slot, loading])
+    _party.等待满队(game, 2, [], 识别队员=True)
+    assert calls == ["duo_slot"]
+    assert game.elapsed >= 0.9
+
+
 def test_souls_member_waits_in_courtyard():
     invite = {"accept": (210, 383)}
     room = {"room": (230, 60)}
@@ -26,6 +77,77 @@ def test_souls_member_waits_in_courtyard():
     for (x, y), (cx, cy) in zip(game.taps, [(210, 383), (960, 1030)]):
         assert abs(x - cx) <= 8 and abs(y - cy) <= 8
     assert 0.8 <= game.elapsed <= 1.61
+
+
+def test_souls_member_waits_in_new_courtyard():
+    new_home = {}
+    explore_text = [OcrResult("探索", 0.99, ((1050, 340), (1110, 340), (1110, 400), (1050, 400)))]
+    invite = {"accept": (210, 383)}
+    room = {"room": (230, 60)}
+    reward = {"souls_reward": (960, 1030)}
+    game = Replay(
+        [new_home, new_home, invite, invite, room, reward, reward, reward, room],
+        ocr=[explore_text for _ in range(4)],
+        index=1,
+        count=3,
+    )
+    assert 御魂.run(game, 轮数=1) == 1
+    assert len(game.taps) == 2
+    for (x, y), (cx, cy) in zip(game.taps, [(210, 383), (960, 1030)]):
+        assert abs(x - cx) <= 8 and abs(y - cy) <= 8
+
+
+def test_new_courtyard_registration_retries_transient_ocr_miss(monkeypatch):
+    results = iter([None, None, "庭院"])
+    calls = []
+
+    def recognize(frame):
+        calls.append(frame)
+        return next(results, None)
+
+    class FakeFrame:
+        def first(self, *targets):
+            return None
+
+        def find(self, target):
+            return None
+
+        def bgr(self):
+            return np.zeros((1080, 1920, 3), dtype=np.uint8)
+
+    class FakeGame:
+        index = 1
+
+        def __init__(self):
+            self.shared = {}
+            self.logs = []
+
+        def frame(self):
+            return FakeFrame()
+
+        def visible(self, target):
+            return False
+
+        def sleep(self, seconds):
+            pass
+
+        def log(self, message, **fields):
+            self.logs.append(message)
+
+        def share(self, key, data):
+            self.shared[key] = data
+
+    monkeypatch.setattr(_souls, "识别画面", recognize)
+    monkeypatch.setattr(
+        _souls,
+        "_清理昵称",
+        lambda avatar, mask: (avatar, np.zeros((31, 5), dtype=np.float32)),
+    )
+    game = FakeGame()
+    _souls.登记(game)
+    assert len(calls) == 3
+    assert "souls-1.npz" in game.shared
+    assert game.logs[-1] == "已登记本轮队员，等待队长邀请"
 
 
 def test_party_identity_scoped_to_launch(tmp_path):

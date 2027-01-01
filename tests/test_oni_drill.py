@@ -39,27 +39,27 @@ def test_default_runs_by_count_without_ocr():
     assert drill.run(Replay(win), 1, 使用经验加成=False) == 1
 
 
-@pytest.mark.parametrize('target', [30, 60])
-def test_current_60_stops_before_challenge(target):
-    game = Replay([page], ocr=[level('Lv.60')])
+@pytest.mark.parametrize('target', [30, 40])
+def test_current_40_stops_before_challenge(target):
+    game = Replay([page], ocr=[level('Lv.40')])
     assert drill.run(game, 2, target) == 0
     assert not game.taps
 
 
-def test_stop_on_reaching_60_with_attempts_remaining():
-    game = Replay([page, *win, page], ocr=[level('Lv.59'), level('Lv.60')])
-    assert drill.run(game, 20, 60, 使用经验加成=False) == 1
+def test_stop_on_reaching_40_with_attempts_remaining():
+    game = Replay([page, *win, page], ocr=[level('Lv.39'), level('Lv.40')])
+    assert drill.run(game, 20, 40, 使用经验加成=False) == 1
     assert sum(x > 1700 for x, _ in game.taps) == 1
 
 
 def test_unreadable_level_never_starts():
-    game = Replay([page], ocr=[[], level("Lv.61"), level("18360/25375"), []])
+    game = Replay([page], ocr=[[], level("Lv.41"), level("18360/25375"), []])
     with pytest.raises(ScreenTimeout, match="鬼兵部等级"):
         drill.run(game, 1, 30)
     assert not game.taps
 
 
-@pytest.mark.parametrize("count,target", [(0, 30), (2, -1), (2, 61)])
+@pytest.mark.parametrize("count,target", [(0, 30), (2, -1), (2, 41)])
 def test_invalid_inputs(count, target):
     with pytest.raises(ValueError):
         drill.run(Replay([]), count, target)

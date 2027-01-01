@@ -113,6 +113,41 @@ def test_drill_via_hero_trials():
 snake = {nav.御魂标题: (280, 56), nav.大蛇标签: (68, 236), "souls_floor": (1510, 940)}
 
 
+def _探索文字结果():
+    return [OcrResult("探索", 0.99, ((1150, 340), (1210, 340), (1210, 400), (1150, 400)))]
+
+
+def test_new_courtyard_uses_text_to_enter_orochi():
+    explore = {**world, nav.御魂入口: (284, 999)}
+    menu = {nav.御魂标题: (280, 56), nav.大蛇入口: (445, 348)}
+    new_home = {}
+    game = Replay(
+        [new_home] * 2 + [explore] * 2 + [menu] * 2 + [snake] * 2,
+        ocr=[_探索文字结果() for _ in range(4)],
+    )
+    assert nav.前往(game, "八岐大蛇").identify(nav.画面) == "八岐大蛇"
+    assert len(game.taps) == 3
+    assert game.taps[0] == pytest.approx((1180, 370), abs=3)
+    assert game.taps[1] == pytest.approx((284, 999), abs=3)
+    assert game.taps[2] == pytest.approx((445, 348), abs=3)
+
+
+def test_souls_run_from_new_courtyard(monkeypatch):
+    explore = {**world, nav.御魂入口: (284, 999)}
+    menu = {nav.御魂标题: (280, 56), nav.大蛇入口: (445, 348)}
+    floor = {**snake, "souls_floor": (1510, 940), "challenge": (1780, 950)}
+    new_home = {}
+    game = Replay(
+        [new_home] * 3 + [explore] * 2 + [menu] * 2 + [floor] * 2,
+        ocr=[_探索文字结果() for _ in range(4)],
+    )
+    monkeypatch.setattr(souls, "选择层", lambda *args: None)
+    monkeypatch.setattr(souls, "队长", lambda *args, **kwargs: 1)
+    assert souls.run(game, 1, 目标副本="1层") == 1
+    assert len(game.taps) == 3
+    assert game.taps[0] == pytest.approx((1180, 370), abs=3)
+
+
 @pytest.mark.parametrize("count", [1, 3])
 def test_souls_default_picks_sorrow_from_another_floor(monkeypatch, count):
     explore = {**world, nav.御魂入口: (284, 999)}
@@ -124,6 +159,16 @@ def test_souls_default_picks_sorrow_from_another_floor(monkeypatch, count):
     assert souls.run(game, 1) == 1
     assert len(game.taps) == 4
     assert game.taps[-1] == pytest.approx((237, 829), abs=3)
+
+
+def test_sorrow_waits_for_scroll_to_settle_before_tapping():
+    moving = {**snake, nav.悲鸣: (235, 803)}
+    stable = {**snake, nav.悲鸣: (235, 974)}
+    selected = {**snake, nav.悲鸣选中: (235, 974), nav.巫女大蛇: (1550, 207)}
+    game = Replay([moving, stable, stable, stable, selected, selected])
+    nav.选择悲鸣(game)
+    assert len(game.taps) == 1
+    assert game.taps[0] == pytest.approx((235, 974), abs=3)
 
 
 def test_missing_floor_never_starts_combat():
@@ -144,6 +189,37 @@ def test_member_returns_to_home_instead_of_entering_floor(monkeypatch):
 
 def _ocr_layer(text: str):
     return [OcrResult(text, 0.98, ((180, 420), (260, 420), (260, 455), (180, 455)))]
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_floor_test_stops_before_party_or_challenge(monkeypatch, index):
+    game = Replay([snake], index=index, count=2, ocr=[_ocr_layer("壹层")])
+    for name in ("队长", "队员", "登记"):
+        monkeypatch.setattr(souls, name, lambda *a, **kw: pytest.fail("unexpected party action"))
+    assert souls.run(game, 目标副本="1层", 自动选层=False, 仅测试选层=True) == 0
+    assert len(game.taps) == 1
+    assert game.taps[0] == pytest.approx((220, 438), abs=3)
+
+
+def test_floor_test_does_not_touch_room():
+    game = Replay([{"room": (100, 100), "challenge": (1780, 950)}])
+    with pytest.raises(ScreenTimeout, match="组队或战斗"):
+        souls.run(game, 仅测试选层=True)
+    assert not game.taps
+
+
+def test_team_button_with_wrong_floor_highlight_does_not_count(monkeypatch):
+    import numpy as np
+    game = Replay([snake])
+    pixels = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    pixels[260:320, 145:330] = (20, 40, 160)
+    frame = Frame(game.frame().find, pixels=lambda _: pixels,
+                  recognize=lambda _: _ocr_layer("拾层"))
+    monkeypatch.setattr(game, "frame", lambda: frame)
+    with pytest.raises(ScreenTimeout, match="未确认拾层高亮"):
+        nav.选择层(game, "10层")
+    pixels[410:465, 145:330] = (20, 40, 160)
+    nav.选择层(game, "10层")
 
 
 def test_select_layer_uses_exact_chinese_label_after_scroll():

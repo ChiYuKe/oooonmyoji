@@ -43,6 +43,10 @@ app.whenReady().then(async () => {
     };
     window.testTaps = [];
     const meta = { name: '离线测试.py', defaults: { 次数: 3 }, hash: 'v1' };
+    window.externalSave = version => {
+      meta.hash = version;
+      meta.defaults = { 次数: 3, 新参数: version };
+    };
     mountScripts(panel, {
       onRuntimeState(cb) { window.testState = cb; }, onRunEvent(cb) { window.testStep = cb; },
       async listInstances() { return [{id:'mock-1'}, {id:'mock-2'}]; },
@@ -77,6 +81,11 @@ app.whenReady().then(async () => {
     panel.dispatchEvent(new CustomEvent('studio-python-command', { detail: 'reload' })); await tick();
     if (get('.py-window:popover-open')) throw Error('菜单重新载入不应弹出编辑器');
     if (get('.py-params input').value !== '17') throw Error('重新加载丢失运行参数');
+    panel.dispatchEvent(new CustomEvent('studio-python-command', { detail: 'new' }));
+    if (!get('.py-create-dialog:modal') || get('.py-window:popover-open') ||
+        document.activeElement !== get('.py-create input')) throw Error('新建应直接聚焦名称，保持编辑器关闭');
+    get('.py-create button[type=button]').click();
+    if (get('.py-create-dialog[open], .py-window:popover-open')) throw Error('取消新建应返回任务列表');
     panel.dispatchEvent(new CustomEvent('studio-python-command', { detail: 'edit' }));
     if (!get('.py-window:popover-open .py-source') || !get('.py-home .sb-catalog').offsetWidth) throw Error('Missing editor window or task list');
     action('code');
@@ -330,7 +339,15 @@ app.whenReady().then(async () => {
     const free = get('.py-devices input');
     if (free.checked) free.click();
     if (!get('[data-act=run]').disabled) throw Error('空选择仍可运行');
-    get('.py-devices input').click(); get('[data-act=run]').click(); await tick();
+    get('.py-devices input').click();
+    get('.py-params input').value = '23';
+    window.externalSave('v2');
+    window.dispatchEvent(new Event('focus')); await tick();
+    if (get('.py-params [name=新参数]')?.value !== 'v2') throw Error('窗口激活后没有重载外部修改');
+    window.externalSave('v3');
+    get('[data-act=run]').click(); await tick();
+    if (window.testLaunch.hash !== 'v3' || window.testLaunch.inputs.新参数 !== 'v3' || window.testLaunch.inputs.次数 !== 23)
+      throw Error('运行前没有同步版本或保留参数 ' + JSON.stringify(window.testLaunch));
     if (window.launchCount !== 2 || window.testLaunch.name !== '离线测试.py' || window.testLaunch.instances.join() !== 'mock-1') throw Error('第二个任务未独立启动');
     const second = {id:'b',script:'离线测试.py',instance:'mock-1',status:'running',label:'扫地工'};
     window.testState({script:second.script,state:'running',label:'并行',sources:[window.firstRun,second]});
@@ -344,6 +361,18 @@ app.whenReady().then(async () => {
     get('.py-devices input').click();
     window.testState({state:'idle',label:'运行完成',sources:[]});
     if (get('.py-devices input').checked) throw Error('手动取消的勾选被恢复');
+    window.externalSave('v4');
+    for (let i = 0; i < 35 && get('.py-params [name=新参数]')?.value !== 'v4'; i++) await tick();
+    if (get('.py-params [name=新参数]')?.value !== 'v4') throw Error('未自动发现磁盘更新');
+    document.querySelector('.python-workspace').dispatchEvent(new CustomEvent('studio-python-command', {detail:'edit'}));
+    get('[data-act=code]').click(); await tick();
+    const source = get('.py-source .cm-content');
+    source.focus();
+    document.execCommand('insertText', false, '# 本地草稿');
+    window.externalSave('v5');
+    window.dispatchEvent(new Event('focus')); await tick();
+    if (!source.textContent.includes('本地草稿') || get('.py-params [name=新参数]')?.value !== 'v4')
+      throw Error('外部更新覆盖了本地草稿');
   })()`);
   await win.loadFile(file);
   await run(`(async () => {

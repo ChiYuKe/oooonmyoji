@@ -36,6 +36,18 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
       <nav aria-label="脚本文件"></nav>
     </aside>
     <div class="py-splitter" role="separator" aria-orientation="vertical" aria-label="调整脚本目录宽度"></div>
+    <dialog class="py-create-dialog" aria-label="脚本文件">
+      <form class="py-create">
+        <h2>新建脚本</h2>
+        <div class="create-folder"></div>
+        <label><span>任务名称</span> <input required placeholder="例如：每日挑战" aria-label="文件名"></label>
+        <label>文件类型<select aria-label="文件类型"><option value="task">任务脚本</option><option value="module">功能模块</option></select></label>
+        <label class="create-template">脚本模板<select aria-label="新建方式"><option value="blank">空白步骤</option><option value="counter">入门练习 · 计数与判断（不点击）</option><option value="click">识图点击后等待</option><option value="loop">循环判断图片</option><option value="team">已组队 · 队长挑战与队员准备</option><option value="python">Python 代码</option></select></label>
+        <span class="module-hint" hidden>自动添加 _ 前缀，仅供导入</span>
+        <div role="alert"></div>
+        <div class="create-buttons"><button type="button">取消</button><button type="submit">创建脚本</button></div>
+      </form>
+    </dialog>
     <div class="py-window python-workspace" popover="manual" role="dialog" aria-label="编辑脚本">
       <div class="py-caption">
         <strong>脚本编辑器</strong>
@@ -51,13 +63,6 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
       <button data-act="save" title="Ctrl + S">保存</button><button data-act="copy">另存为</button>
       <button data-act="check" title="Ctrl + Enter">检查</button><button data-act="replay">截图回放</button>
     </header>
-    <form class="py-create" hidden>
-      <select aria-label="文件类型"><option value="task">任务脚本</option><option value="module">功能模块</option></select>
-      <label><span>任务名称</span> <input required placeholder="例如：每日挑战" aria-label="文件名"></label>
-      <select aria-label="新建方式"><option value="blank">空白步骤</option><option value="counter">入门练习 · 计数与判断（不点击）</option><option value="click">识图点击后等待</option><option value="loop">循环判断图片</option><option value="team">已组队 · 队长挑战与队员准备</option><option value="python">Python 代码</option></select>
-      <span class="module-hint" hidden>自动添加 _ 前缀，仅供导入</span>
-      <button type="submit">创建</button><button type="button">取消</button>
-    </form>
     <div class="py-body">
       <section class="sb-board" aria-label="任务步骤"></section>
       <section class="py-source" aria-label="源码" hidden></section>
@@ -73,8 +78,11 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
   const commands = get('.py-commands');
   const button = (id: string) => (id === 'run' || id === 'stop' || id === 'schedule' ? commands : workspace).querySelector<HTMLButtonElement>(`[data-act="${id}"]`)!;
   button('run').append(createElement(ArrowRight));
-  const select = get<HTMLSelectElement>('select');
-  const create = get<HTMLFormElement>('form');
+  const select = get<HTMLSelectElement>('.py-file select');
+  const dialog = get<HTMLDialogElement>('.py-create-dialog');
+  const create = get<HTMLFormElement>('.py-create');
+  const createError = get('.py-create [role=alert]');
+  let createFolder = '';
   const filename = get<HTMLInputElement>('form input');
   const runtimeHost = document.querySelector<HTMLElement>('#module-run-config');
   const runtime = document.createElement('aside');
@@ -167,7 +175,9 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
   const preset = get<HTMLSelectElement>('form select[aria-label="新建方式"]');
   function updateCreateType() {
     const helper = kind.value === 'module';
-    preset.hidden = copy || helper;
+    get('.create-template').hidden = copy || helper;
+    get('.py-create h2').textContent = copy ? '另存为' : helper ? '新建功能模块' : '新建脚本';
+    get('.py-create [type=submit]').textContent = copy ? '保存副本' : helper ? '创建模块' : '创建脚本';
     get('.module-hint').hidden = !helper;
     get('form label span').textContent = helper ? '模块名称' : '任务名称';
     filename.placeholder = helper ? '例如：战斗工具' : '例如：每日挑战';
@@ -383,7 +393,8 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
     try { await fn(); }
     catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
-      log(message, 'error');
+      if (dialog.open) createError.textContent = message;
+      else log(message, 'error');
       if (fn === refreshCatalog || managing) {
         browser?.error(message);
         if (writing) explorer.notice(message);
@@ -451,7 +462,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
         try {
           const saved: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
           if (typeof saved === 'boolean' && !select && input.type === 'checkbox') input.checked = saved;
-          if (typeof saved === 'string' && (select || input.type === 'text')) input.value = saved;
+          if (typeof saved === 'string' && (select ? meta.choices?.[name]?.includes(saved) : input.type === 'text')) input.value = saved;
           if (typeof saved === 'number' && input.type === 'number' && Number.isFinite(saved)
             && (input.step === 'any' || Number.isSafeInteger(saved))) input.value = String(saved);
         } catch { /* Missing or unreadable preferences must not prevent loading a task. */ }
@@ -471,7 +482,8 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
         input.addEventListener('input', remember);
       }
       const previous = old.get(name);
-      if (retain && previous && previous.type === input.type && previous.dataset.initial === String(value)) {
+      if (retain && previous && previous.type === input.type && previous.dataset.initial === String(value)
+          && (!select || meta.choices?.[name]?.includes(previous.value))) {
         input.value = previous.value;
         if (!select && input.type === 'checkbox') {
           (input as HTMLInputElement).checked = (previous as HTMLInputElement).checked;
@@ -542,14 +554,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
     },
     create(folder, helper) {
       reveal();
-      if (!openEditor()) return;
-      button('new').click();
-      kind.value = helper ? 'module' : 'task';
-      updateCreateType();
-      if (folder) {
-        filename.value = folder + '/';
-        filename.setSelectionRange(filename.value.length, filename.value.length);
-      }
+      if (!busy) showCreate(false, folder, helper);
     },
     refresh() { void perform(refreshCatalog); },
     async change(item, next) {
@@ -646,7 +651,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
     if (schedule.references(name)) throw Error('目标路径已被「计划」引用，请先调整计划。');
     managing = true;
     void perform(async () => {
-      create.hidden = true;
+      dialog.close();
       await api.saveScript(name, isHelperModule(name) ? moduleStarter : starter, null);
       await load(name, true);
       mode(true);
@@ -774,7 +779,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
     if (discard && name && !list.some(item => item.name === name)) {
       throw Error(`目录中找不到 ${name}，已保留当前内容。请核对移动后的路径或另存为。`);
     }
-    create.hidden = true;
+    dialog.close();
     const tasks = runnableTasks();
     const meta = list.find(item => item.name === name) || tasks.find(item => !item.error) || tasks[0] || (editing ? list[0] : undefined);
     if (!meta) {
@@ -812,9 +817,49 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
     log('已打开 ' + file.name.replace(/\.py$/, ''));
   }
 
+  let disposed = false;
+  let checkingDisk = false;
+  async function reloadChangedScript(background: boolean) {
+    const opened = doc;
+    const blocked = () => disposed || !opened || doc !== opened || conflict || dirty()
+      || (background && (busy || dialog.open || !!board.querySelector('dialog[open]')));
+    if (!opened || blocked()) return;
+    const file = await api.readScript(opened.name);
+    if (file.hash === opened.hash || blocked()) return;
+    const meta = await api.inspectScript(file.name, file.source);
+    if (blocked()) return;
+    // Inspection runs in Python. Don't publish an older snapshot over a second save.
+    const latest = await api.readScript(file.name);
+    if (blocked()) return;
+    if (latest.hash !== file.hash) {
+      if (background) return;
+      throw Error('脚本仍在更新，请稍后再运行。');
+    }
+    doc = file;
+    editor.load(file.source);
+    const updated = { ...meta, name: file.name, hash: file.hash };
+    list = list.map(item => item.name === file.name ? updated : item);
+    renderArgs(updated, true);
+    syncCatalog();
+    mode(writing || preferCode);
+    refresh();
+    log('已自动重载 ' + file.name, 'ok', undefined, false);
+  }
+
+  async function checkDisk() {
+    if (checkingDisk) return;
+    checkingDisk = true;
+    try { await reloadChangedScript(true); }
+    catch { /* A file may briefly disappear during atomic saves. Launch reports persistent errors. */ }
+    finally { checkingDisk = false; }
+  }
+  const diskTimer = window.setInterval(checkDisk, 1500);
+  window.addEventListener('focus', checkDisk);
+
   async function launch(replay: boolean) {
     if (isHelperModule(doc?.name)) throw Error('辅助模块不能单独运行。');
     if (!doc) return;
+    await reloadChangedScript(false);
     const steps = currentSteps();
     if (!editing && dirty()) throw new Error('请打开脚本编辑器保存草稿后再运行。');
     if (steps) {
@@ -911,7 +956,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
     const args = inputs();
     if (steps && (validateSteps(steps) || !steps.some(s => !s.disabled) || Number(args.轮数) < 1)) throw Error('请检查步骤和轮数。');
     return { name:doc.name, hash:doc.hash, instances:[...ids], inputs:args };
-  }, (msg, error) => log(msg, error ? 'error' : 'ok'), () => busy || anyRunning || dirty() || !create.hidden || !!document.querySelector('dialog[open]:not(.sb-plans)'));
+  }, (msg, error) => log(msg, error ? 'error' : 'ok'), () => busy || anyRunning || dirty() || dialog.open || !!document.querySelector('dialog[open]:not(.sb-plans)'));
   const unsubscribeState = api.onRuntimeState(event => {
     anyRunning = event.state === 'running' || event.state === 'stopping';
     const wasRunning = currentRuns().length > 0;
@@ -979,7 +1024,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
       panel.append(commands);
       popup.close();
     }
-    create.hidden = true;
+    dialog.close();
     browser?.setEditing(editing);
     mode(code);
     refresh();
@@ -987,27 +1032,36 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
   panel.addEventListener('studio-python-command', event => {
     const cmd = (event as CustomEvent<string>).detail;
     if (busy) return;
-    if (['new', 'edit', 'copy'].includes(cmd) && !openEditor()) return;
+    if (cmd === 'edit' && !openEditor()) return;
     if (cmd && cmd !== 'edit') button(cmd)?.click();
   });
   button('visual').onclick = () => { if (board.hidden) selectView(false); };
   button('code').onclick = () => { if (!board.hidden) selectView(true); };
-  for (const action of ['new', 'copy']) button(action).onclick = () => {
-    copy = action === 'copy';
-    kind.value = (copy ? isHelperModule(doc?.name) : browser?.moduleFilterActive()) ? 'module' : 'task';
+  button('new').onclick = () => showCreate(false);
+  button('copy').onclick = () => showCreate(true);
+  function showCreate(asCopy: boolean, folder = '', helper = asCopy ? isHelperModule(doc?.name) : browser?.moduleFilterActive()) {
+    copy = asCopy;
+    createFolder = folder;
+    createError.textContent = '';
+    get('.create-folder').textContent = '保存位置　scripts/' + folder;
+    kind.value = helper ? 'module' : 'task';
     kind.disabled = copy;
     updateCreateType();
     preset.value = 'blank';
-    create.hidden = false;
     filename.value = '';
+    dialog.showModal();
     filename.focus();
-  };
-  get('form button[type=button]').onclick = () => { create.hidden = true; };
+  }
+  dialog.oncancel = event => { if (busy) event.preventDefault(); };
+  dialog.onkeydown = event => event.stopPropagation();
+  get('form button[type=button]').onclick = () => { dialog.close(); };
   create.onsubmit = event => {
     event.preventDefault();
     void perform(async () => {
       const helper = kind.value === 'module';
-      const name = newScriptName(filename.value, helper);
+      const leaf = filename.value.trim();
+      if (!leaf) throw Error('请输入名称');
+      const name = newScriptName(createFolder ? createFolder + '/' + leaf : leaf, helper);
       const steps = preset.value === 'counter' ? [makeStep('set'), { ...makeStep('repeat'), count:3, children:[makeStep('add'),
         { ...makeStep('compare'), children:[{...makeStep('log'), text:'已达到目标：{次数} 次'}], otherwise:[{...makeStep('log'),text:'当前 {次数} 次，继续'}] },
       ] }] : preset.value === 'team' ? teamExample() : preset.value === 'click' ? [makeStep('click'), makeStep('sleep')]
@@ -1017,7 +1071,8 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
       const source = helper ? moduleStarter
         : preset.value === 'python' ? starter : compileSteps(steps);
       await api.saveScript(name, copy ? editor.read() : source, null);
-      create.hidden = true;
+      dialog.close();
+      if (!editing) switchMode(true);
       await load(name, true);
       if (!copy && !helper && preset.value === 'python') mode(true);
     });
@@ -1034,7 +1089,7 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
   workspace.addEventListener('keydown', event => {
     event.stopPropagation();
     if (board.querySelector('.py-block-edit[open]')) return;
-    if (!editing || board.hidden || !create.hidden || !event.ctrlKey) return;
+    if (!editing || board.hidden || dialog.open || !event.ctrlKey) return;
     if (event.key.toLowerCase() === 's' || event.key === 'Enter') {
       event.preventDefault();
       void perform(event.key === 'Enter' ? check : save);
@@ -1050,6 +1105,9 @@ export function mountScripts(panel: HTMLElement, api: StudioApi, devices: () => 
     isWriting: () => writing,
     setWriting,
     dispose() {
+      disposed = true;
+      window.clearInterval(diskTimer);
+      window.removeEventListener('focus', checkDisk);
       explorer.closeContextMenu();
       popup.dispose();
       commands.remove();

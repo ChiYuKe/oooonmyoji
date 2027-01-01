@@ -737,3 +737,45 @@
   outline: 1px solid var(--studio-accent, var(--blue));
   outline-offset: -1px;
 }
+
+.python-workspace dialog.py-create-dialog {
+  width: min(420px, 92vw);
+  max-height: 92vh;
+  box-sizing: border-box;
+  margin: auto;
+  padding: 0;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 18px 64px #0005;
+}
+.py-create-dialog::backdrop { background: #080b1066; backdrop-filter: blur(3px); }
+.python-workspace dialog.py-create-dialog form.py-create {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  margin: 0;
+  padding: 24px;
+  gap: 16px;
+  border: 0;
+  background: transparent;
+}
+.py-create-dialog h2 { margin: 0; font-size: 19px; }
+.py-create-dialog .create-folder { color: var(--muted); overflow-wrap: anywhere; margin-top: -9px; }
+.py-create-dialog .py-create label:not([hidden]) { display: grid; gap: 7px; }
+.py-create-dialog [hidden], .py-create-dialog [role=alert]:empty { display: none !important; }
+.py-create-dialog [role=alert] { color: var(--danger, #e57163); overflow-wrap: anywhere; }
+.python-workspace dialog.py-create-dialog form.py-create :is(input,select,button) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  padding-inline: 11px;
+}
+.py-create-dialog .create-buttons { display: grid; grid-template-columns: 80px 116px; justify-content: end; gap: 10px; margin-top: 6px; }
+.python-workspace dialog.py-create-dialog form.py-create button[type=submit] {
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 600;
+}
+.py-create-dialog button:hover { filter: brightness(.9); }

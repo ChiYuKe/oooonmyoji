@@ -71,6 +71,15 @@
 body:not(.dockview-dragging) .onmyoji-workbench-dockview .dv-tabs-and-actions-container {
   -webkit-app-region: drag;
 }
+/* Electron ignores clipping when collecting drag regions. Dockview keeps
+   collapsed split views and inactive overlay panels mounted. */
+.onmyoji-workbench-dockview :is(
+  .dv-view[style*="height: 0px"],
+  .dv-view[style*="width: 0px"],
+  .dv-render-overlay[style*="visibility: hidden"]
+) .dv-tabs-and-actions-container {
+  -webkit-app-region: no-drag;
+}
 /* Native window dragging ignores DOM stacking order: the drag region is
    hit-tested natively, so it swallows clicks on anything painted above it.
    An open titlebar menu or a modal dialog overlaps this tab strip, so suspend

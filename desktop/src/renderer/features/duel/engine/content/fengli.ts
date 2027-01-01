@@ -116,10 +116,9 @@ export function createFengliDefinition(): HeroDefinition {
       if (enemies.length === 0) return undefined;
       const target = [...enemies].sort((left, right) => left.hp / Math.max(1, left.stats.hp)
         - right.hp / Math.max(1, right.stats.hp))[0]!;
-      const hasOwnedMark = enemies.some(enemy => enemy.statuses.some(status => status.statusId === fengliIds.fireball
-        && status.source.unitId === actor.unitId));
-      if (hasOwnedMark && (context.state.resources[actor.side]?.fire ?? 0) >= 3) {
-        return { actorId: unitId, skillId: fengliIds.ultimate, targetIds: [target.unitId], shape: 'single', targetRelation: 'enemy' };
+      if ((context.state.resources[actor.side]?.fire ?? 0) >= 3) {
+        const preferred = enemies.find(enemy => !enemy.statuses.some(status => status.statusId === fengliIds.fireball)) ?? target;
+        return { actorId: unitId, skillId: fengliIds.ultimate, targetIds: [preferred.unitId], shape: 'single', targetRelation: 'enemy' };
       }
       return { actorId: unitId, skillId: fengliIds.basic, targetIds: [target.unitId], shape: 'single', targetRelation: 'enemy' };
     },

@@ -56,7 +56,7 @@ export function createMountainChildDefinition(): HeroDefinition {
       if (!actor || actor.hp <= 0) return undefined;
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (!enemies.length) return undefined;
-      if (enemies.length > 1 && (context.state.resources[actor.side]?.fire ?? 0) >= 3)
+      if ((context.state.resources[actor.side]?.fire ?? 0) >= 3)
         return mountainChildIntent(actor.unitId, mountainChildIds.ultimate, enemies.map(enemy => enemy.unitId), 'all-enemies');
       return mountainChildIntent(actor.unitId, mountainChildIds.basic, [enemies[0]!.unitId], 'single');
     },

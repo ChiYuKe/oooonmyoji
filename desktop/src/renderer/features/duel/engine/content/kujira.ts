@@ -46,7 +46,7 @@ export function createKujiraDefinition(): HeroDefinition {
     levels: [{ level: 1 }], execute: () => [] };
   const defensiveStance: SkillDefinition = {
     id: kujiraIds.defensiveStance, actionKind: 'skill', target: 'self', targetRelation: 'ally',
-    resourceCostsByLevel: [3, 3, 0, 0, 0].map(amount => ({ resourceId: 'fire', amount })),
+    resourceCost: { resourceId: 'fire', amount: 3 },
     levels: [1, 2, 3, 4, 5].map(level => ({ level })),
     canUse(_state, actor) { return isKujira(actor) && !hasStatus(actor, kujiraIds.stance, 'offense'); },
     execute(context, intent) {
@@ -90,9 +90,8 @@ export function createKujiraDefinition(): HeroDefinition {
       const target = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue').slice()
         .sort((left, right) => left.hp / Math.max(1, left.stats.hp) - right.hp / Math.max(1, right.stats.hp))[0];
       if (!target) return undefined;
-      const rank = skillLevel(actor, kujiraIds.defensiveStance);
       if (!hasStatus(actor, kujiraIds.stance, 'offense')
-        && (context.state.resources[actor.side]?.fire ?? 0) >= (rank >= 3 ? 0 : 3))
+        && (context.state.resources[actor.side]?.fire ?? 0) >= 3)
         return { actorId: unitId, skillId: kujiraIds.defensiveStance, targetIds: [unitId], shape: 'self', targetRelation: 'ally' };
       return { actorId: unitId, skillId: hasStatus(actor, kujiraIds.stance, 'offense') ? kujiraIds.attackBasic : kujiraIds.basic,
         targetIds: [target.unitId], shape: 'single', targetRelation: 'enemy' };

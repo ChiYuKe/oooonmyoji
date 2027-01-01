@@ -8,6 +8,8 @@ export interface PhaseRuleDefinition {
   handle: RuleHandler;
   /** Incoming suppression must leave the attacker's part of a shared soul handler active. */
   soulHitRole?: 'source' | 'both';
+  /** Observes enemy critical damage independently of the victim’s on-hit effects. */
+  observesEnemyCritical?: boolean;
 }
 export type PhaseRuleSet = Partial<Record<BattlePhase, PhaseRuleDefinition>>;
 
@@ -15,6 +17,8 @@ export interface SkillDefinition {
   id: SkillId;
   /** Standard ratio parameters use native addDmg; false keeps a nonstandard ratio's explicit mapping. */
   useClientDamageData?: boolean;
+  /** Suspend all other units for the duration of this cast, including reactions. */
+  timeStopStatus?(actor: Readonly<UnitState>, rank: number): StatusId | undefined;
   aiRule?: import('../policies/weighted-policy').SkillAiRule;
   actionKind?: ActionKind;
   resourceCost?: { resourceId: string; amount: number };
@@ -26,10 +30,14 @@ export interface SkillDefinition {
   targetRelation?: ActionIntent['targetRelation'];
   /** Allows a skill to select defeated units, for example resurrection targets. */
   allowDefeatedTargets?: boolean;
+  excludeSummonTargets?: boolean;
   /** Suppresses soul triggers for this action when the skill rules explicitly require it. */
   suppressSoulTriggers?: boolean;
   canUse?(state: Readonly<import('./types').BattleState>, actor: Readonly<UnitState>): boolean;
   levels: readonly Readonly<Record<string, number | boolean | string>>[];
+  /** Recalculate remaining hits against a living target after a defeat. */
+  redirectAfterDefeat?(context: BattleContext, intent: ActionIntent, level: number):
+    Extract<EffectCommand, { type: 'deal-damage' }> | undefined;
   execute(context: BattleContext, intent: ActionIntent, parameters: Readonly<Record<string, number | boolean | string>>): readonly EffectCommand[];
 }
 
@@ -39,6 +47,10 @@ export function skillResourceCost(skill: SkillDefinition, skillLevel: number): {
 }
 
 export interface HeroDefinition {
+  /** This hero's event rules cannot apply without an original roster owner. */
+  requiresOwnerInRoster?: boolean;
+  /** A living summon can intercept the whole single-target cast before its effects are built. */
+  interceptDirectCast?(state: import('./types').BattleState, summon: UnitState, random: () => number): boolean;
   id: number;
   skills: readonly SkillDefinition[];
   aiCoverage?: CoverageStatus;
@@ -174,6 +186,8 @@ export interface StatusDefinition {
   controlProtection?: 'single-application' | 'single-skill' | 'immune';
   /** Blocks only the listed control types, leaving other control effects eligible. */
   controlImmunityTypes?: readonly string[];
+  /** Consumes one stack only after the incoming status passes unconditional immunity checks. */
+  blocksStatusOnce?(incoming: import('./types').StatusInstance): boolean;
   statusImmunity?: 'debuffs';
   /** Marks a defeated unit as occupying its battle slot, preventing resurrection until removed. */
   preventsRevive?: boolean;

@@ -119,9 +119,9 @@ export function registerDreamYamausagi(registry: ContentRegistry): void {
       const fire = context.state.resources[owner.side]?.fire ?? owner.resources.fire ?? 0;
       const skillId = (law?.stacks ?? 0) >= 9 && fire >= 3 ? ids.ultimate
         : (law?.stacks ?? 0) < 9 && fire >= 2 ? ids.formation : ids.basic;
-      const shape = skillId === ids.formation ? 'all-enemies' : 'single';
-      return { actorId: unitId, skillId, targetIds: skillId === ids.formation ? enemies.map(unit => unit.unitId) : [first.unitId],
-        ...(skillId === ids.formation ? { selectedTargetId: first.unitId } : {}), shape, targetRelation: 'enemy' };
+      const shape = skillId === ids.basic ? 'single' : 'all-enemies';
+      return { actorId: unitId, skillId, targetIds: shape === 'all-enemies' ? enemies.map(unit => unit.unitId) : [first.unitId],
+        ...(shape === 'all-enemies' ? { selectedTargetId: first.unitId } : {}), shape, targetRelation: 'enemy' };
     },
   };
   registry.registerHero(definition);

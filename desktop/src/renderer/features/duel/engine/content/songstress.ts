@@ -40,7 +40,7 @@ export function registerSongstress(registry: ContentRegistry): void {
 
 export function createSongstressDefinition(): HeroDefinition {
   const basic: SkillDefinition = {
-    id: songstressIds.basic,
+    id: songstressIds.basic, actionKind: 'basic',
     target: 'single',
     targetRelation: 'enemy',
     levels: basicRatios.map(ratio => ({ ratio })),

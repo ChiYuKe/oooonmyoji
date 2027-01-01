@@ -25,6 +25,7 @@ export function registerBaitongzi(registry: ContentRegistry): void {
     handlers: { 'turn-end': { priority: 47, handle(context, event) { return expireSoulAtTurnEnd(context, event); } } } });
 
   const basic = createBasicAttackSkill(baitongziIds.basic, basicRatios);
+  basic.canUse = (_,u)=>u.unitKind!=='summon';
   const spiritBasic: SkillDefinition = { ...createBasicAttackSkill(baitongziIds.spiritBasic, [1]),
     canUse(_state, actor) { return actor.heroId === baitongziIds.hero && actor.unitKind === 'summon' && actor.displayName === '魂魄'; } };
   const ultimate: SkillDefinition = {
@@ -113,7 +114,7 @@ function summonSoulsAfterUltimate(context: BattleContext, event: BattleEvent): E
     const spirit: UnitState = { unitId, heroId: baitongziIds.hero, displayName: '魂魄', unitKind: 'summon',
       summonedByUnitId: owner.unitId, skillLevel: 1, side: dead.side, stats, hp: stats.hp, shield: 0,
       actionGauge: 0, statuses: [spiritLifetimeStatus(owner.unitId, unitId)], resources: {} };
-    commands.push({ type: 'summon-unit', source: baiSource(baitongziIds.ultimate, owner.unitId), unit: spirit,
+    commands.push({ type: 'summon-unit', source: baiSource(baitongziIds.ultimate, owner.unitId), unit: spirit, placementTargetId: dead.unitId,
       parentEventId: event.eventId });
   }
   return commands;

@@ -496,7 +496,16 @@ test('盗墓小鬼与寄生魂普攻读取客户端等级倍率，帚神两火�
   initial.units.b = { ...initial.units.b, heroId: broomSpriteIds.hero, skillLevel: 5,
     skillLevels: { [broomSpriteIds.skill]: 5 } };
   initial.units.r2 = { ...unit('r2', 'red') }; initial.sides.red.push('r2'); initial.resources.blue.fire = 2;
-  assert.equal(registry.getHero(broomSpriteIds.hero).policy(createBattleContext(initial), 'b').skillId, broomSpriteIds.skill);
+  const pick = () => registry.getHero(broomSpriteIds.hero).policy(createBattleContext(initial), 'b').skillId;
+  assert.equal(pick(), broomSpriteIds.basic);
+  initial.resources.blue.fire = 6;
+  assert.equal(pick(), broomSpriteIds.skill);
+  initial.resources.blue.fire = 5;
+  initial.units.r3 = unit('r3', 'red'); initial.sides.red.push('r3');
+  assert.equal(pick(), broomSpriteIds.basic);
+  initial.units.r4 = unit('r4', 'red'); initial.sides.red.push('r4');
+  initial.resources.blue.fire = 2;
+  assert.equal(pick(), broomSpriteIds.skill);
   assert.equal(gameSkillRow(broomSpriteIds.skill, 5, -1).addDmg, 1.31);
 });
 
@@ -4629,8 +4638,8 @@ test('白童子觉醒招魂为每个阵亡式神生成同阵营魂魄、立即�
   assert.equal(souls.filter(command => command.type === 'summon-unit').length, 2);
   assert.ok(souls.every(command => command.unit.side === 'red' && command.unit.displayName === '魂魄'));
   const spirit = souls[0].unit;
-  initial.units[spirit.unitId] = spirit;
-  initial.sides.red = [...initial.sides.red, spirit.unitId];
+  initial=applyEffectCommands(initial,souls,'effect-resolution','spirit',id=>registry.getStatus(id)).state;
+  assert.ok(souls.every(command=>initial.sides.red.includes(command.unit.unitId)));
   const immediate = definition.handlers['effect-resolution'].handle(createBattleContext(initial, () => .4),
     { eventId: 'spirit-created', phase: 'effect-resolution', source: { kind: 'skill', id: baitongziIds.ultimate, unitId: 'b' },
       type: 'unit-summoned', unitId: spirit.unitId, ownerUnitId: 'b', heroId: baitongziIds.hero });
@@ -4981,7 +4990,7 @@ test('金鱼姬扇舞治疗金鱼并叠加攻击，金鱼普攻有50%概率击�
   const added = commands.find(command => command.type === 'add-status');
   assert.equal(added.instance.modifiers[0].amount, .2);
   initial = applyEffectCommands(initial, [added], 'effect-resolution', 'goldfish-attack-stack', id => registry.getStatus(id)).state;
-  const grown = { ...initial.units.f, statuses: initial.units.f.statuses };
+  const grown = { ...initial.units.f, skillLevels:{'2823':5}, statuses: initial.units.f.statuses };
   initial.units.f = grown;
   const fishBasic = definition.skills.find(skill => skill.id === jinyuhimeIds.goldfishBasic);
   const fishCommands = fishBasic.execute(createBattleContext(initial, () => .4), { actorId: 'f', skillId: jinyuhimeIds.goldfishBasic,
@@ -5445,13 +5454,17 @@ test('雪童子霜天之织成功冰冻后得150%攻击护盾，大招三段并�
     source: { kind: 'skill', id: xuetongziIds.ultimate, unitId: 'b' }, targetHealthChanges: [{ targetId: 'r', hpLost: 100 }] };
   const commands = definition.handlers['attack-end'].handle(createBattleContext(initial, () => .1), event);
   assert.ok(commands.some(command => command.type === 'apply-control' && command.instance.statusId === xuetongziIds.freeze));
-  assert.equal(commands.find(command => command.type === 'add-status' && command.instance.statusId === xuetongziIds.shield).instance.values.shieldRemaining, 7500);
+  assert.equal(commands.some(command=>command.type==='change-resource'),false);
+  const resolution=applyEffectCommands(initial,commands,'attack-end','freeze',id=>registry.getStatus(id));
+  const applied=resolution.events.find(e=>e.type==='status-added' && e.instance.statusId===xuetongziIds.freeze);
+  const rewards=definition.handlers['effect-resolution'].handle(createBattleContext(resolution.state),applied);
+  assert.equal(rewards.find(command => command.type === 'add-status' && command.instance.statusId === xuetongziIds.shield).instance.values.shieldRemaining, 7500);
   const ult = definition.skills.find(item => item.id === xuetongziIds.ultimate);
   assert.equal(ult.resourceCost.amount, 3);
   const hits = ult.execute(createBattleContext(initial, () => .5), { actorId: 'b', skillId: xuetongziIds.ultimate,
     targetIds: ['r'], shape: 'single', targetRelation: 'enemy' }, {}).filter(command => command.type === 'deal-damage');
   assert.equal(hits.length, 3);
-  const refund = commands.filter(command => command.type === 'change-resource' && command.resourceId === 'fire');
+  const refund = rewards.filter(command => command.type === 'change-resource' && command.resourceId === 'fire');
   assert.equal(refund.length, 1);
   assert.equal(refund[0].amount, 1);
 });
@@ -5467,7 +5480,12 @@ test('雪童子碎冰施加两回合减速，式神阵亡后全体存活雪童�
   const shattered = definition.handlers['attack-end'].handle(createBattleContext(initial, () => .1), {
     eventId: 'xue-shatter', phase: 'attack-end', type: 'attack-ended', actionKind: 'basic',
     source: { kind: 'skill', id: xuetongziIds.basic, unitId: 'b' }, targetHealthChanges: [{ targetId: 'r', hpLost: 100 }] });
-  assert.ok(shattered.some(command => command.type === 'remove-status-instances' && command.reason === 'consumed'));
+  const deep=shattered.find(e=>e.type==='apply-control');
+  assert.equal(deep.instance.statusId,xuetongziIds.deepFreeze);
+  const applied=applyEffectCommands(initial,shattered,'attack-end','deep',id=>registry.getStatus(id));
+  const event=applied.events.find(e=>e.type==='status-added' && e.instance.statusId===xuetongziIds.deepFreeze);
+  const upgraded=definition.handlers['effect-resolution'].handle(createBattleContext(applied.state),event);
+  assert.ok(upgraded.some(command=>command.type==='remove-status-instances' && command.instanceIds.includes('frozen:r')));
   assert.ok(shattered.some(command => command.type === 'add-status' && command.instance.statusId === xuetongziIds.shattered
     && command.instance.duration.remaining === 2 && command.instance.modifiers[0].amount === -.4));
 
@@ -7069,6 +7087,57 @@ test('阿修罗炼狱虐杀按理性追加段数，无间杀戮随机重击并�
   assert.ok(replenished.some(command => command.type === 'remove-status-instances' && command.instanceIds.includes('asura-madness')));
 });
 
+test('入内雀腐化优先，缺火或全员已有腐血时优先雀啄而非补附身', () => {
+  const registry = new ContentRegistry();
+  registerInnejaku(registry);
+  const ids = innejakuIds, battle = state();
+  battle.units.b.heroId = ids.hero;
+  const choose = () => registry.getHero(ids.hero).policy(createBattleContext(battle), 'b');
+  battle.resources.blue.fire = 2;
+  assert.equal(choose().skillId, ids.basic);
+  battle.resources.blue.fire = 3;
+  assert.equal(choose().skillId, ids.corruptSkill);
+  battle.units.b.statuses.push({ statusId: ids.blood, source, stacks: 1 });
+  assert.equal(choose().skillId, ids.basic);
+});
+
+test('不见岳和绘世花鸟卷普攻仅在低于20%时优先收割', () => {
+  const registry = new ContentRegistry();
+  registerFujiMountain(registry);
+  registerPaintingFlowerBird(registry);
+  for (const ids of [fujiMountainIds, paintingFlowerBirdIds]) {
+    const battle = state();
+    battle.units.b.heroId = ids.hero;
+    battle.units.r2 = unit('r2', 'red');
+    battle.sides.red.push('r2');
+    const choose = random => registry.getHero(ids.hero).policy(createBattleContext(battle, random), 'b');
+    battle.units.r.hp = 2000;
+    assert.deepEqual(choose(() => .99).targetIds, ['r2']);
+    assert.deepEqual(choose(() => 0).targetIds, ['r']);
+    battle.units.r.hp = 1999;
+    assert.deepEqual(choose(() => assert.fail('收割无需抽签')).targetIds, ['r']);
+  }
+});
+
+test('绘世花鸟卷独存或逐墨目标阵亡时，画影未消失前不能重放绘梦', () => {
+  const registry = new ContentRegistry();
+  registerPaintingFlowerBird(registry);
+  const ids = paintingFlowerBirdIds, battle = state();
+  battle.units.b.heroId = ids.hero;
+  battle.resources.blue.fire = 2;
+  battle.units.b.statuses.push({ statusId: ids.painting, source, stacks: 1 });
+  battle.units.r.statuses.push({ statusId: ids.ink, source, stacks: 1 });
+  const choose = () => registry.getHero(ids.hero).policy(createBattleContext(battle), 'b');
+  assert.equal(choose().skillId, ids.basic);
+  battle.units.b2 = unit('b2', 'blue');
+  battle.sides.blue.push('b2');
+  assert.equal(choose().skillId, ids.bloom);
+  battle.units.r.statuses = [];
+  assert.equal(choose().skillId, ids.basic);
+  battle.units.b.statuses = [];
+  assert.equal(choose().skillId, ids.dream);
+});
+
 test('入内雀开战附身最高攻击友方，致命保护转换腐血且腐化扣生命上限', () => {
   const registry = new ContentRegistry(); registerInnejaku(registry);
   const definition = registry.getHero(innejakuIds.hero), resolveStatus = id => registry.getStatus(id);
@@ -7576,7 +7645,7 @@ test('千姬召戟后的潮声、受击回复、控制免疫和敌方施术推�
     '海原贝戟免疫控制和减益');
 
   const definition = registry.getHero(chihimeIds.hero);
-  const hit = definition.handlers.hit.handle(createBattleContext(summoned.state), {
+  const hit = registry.getStatus(chihimeIds.halberd).handlers.hit.handle(createBattleContext(summoned.state), {
     eventId: 'chihime-hit', phase: 'hit', type: 'damage', source, targetId: 'b', hpLost: 1000, amount: 1000,
   });
   assert.equal(hit[0].targetId, 'b');
@@ -7584,7 +7653,7 @@ test('千姬召戟后的潮声、受击回复、控制免疫和敌方施术推�
   const ally = { ...unit('b2', 'blue'), heroId: 20 };
   const withAlly = { ...summoned.state, units: { ...summoned.state.units, b2: ally }, sides: {
     ...summoned.state.sides, blue: [...summoned.state.sides.blue, 'b2'] } };
-  const allyHealing = definition.handlers.hit.handle(createBattleContext(withAlly), {
+  const allyHealing = registry.getStatus(chihimeIds.halberd).handlers.hit.handle(createBattleContext(withAlly), {
     eventId: 'chihime-ally-hit', phase: 'hit', type: 'damage', source, targetId: 'b2', hpLost: 1000, amount: 1000,
   });
   assert.equal(allyHealing.length, 1);
@@ -7593,22 +7662,23 @@ test('千姬召戟后的潮声、受击回复、控制免疫和敌方施术推�
 
   const enemySkill = { eventId: 'chihime-enemy-skill', phase: 'action-end', type: 'action-ended', actionKind: 'skill',
     source: { kind: 'skill', id: 'enemy.skill', unitId: 'r' }, skillId: 'enemy.skill', soulTriggersAllowed: true };
-  const gauge = definition.handlers['action-end'].handle(createBattleContext(summoned.state), enemySkill);
-  assert.ok(gauge.some(command => command.type === 'change-action-gauge' && command.targetId === 'b' && command.amount === 30));
-  const afterGauge = applyEffectCommands(summoned.state, gauge, 'action-end', enemySkill.eventId,
-    id => registry.getStatus(id)).state;
-  assert.deepEqual(definition.handlers['action-end'].handle(createBattleContext(afterGauge), {
-    ...enemySkill, eventId: 'chihime-enemy-skill-again',
-  }), [], '持戟期间敌方施术的30%推条每场只触发一次');
+  assert.deepEqual(definition.handlers['action-end']?.handle(createBattleContext(summoned.state), enemySkill)??[], [],
+    '敌方施术不额外推条');
   const sealed = { ...summoned.state, units: { ...summoned.state.units, b: { ...chihime, statuses: [
     ...chihime.statuses, { instanceId: 'seal', statusId: passiveSuppressionStatusId,
       source: { kind: 'skill', id: 'test.seal' }, stacks: 1, duration: { kind: 'count', remaining: 1, owner: 'target-turn' } },
   ] } } };
-  assert.deepEqual(definition.handlers['action-end'].handle(createBattleContext(sealed), enemySkill), [],
+  assert.deepEqual(definition.handlers['action-end']?.handle(createBattleContext(sealed), enemySkill)??[], [],
     '被动封印期间不触发敌方施术推条');
-  assert.deepEqual(definition.handlers.hit.handle(createBattleContext(sealed), {
+  assert.equal(registry.getStatus(chihimeIds.halberd).handlers.hit.handle(createBattleContext(sealed), {
     eventId: 'chihime-hit-sealed', phase: 'hit', type: 'damage', source, targetId: 'b', hpLost: 1000, amount: 1000,
-  }), [], '被动封印期间海原贝戟不触发受击恢复');
+  })[0].amount,500,'在场贝戟独立结算恢复');
+  const sealedTeam={...withAlly,units:{...withAlly.units,b:sealed.units.b}};
+  for(const [lost,shown] of [[1224,367],[1226,367],[1245,373],[1013,304]]) {
+    const [heal]=registry.getStatus(chihimeIds.halberd).handlers.hit.handle(createBattleContext(sealedTeam),{
+      eventId:'frame1745',phase:'hit',type:'damage',source,targetId:'b2',hpLost:lost,amount:lost});
+    assert.ok(Math.abs(heal.amount-shown)<1);
+  }
   const enemyTurnEnd = { eventId: 'chihime-enemy-turn-end', phase: 'turn-end', type: 'turn-ended', unitId: 'r',
     source: { kind: 'unit', id: 'r', unitId: 'r' } };
   assert.ok(definition.handlers['turn-end'].handle(createBattleContext(summoned.state), enemyTurnEnd)
@@ -7712,8 +7782,11 @@ test('千姬每累计七层潮声返3火、重置潮声并叠加最多五层全�
     ...initial.units.b.statuses, { instanceId: 'passive-seal', statusId: passiveSuppressionStatusId,
       source: { kind: 'skill', id: 'test.seal' }, stacks: 1, duration: { kind: 'count', remaining: 1, owner: 'target-turn' } },
   ] } } };
-  assert.deepEqual(definition.handlers['resource-payment'].handle(createBattleContext(sealed, () => .99), payment), [],
-    '被动封印期间消耗鬼火不叠加潮声');
+  const sealedReward=definition.handlers['resource-payment'].handle(createBattleContext(sealed,()=>.99),payment);
+  assert.deepEqual(sealedReward,commands,'主人被动封印不移除在场贝戟的潮声供火');
+  sealed.units.h={...sealed.units.h,hp:0};
+  assert.deepEqual(definition.handlers['resource-payment'].handle(createBattleContext(sealed,()=>.99),payment),[],
+    '贝戟阵亡时不再供火');
 });
 
 test('千姬持戟才能施放永生之汐，按悲歌层数增伤并消耗2火收回海原贝戟', () => {
@@ -8585,7 +8658,9 @@ test('因幡辉夜姬先机幻境提供愿力，队友鬼火优先并以愿力�
     && status.modifiers[0].amount === .8), '幻境持续并提升80%效果抵抗');
   assert.equal(definition.policy(makeContext(initial), 'b').skillId, ids.ultimate,
     '幻境剩余2回合时社区AI选择寂光映月');
-  assert.equal(definition.policy(makeContext(initial), 'b').targetIds[0], 'r2', '寂光映月选择生命上限较低敌人');
+  const moon = definition.policy(makeContext(initial), 'b');
+  assert.equal(moon.selectedTargetId, 'r2', '寂光映月选择生命上限较低敌人');
+  assert.deepEqual(moon.targetIds, ['r', 'r2'], '群攻保留所有受击目标');
 
   const converted = definition.handlers['resource-payment'].handle(makeContext(initial), {
     eventId: 'inaba-soul-fire', phase: 'resource-payment', type: 'resource-changed', source: { kind: 'soul', id: 'soul:test', unitId: 'b2' },
@@ -9029,4 +9104,1077 @@ test('灵海蝶核对海灵先机/回合附着、同敌回合多段去重、三�
   const lethalHit = { ...makeHit('linghai-lethal-hit', 50), targetId: 'b' };
   assert.ok(definition.handlers.hit.handle(makeContext(lethalState), lethalHit)?.length,
     '致命一击也结算受击方已有海灵的本次反制');
+});
+
+const wikiCards = require('./fixtures/duel-wiki-ai.json');
+const wikiRegistry = require(path + 'content/register-migrated-content.js').createMigratedContentRegistry();
+function wikiBattle(heroId, fire) {
+  let battle = state();
+  battle.units.b.heroId = heroId;
+  battle.units.b.skillLevel = 5;
+  battle.units.b.awakeFilter = 1;
+  battle.units.b2 = unit('b2', 'blue');
+  battle.units.b2.stats.attack = 6000;
+  battle.units.b2.stats.critDamage = 2;
+  battle.sides.blue.push('b2');
+  battle.units.r.hp = 5000;
+  battle.units.r2 = unit('r2', 'red');
+  battle.units.r2.hp = 9000;
+  battle.sides.red.push('r2');
+  battle.resources.blue.fire = fire;
+  const hero = wikiRegistry.getHero(heroId);
+  if ([433,297,332].includes(heroId)) {
+    const start = hero.initialize(wikiContext(battle), 'b');
+    battle = applyEffectCommands(battle, start, 'battle-start', 'wiki-init', id => wikiRegistry.getStatus(id)).state;
+  }
+  return battle;
+}
+function wikiContext(battle, roll = .99) {
+  return createBattleContext(battle, () => roll, id => wikiRegistry.getStatus(id)?.category,
+    id => wikiRegistry.getStatus(id)?.dispellable);
+}
+function wikiPick(battle, roll) {
+  return wikiRegistry.getHero(battle.units.b.heroId).policy(wikiContext(battle, roll), 'b');
+}
+function wikiRun(battle, action) {
+  const result = executeAction(battle, action, wikiRegistry, () => .5, { resolveStatus: id => wikiRegistry.getStatus(id) });
+  assert.ok(result.accepted, action.skillId + ' ' + result.failure);
+  return result.state;
+}
+
+test('灰机式神AI的277个名称和编号无重复，0至8火决策可正式执行', () => {
+  assert.equal(new Set(wikiCards.map(card => card.name)).size, 277);
+  assert.equal(new Set(wikiCards.map(card => card.id)).size, 277);
+  for (const { name, id, cast } of wikiCards) {
+    const hero = wikiRegistry.getHero(id);
+    assert.notEqual(hero.aiCoverage, 'unsupported', name);
+    for (let fire = 0; fire <= 8; fire++) {
+      const battle = wikiBattle(id, fire);
+      const action = wikiPick(battle);
+      assert.ok(action, name + ' ' + fire);
+      if (fire === 8 && cast) assert.equal(action.skillId, String(id) + cast, name);
+      wikiRun(battle, action);
+    }
+  }
+});
+
+test('灰机式神AI按技能区分当前生命、生命比例和普攻阈值', () => {
+  for (const { id, name, basic } of wikiCards) {
+    if (typeof basic !== 'number' || basic < 0) continue;
+    const battle = wikiBattle(id, 0);
+    battle.units.r2.hp = basic * 100 - 1;
+    battle.units.r.hp = 9900;
+    const action = wikiPick(battle, 0);
+    if (action.skillId === id + '1' && action.shape === 'single') assert.deepEqual(action.targetIds, ['r2'], name);
+  }
+  for (const [id, expected] of [[611, 'r'], [556, 'r2'], [608, 'r2'], [573, 'r2']]) {
+    const battle = wikiBattle(id, 8);
+    battle.units.r2.stats.hp = 50000;
+    const action = wikiPick(battle);
+    assert.equal(action.selectedTargetId, expected);
+    assert.deepEqual(action.targetIds, ['r', 'r2']);
+  }
+  const battle = wikiBattle(201, 0);
+  battle.units.r.hp = 2000;
+  assert.deepEqual(wikiPick(battle).targetIds, ['r2']);
+  battle.units.r.hp--;
+  assert.deepEqual(wikiPick(battle).targetIds, ['r']);
+});
+
+test('灰机式神AI结算首招后按悬赏、时隙、毁灭、缔结和形态切换', () => {
+  for (const id of [593,583,557,554,584,591,590,586,603,394]) {
+    const battle = wikiBattle(id, 8);
+    const opening = wikiPick(battle);
+    assert.equal(opening.skillId, id + '2');
+    if ([583,557,554].includes(id)) assert.deepEqual(opening.targetIds, ['b2']);
+    const next = wikiPick(wikiRun(battle, opening));
+    assert.equal(next.skillId, id + '3');
+    if (id === 554) assert.deepEqual(next.targetIds, ['b2']);
+    if (id === 593) assert.deepEqual(next.targetIds, ['r2']);
+  }
+});
+
+test('入内雀、缘结神、樱花妖、鬼童丸、风狸和饭笥的目标与选技', () => {
+  const bird = wikiBattle(365, 3);
+  assert.deepEqual(wikiPick(bird, 0).targetIds, ['b']);
+  assert.deepEqual(wikiPick(bird).targetIds, ['b2']);
+  bird.resources.blue.fire = 1;
+  bird.units.b.statuses.push({ statusId: 'disarm', values: { controlType: '缴械' } });
+  assert.equal(wikiPick(bird).skillId, '3652');
+  assert.deepEqual(wikiPick(wikiBattle(347, 2)).targetIds, ['b2']);
+  assert.deepEqual(wikiPick(wikiBattle(345, 3)).targetIds, ['r2']);
+  const sakura = wikiBattle(267, 6);
+  sakura.units.b2.hp = 6999;
+  const dance = wikiPick(sakura);
+  assert.equal(dance.skillId, '2672');
+  assert.equal(wikiPick(wikiRun(sakura, dance)).skillId, '2673');
+  const fox = wikiBattle(349, 6);
+  const first = wikiPick(fox);
+  assert.equal(first.skillId, '3493');
+  assert.notDeepEqual(wikiPick(wikiRun(fox, first)).targetIds, first.targetIds);
+  assert.equal(wikiPick(wikiBattle(370, 3)).skillId, '3702');
+});
+
+test('逐卡检查部分覆盖式神的技能等级、觉醒分支与0到8火选招可执行性', () => {
+  for (const { id, name } of wikiCards) {
+    if (wikiRegistry.getHero(id).aiCoverage !== 'partial') continue;
+    for (const awakeFilter of [undefined,0,1]) for (let skillLevel = 1; skillLevel <= 5; skillLevel++) {
+      for (let fire = 0; fire <= 8; fire++) {
+        const battle = wikiBattle(id,fire);
+        Object.assign(battle.units.b,{ skillLevel, awakeFilter });
+        const action = wikiPick(battle);
+        const label = [name,skillLevel,awakeFilter,fire].join('/');
+        assert.ok(action,label);
+        const result = executeAction(battle,action,wikiRegistry,()=>.5,{resolveStatus:k=>wikiRegistry.getStatus(k)});
+        assert.ok(result.accepted,label + ' ' + action.skillId + ' ' + result.failure);
+      }
+    }
+  }
+});
+
+function startWiki(id,fire=3,level=5) {
+  const s = wikiBattle(id,fire);
+  s.units.b.skillLevel = level;
+  s.units.r2.stats.speed = 150;
+  const init = wikiRegistry.getHero(id).initialize(wikiContext(s),'b');
+  return applyEffectCommands(s,init,'battle-start','init',k=>wikiRegistry.getStatus(k)).state;
+}
+
+test('雪御前的剑独立行动、保护主人，剑阵亡后可重召，召唤物不计胜负', () => {
+  const s = startWiki(591);
+  const h = wikiRegistry.getHero(591);
+  const sword = s.units[s.sides.blue[2]];
+  assert.equal(sword.hp,18000);
+  assert.equal(wikiPick(s).skillId,'5913');
+  assert.equal(h.interceptIncomingDamage(s,s.units.r,s.units.b,500,'direct').amount,0);
+  const pick = h.policy(wikiContext(s),sword.unitId);
+  assert.equal(pick.skillId,'5914');
+  assert.deepEqual(pick.targetIds,['r']);
+  assert.equal(wikiRun(s,pick).units.r.hp,0);
+  const dead = structuredClone(s);
+  dead.units.b.hp = dead.units.b2.hp = 0;
+  assert.equal(require(path+'core/action-scheduler.js').checkBattleEnd(dead).winner,'red');
+  sword.hp = 0;
+  assert.equal(h.interceptIncomingDamage(s,s.units.r,s.units.b,500,'direct'),undefined);
+  assert.equal(wikiPick(s).skillId,'5912');
+  assert.equal(wikiRun(s,wikiPick(s)).sides.blue.length,4);
+  assert.equal(startWiki(591,3,4).sides.blue.length,2);
+});
+
+test('林隐由两次叶刃消耗，按普攻等级弹射并叠加叶烬', () => {
+  let s = startWiki(388);
+  s.units.r.hp = s.units.r2.hp = 100000;
+  for (let n=1;n<=2;n++) {
+    assert.equal(wikiPick(s).skillId,'3884');
+    s = wikiRun(s,wikiPick(s));
+    assert.equal(s.units.r.statuses[0].stacks,2*n);
+    assert.equal(s.units.r2.statuses[0].stacks,2*n);
+  }
+  assert.equal(wikiPick(s).skillId,'3883');
+  assert.equal(wikiPick(startWiki(388,3,4)).skillId,'3883');
+});
+
+test('草药普攻选择最低生命比例友方，消耗一株并按等级治疗', () => {
+  const s = startWiki(576,0);
+  s.units.b2.hp = 2000;
+  const a = wikiPick(s);
+  assert.deepEqual(a.targetIds,['b2']);
+  const next = wikiRun(s,a);
+  assert.equal(next.units.b2.hp,4500);
+  assert.equal(next.units.b.statuses[0].stacks,3);
+  assert.equal(next.units.r.hp,5000);
+});
+
+test('粉妆上限七层，回合开始间伤、结束扣五层并回血', () => {
+  let s = wikiBattle(384,8);
+  for (let i=0;i<3;i++) s = wikiRun(s,wikiPick(s));
+  assert.equal(s.units.r.statuses[0].stacks,7);
+  const h = wikiRegistry.getHero(384);
+  const begin = h.handlers['turn-start'].handle(wikiContext(s),{type:'turn-started',unitId:'r'});
+  assert.equal(begin[0].damageKind,'indirect');
+  assert.ok(begin[0].amount > 15000);
+  const end = h.handlers['turn-end'].handle(wikiContext(s),{type:'turn-ended',unitId:'r'});
+  assert.deepEqual(end.filter(e=>e.type==='heal'||e.type==='change-status-stacks').map(e=>e.amount),[-5,800]);
+});
+
+test('先机依速度选悬赏、依攻击选守护与启蒙，消耗当前生命并生成等值护盾', () => {
+  assert.equal(startWiki(593).units.r2.statuses[0].source.id,'5932');
+  assert.equal(startWiki(595).units.b2.statuses[0].source.id,'5952');
+  const s = startWiki(601);
+  assert.equal(s.units.b.hp,7600);
+  assert.equal(s.units.b.statuses[0].values.shieldRemaining,2400);
+  assert.equal(s.units.b2.statuses[0].source.id,'6013');
+  assert.equal(s.resources.blue.fire,6);
+  assert.equal(startWiki(561,3,4).units.b.statuses[0].stacks,4);
+  assert.equal(startWiki(605).resources.blue.fire,4);
+});
+
+test('闻人翊悬每五层拉条，满层后按火量切换焰缚和强化焰力千钧', () => {
+  const h = wikiRegistry.getHero(553);
+  let s = wikiBattle(553,3);
+  const handle = h.handlers.hit.handle;
+  for (let i=1;i<=25;i++) {
+    const effects = handle(wikiContext(s),{type:'damage',amount:10,source:{unitId:'b'},targetId:'r'});
+    assert.equal(effects.some(e=>e.type==='change-action-gauge' && e.amount===20),i%5===0);
+    s = applyEffectCommands(s,effects,'effect-resolution','stack'+i,k=>wikiRegistry.getStatus(k)).state;
+  }
+  assert.equal(wikiPick(s).skillId,'5536');
+  assert.equal(wikiRun(s,wikiPick(s)).resources.blue.fire,0);
+  s.resources.blue.fire=0;
+  assert.equal(wikiPick(s).skillId,'5534');
+  assert.ok(wikiRun(s,wikiPick(s)).units.r.hp < 5000);
+});
+
+test('客户端普攻段数、独立倍率、防御换算、失血和吸血', () => {
+  for (const [id,hits] of [[553,2],[564,2],[569,2],[609,2],[573,3],[608,3],[500,2],[586,1],[599,1],[607,1]]) {
+    const s=wikiBattle(id,0);
+    if(id===586) s.units.b.stats.defense=1000;
+    const skill=wikiRegistry.getHero(id).skills.find(k=>k.actionKind==='basic');
+    const params=skill.levels.at(-1);
+    const effects=skill.execute(wikiContext(s),{actorId:'b',skillId:skill.id,targetIds:['r']},params);
+    const damage=effects.filter(e=>e.type==='deal-damage');
+    assert.equal(damage.length,hits,String(id));
+    if(id===586) assert.equal(damage[0].amount,4800);
+    if(id===500) assert.ok(damage[1].amount > damage[0].amount);
+    if(id===599) assert.equal(damage[0].leechRate,1);
+    if(id===607) assert.equal(effects.find(e=>e.type==='lose-life').amount,1000);
+  }
+});
+
+test('雪御前五级九段斩击会在击杀后重选低血目标，四级不追击', () => {
+  for (const skillLevel of [4,5]) {
+    const s = startWiki(591);
+    s.units.b.skillLevels = { '5913': skillLevel };
+    s.units.r.hp = 500;
+    s.units.r2.hp = 1000;
+    const a = wikiPick(s);
+    assert.deepEqual(a.targetIds,['r2']);
+    const next = wikiRun(s,a);
+    assert.equal(next.units.r2.hp,0);
+    assert.equal(next.units.r.hp,skillLevel===5 ? 0 : 500);
+  }
+});
+
+test('觉醒与未觉醒均能读通用技能行，樱花妖五级复苏两火可用', () => {
+  for (const awake of [0,1]) {
+    assert.equal(battleSkillRow(2672,5,awake).consumeVal,2);
+    assert.equal(battleSkillRow(5913,5,awake).addDmg,.27);
+    const s = wikiBattle(267,2);
+    s.units.b.awakeFilter = awake;
+    s.units.b2.hp = 4000;
+    assert.equal(wikiPick(s).skillId,'2672');
+    assert.equal(wikiRun(s,wikiPick(s)).resources.blue.fire,0);
+    s.units.b.skillLevel=4;
+    assert.equal(wikiPick(s).skillId,'2671');
+  }
+});
+
+test('逐卡核对客户端通用技能行的等级继承和觉醒分支优先级', () => {
+  const { heroSkillsCatalog } = require('../dist-test-renderer/shared/hero-skills-data.js');
+  for (const {id} of wikiCards) {
+    if (wikiRegistry.getHero(id).aiCoverage !== 'partial') continue;
+    const skills = heroSkillsCatalog.heroes[id].skills.flatMap(s=>[s,...s.extraSkills]);
+    for (const skill of skills) for (const awake of [0,1]) {
+      const branch = gameSkillRow(skill.id,1,awake) ? awake : -1;
+      for (let level=1;level<=5;level++) {
+        const expected = gameSkillRow(skill.id,level,branch);
+        if (!expected) continue;
+        const actual = battleSkillRow(skill.id,level,awake);
+        for (const field of ['consumeVal','addDmg','param1','param2','dmgFluctuation'])
+          assert.equal(actual?.[field],expected[field],[id,skill.id,level,awake,field].join('/'));
+      }
+    }
+  }
+});
+
+function applyWikiEffects(s, effects) {
+  return applyEffectCommands(s,effects,'effect-resolution','wiki-hook',k=>wikiRegistry.getStatus(k)).state;
+}
+
+test('月读将整次单体攻击和附带粉妆转移，月碎后停止保护', () => {
+  let s=wikiBattle(394,8);
+  s=wikiRun(s,wikiPick(s));
+  const moon=s.sides.blue[2];
+  assert.equal(s.units[moon].displayName,'虚假之月');
+  assert.equal(s.units[moon].stats.speed,0);
+  assert.deepEqual(s.sides.red.map(k=>s.units[k].statuses[0].stacks),[2,2]);
+  s.units.r.heroId=384;
+  s.units.r.skillLevel=5;
+  const attack={actorId:'r',skillId:'3841',targetIds:['b'],shape:'single',targetRelation:'enemy'};
+  let next=wikiRun(s,attack);
+  assert.equal(next.units.b.hp,10000);
+  assert.equal(next.units[moon].statuses[0].source.id,'3841');
+  next.units[moon].hp=0;
+  assert.ok(wikiRun(next,attack).units.b.hp<10000);
+  assert.equal(wikiPick(next).skillId,'3942');
+});
+
+test('惑星按受击目标一次引爆，友方扣一层，月读最多扣三层，不触发敌方御魂', () => {
+  let s=wikiBattle(394,8);
+  s=wikiRun(s,wikiPick(s));
+  const trigger=wikiRegistry.getHero(394).handlers['attack-end'].handle;
+  for (const [unitId,count] of [['b2',1],['b',2]]) {
+    const effects=trigger(wikiContext(s),{type:'attack-ended',source:{kind:'skill',unitId},
+      hitCount:4,targetHealthChanges:[{targetId:'r'}]});
+    assert.equal(effects[0].amount,-count);
+    assert.equal(effects.filter(e=>e.type==='deal-damage').length,1);
+    assert.equal(effects[1].suppressTargetSoulTriggers,true);
+    assert.equal(effects[2].amount,s.units[s.sides.blue[2]].stats.hp*.05*count);
+  }
+});
+
+test('猫川先机、跨越私汤、每六次普攻触发四次攻击及私汤破坏后的增益移除', () => {
+  let s=startWiki(569);
+  const hero=wikiRegistry.getHero(569);
+  const spring=s.sides.blue[2];
+  assert.equal(s.units[spring].displayName,'别馆私汤');
+  assert.equal(wikiPick(s).skillId,'5691');
+  assert.equal(wikiPick(startWiki(569,3,4)).skillId,'5693');
+  const gauge=hero.handlers['effect-resolution'].handle;
+  const move={type:'action-gauge-changed',unitId:'b',before:60,after:75};
+  const effects=gauge(wikiContext(s),move);
+  assert.deepEqual(effects.map(e=>e.type),['restore-health','dispel-statuses','change-action-gauge']);
+  assert.equal(effects[0].amount,9800);
+  assert.equal(effects[2].amount,25);
+  assert.deepEqual(gauge(wikiContext(s),{...move,before:71}),[]);
+  for(let i=1;i<=6;i++) {
+    const commands=hero.handlers['action-end'].handle(wikiContext(s),{type:'action-ended',actionKind:'basic',source:{unitId:'b2'}});
+    const queued=commands.find(e=>e.type==='schedule-action');
+    assert.equal(!!queued,i===6);
+    if(queued) {
+      const hits=hero.skills.find(k=>k.id===queued.intent.skillId).execute(wikiContext(s),queued.intent,{});
+      assert.equal(hits.length,4);
+      assert.ok(hits.every(hit=>hit.suppressTargetSoulTriggers&&!hit.suppressSoulTriggers));
+    }
+    s=applyWikiEffects(s,commands);
+  }
+  const {effectiveDamageMultiplier}=require(path+'mechanics/stats.js');
+  assert.equal(effectiveDamageMultiplier(s.units.b2,{},'basic'),1.5);
+  assert.equal(effectiveDamageMultiplier(s.units.b2,{},'skill'),1);
+  s.units[spring].hp=0;
+  s=applyWikiEffects(s,hero.handlers['unit-defeated'].handle(wikiContext(s),{type:'unit-defeated',unitId:spring}));
+  assert.equal(effectiveDamageMultiplier(s.units.b2,{},'basic'),1);
+  assert.equal(wikiPick(s).skillId,'5693');
+});
+
+test('粉妆排除自然跑条，满层在回合结束封印御魂并保留两层', () => {
+  let s=wikiBattle(384,8);
+  s=wikiRun(s,wikiPick(s));
+  const h=wikiRegistry.getHero(384).handlers;
+  const gauge={type:'action-gauge-changed',unitId:'r',before:10,after:30};
+  const trigger=h['effect-resolution'].handle;
+  assert.equal(trigger(wikiContext(s),{...gauge,source:{id:'turn-motion'}}),undefined);
+  s=applyWikiEffects(s,trigger(wikiContext(s),{...gauge,source:{id:'skill'}}));
+  assert.equal(s.units.r.statuses[0].stacks,4);
+  s=wikiRun(s,wikiPick(s));
+  const end=h['turn-end'].handle(wikiContext(s,0),{type:'turn-ended',unitId:'r'});
+  s=applyWikiEffects(s,end);
+  assert.equal(s.units.r.statuses[0].stacks,2);
+  assert.equal(require(path+'core/soul-eligibility.js').soulsEnabled(s.units.r),false);
+});
+
+test('雪御前雪爆替换一段刀光，未觉醒无剑免伤，击杀后继承被击败者行动条', () => {
+  let s=startWiki(591);
+  const h=wikiRegistry.getHero(591);
+  s.units.b.awakeFilter=0;
+  assert.equal(h.interceptIncomingDamage(s,s.units.r,s.units.b,100,'normal'),undefined);
+  for(let i=0;i<2;i++) s=applyWikiEffects(s,h.handlers['attack-end'].handle(wikiContext(s),
+    {type:'attack-ended',shape:'single',source:{unitId:'b'}}));
+  const commands=h.skills.find(k=>k.id==='5913').execute(wikiContext(s),wikiPick(s),{rank:5});
+  const damage=commands.filter(e=>e.type==='deal-damage');
+  assert.equal(damage.filter(e=>e.targetId==='r2').length,9);
+  assert.equal(damage.filter(e=>e.targetId==='r').length,1);
+  assert.equal(commands[0].amount,-2);
+  s.units[s.sides.blue[2]].hp=0;
+  s.units.r.actionGauge=42;
+  const summon=h.handlers['unit-defeated'].handle(wikiContext(s),{type:'unit-defeated',unitId:'r',defeatedBy:{unitId:'b'}});
+  assert.equal(summon[0].unit.actionGauge,42);
+});
+
+test('晨晖惠比寿转移不改面板，原持有者失效、额外回合结束后归还',()=>{
+  const {soulsEnabled,borrowedSoul,soulRuleContext}=require(path+'core/soul-eligibility.js');
+  let s=wikiBattle(566,8);
+  s.units.b.soulId='soul:300022';
+  s.units.b2.soulId='soul:300048';
+  s.units.b2.hp=3000;
+  s=wikiRun(s,wikiPick(s));
+  assert.equal(s.units.b2.hp,5000);
+  assert.equal(soulsEnabled(s.units.b),false);
+  assert.equal(borrowedSoul(s.units.b2),'soul:300022');
+  assert.equal(s.units.b2.soulId,'soul:300048');
+  const view=soulRuleContext(wikiContext(s),'soul:300022');
+  assert.equal(view.getUnit('b2').soulId,'soul:300022');
+  assert.equal(view.state.units.b2.soulId,'soul:300022');
+  assert.equal(view.getLivingUnits('blue')[1].soulId,'soul:300022');
+  const next=executeAction(s,wikiPick(s),wikiRegistry,()=>.5,{resolveStatus:k=>wikiRegistry.getStatus(k)});
+  assert.ok(next.events.some(e=>e.type==='turn-scheduled' && e.unitId==='b2'));
+  s=next.state;
+  const finish=wikiRegistry.getHero(566).handlers['turn-end'].handle;
+  const end={type:'turn-ended',unitId:'b2',scheduling:'extra-turn'};
+  s=applyWikiEffects(s,finish(wikiContext(s),{...end,scheduledBy:{kind:'soul',id:'soul:300020',unitId:'b2'}}));
+  assert.equal(borrowedSoul(s.units.b2,s),'soul:300022');
+  const scheduledBy=next.events.find(e=>e.type==='turn-scheduled' && e.unitId==='b2').source;
+  s=applyWikiEffects(s,finish(wikiContext(s),{...end,scheduledBy}));
+  assert.ok(soulsEnabled(s.units.b));
+  assert.equal(borrowedSoul(s.units.b2),undefined);
+  assert.equal(s.units.b2.soulId,'soul:300048');
+});
+
+test('晨晖惠比寿低等级转移失败后累加概率，两次失败后必定成功',()=>{
+  let s=wikiBattle(566,8);
+  s.units.b.soulId='soul:300022';
+  s.units.b.skillLevel=1;
+  const skill=wikiRegistry.getHero(566).skills.find(x=>x.id==='5663');
+  for(let i=0;i<3;i++) {
+    s=applyWikiEffects(s,skill.execute(wikiContext(s,.99),wikiPick(s),{rank:1}));
+    const loan=require(path+'core/soul-eligibility.js').borrowedSoul(s.units.b2);
+    assert.equal(loan,i===2?'soul:300022':undefined);
+  }
+});
+
+test('叶之护同回合每名受击者一次，林隐耗尽移除防御加成',()=>{
+  let s=startWiki(388);
+  s.units.r.hp=s.units.r2.hp=100000;
+  const h=wikiRegistry.getHero(388);
+  const hit={type:'damage',source:{unitId:'r'},targetId:'b2',amount:100};
+  assert.equal(wikiContext(s).getEffectiveStats('b2').defense,100);
+  s=applyWikiEffects(s,h.handlers.hit.handle(wikiContext(s),hit));
+  assert.equal(wikiContext(s).getEffectiveStats('r').attack,4500);
+  assert.deepEqual(h.handlers.hit.handle(wikiContext(s),hit),[]);
+  for(let i=0;i<2;i++) s=wikiRun(s,wikiPick(s));
+  assert.equal(wikiContext(s).getEffectiveStats('b2').defense,0);
+});
+
+test('悬赏按敌方速度选中目标，目标回合结束只拉条一次，猎刃自身回合重置',()=>{
+  let s=startWiki(593);
+  const h=wikiRegistry.getHero(593);
+  const turn=()=>h.handlers['turn-end'].handle(wikiContext(s),{type:'turn-ended',unitId:'r2'});
+  assert.equal(h.beforeCalculateDamage({defense:800},s.units.b,s.units.r,s).defenseIgnore,400);
+  s=applyWikiEffects(s,turn());
+  assert.equal(s.units.b.actionGauge,30);
+  assert.equal(turn().length,0);
+  s=applyWikiEffects(s,h.handlers['turn-start'].handle(wikiContext(s),{type:'turn-started',unitId:'b'}));
+  assert.equal(turn().length,2);
+});
+
+test('梦山白藏主随晴明在场切换技能，守护只在携带者行动时免伤',()=>{
+  const s=startWiki(595);
+  const h=wikiRegistry.getHero(595);
+  assert.equal(wikiPick(s).skillId,'5954');
+  assert.equal(h.interceptIncomingDamage(s,s.units.r,s.units.b2,100,'normal'),undefined);
+  s.activeTurnUnitId='b2';
+  assert.equal(h.interceptIncomingDamage(s,s.units.r,s.units.b2,100,'normal').amount,0);
+  Object.assign(s.units.b2,{heroId:10,unitKind:'onmyoji'});
+  assert.equal(wikiPick(s).skillId,'5953');
+  const commands=h.handlers['action-end'].handle(wikiContext(s),{type:'action-ended',actionKind:'skill',source:{unitId:'b2'}});
+  assert.equal(commands.at(-1).intent.skillId,'5953');
+});
+
+test('洛天依共鸣限次、韵转转移及额外鬼火',()=>{
+  let s=startWiki(605);
+  const h=wikiRegistry.getHero(605).handlers;
+  const hit={type:'damage',targetId:'b2',hpLost:1001};
+  assert.equal(h.hit.handle(wikiContext(s),{...hit,hpLost:1000}),undefined);
+  s.units.b2.hp=4000;
+  s=applyWikiEffects(s,h.hit.handle(wikiContext(s),hit));
+  assert.equal(s.units.b2.hp,5500);
+  assert.equal(h.hit.handle(wikiContext(s),hit),undefined);
+  s=wikiRun(s,wikiPick(s));
+  const pass=h['turn-end'].handle(wikiContext(s),{type:'turn-ended',unitId:'b'});
+  s=applyWikiEffects(s,pass);
+  assert.equal(s.units.b2.actionGauge,25);
+  assert.equal(s.units.b2.hp,6300);
+  assert.equal(s.units.b2.statuses.find(x=>x.statusId==='status.hero.605.song').stacks,7);
+});
+
+test('言和先机免费奏乐，主动切换沐清，敌方四次回合结束后免费奏乐',()=>{
+  let s=startWiki(606,8);
+  assert.equal(s.resources.blue.fire,8);
+  assert.equal(wikiPick(s).skillId,'6064');
+  s=wikiRun(s,wikiPick(s));
+  assert.equal(wikiPick(s).skillId,'6065');
+  const h=wikiRegistry.getHero(606).handlers['turn-end'].handle;
+  for(let i=0;i<4;i++) s=applyWikiEffects(s,h(wikiContext(s),{type:'turn-ended',unitId:'r'}));
+  assert.equal(s.resources.blue.fire,6);
+  assert.equal(s.units.r.hp,4000);
+  assert.equal(wikiPick(s).skillId,'6065');
+});
+
+if (process.env.DUEL_WIKI_MATRIX === '1') test('逐卡联战：月读、猫川、红叶和御魂转移的多回合交互',()=>{
+  const failures=[];
+  let total=0;
+  for (const {id,name} of wikiCards) {
+    if (wikiRegistry.getHero(id).aiCoverage!=='partial') continue;
+    for (const [level,awake] of [[1,0],[3,1],[5,1]]) for (const opposing of [394,569]) {
+      const s=wikiBattle(id,4);
+      // Initializers are run by runBattle, not by the one-action test helper.
+      s.units.b={...unit('b','blue'),heroId:id};
+      s.units.b2={...unit('b2','blue'),heroId:566};
+      s.units.r.heroId=opposing;
+      s.units.r2.heroId=388;
+      for (const u of Object.values(s.units)) {
+        u.skillLevel=level;
+        u.awakeFilter=awake;
+        u.hp=60000;
+        Object.assign(u.stats,{hp:60000,attack:1400,speed:u.unitId==='b'?150:100,defense:400,resist:0});
+        u.soulId=u.unitId==='b2'?'soul:300022':'soul:300055';
+      }
+      s.resources.red.fire=4;
+      const result=runBattle(s,wikiRegistry,{actionLimit:12,captureEvents:true,seed:13});
+      const invalid=result.events.filter(e=>e.type==='action-skipped' && e.reason==='invalid-intent');
+      if (!['action-limit','elimination'].includes(result.reason)
+        || !result.events.some(e=>e.type==='action-declared' && e.intent.actorId==='b')
+        || Object.values(result.state.units).some(u=>!Number.isFinite(u.hp)) || invalid.length)
+        failures.push([name,level,awake,opposing,result.reason,invalid.map(e=>e.actorId)]);
+      total++;
+    }
+  }
+  assert.ok(total>0);
+  assert.deepEqual(failures,[]);
+});
+
+test('晨晖惠比寿转移御魂后，石长姬实际结算继承一次满血增伤',()=>{
+  function damage(soulId) {
+    const s=wikiBattle(566,2);
+    s.units.b.soulId=soulId;
+    s.units.b.stats.speed=280;
+    s.units.b2.heroId=608;
+    s.units.b2.stats.speed=230;
+    s.units.r.hp=s.units.r2.hp=100000;
+    const r=runBattle(s,wikiRegistry,{actionLimit:2,captureEvents:true,seed:13});
+    return r.events.filter(e=>e.type==='damage' && e.source.unitId==='b2').map(e=>e.amount);
+  }
+  const base=damage(undefined), boosted=damage('soul:300055');
+  assert.ok(base.length>0);
+  assert.equal(boosted.length,base.length);
+  for(let i=0;i<base.length;i++) assert.ok(Math.abs(boosted[i]/base[i]-1.45)<1e-8);
+});
+
+test('按独立召唤技能等级计算金鱼、鲤鱼旗面板及击退资格',()=>{
+  for(const id of [268,282]) for(let rank=1;rank<=5;rank++){
+    const s=wikiBattle(id,8);
+    const hero=wikiRegistry.getHero(id);
+    const skillId=String(id*10+3);
+    s.units.b.skillLevels={[skillId]:rank};
+    const commands=hero.skills.find(k=>k.id===skillId).execute(wikiContext(s),
+      {actorId:'b',skillId,targetIds:['b'],shape:'self',targetRelation:'ally'},{});
+    const summoned=applyWikiEffects(s,commands);
+    const pet=summoned.units[summoned.sides.blue[2]];
+    assert.equal(pet.hp,id===268?(rank<3?4000:6000):[4800,5400,6000,6600,6600][rank-1]);
+    assert.equal(pet.stats.speed,id===268?140:100);
+    assert.equal(pet.stats.attack,id===268?0:5000);
+    if(id===268){
+      const status=wikiRegistry.getStatus(pet.statuses[0].statusId);
+      assert.equal(status.statusImmunity,'debuffs');
+      assert.equal(status.controlProtection,'immune');
+    } else {
+      const a=hero.skills.find(k=>k.id==='2824').execute(wikiContext(summoned,.1),
+        {actorId:pet.unitId,targetIds:['r'],skillId:'2824'}, {ratio:1});
+      assert.equal(a.some(e=>e.type==='change-action-gauge'),rank===5);
+    }
+  }
+});
+
+test('闻人翊悬实战命中累计火浣，满层后协战与主动技能只选昭神形态',()=>{
+  const s=wikiBattle(553,8);
+  for(const u of Object.values(s.units)){
+    u.stats.hp=u.hp=1000000;
+    u.stats.attack=500;
+    u.stats.speed=u.unitId==='b'?250:1;
+  }
+  const result=runBattle(s,wikiRegistry,{seed:3,actionLimit:17,captureEvents:true});
+  const ids=result.events.filter(e=>e.type==='action-declared').map(e=>e.intent.skillId);
+  const pos=ids.findIndex(id=>['5534','5536'].includes(id));
+  assert.ok(pos>0 && ids.slice(pos).every(id=>id==='5534'||id==='5536'));
+  assert.equal(result.state.units.b.statuses.find(s=>s.statusId==='status.hero.553.fire').stacks,25);
+  const {reactionBasicIntent}=require(path+'content/common-skills.js');
+  assert.equal(reactionBasicIntent(wikiRegistry,wikiContext(result.state),result.state.units.b,result.state.units.r).skillId,'5534');
+  const maple=startWiki(388);
+  assert.equal(reactionBasicIntent(wikiRegistry,wikiContext(maple),maple.units.b,maple.units.r).skillId,'3884');
+});
+
+test('转移御魂与实际佩戴在吸血、治疗、暴击、减暴伤和拦截结算中一致',()=>{
+  function scenario(soulId,mode,defensive,heal) {
+    const registry=new ContentRegistry();
+    const soul=wikiRegistry.getSoul(soulId);
+    registry.registerSoul(soul);
+    const actor=defensive?'r':'b2',target=defensive?'b2':'r';
+    const skill={id:'test.borrowed',actionKind:'skill',target:'single',targetRelation:'enemy',levels:[{}],
+      execute(){const source={kind:'skill',id:'test.borrowed',unitId:actor};
+        return heal?[{type:'heal',source,targetId:actor,amount:1000}]:
+          [{type:'deal-damage',source,targetId:target,amount:2000,criticalBaseAmount:1000,isCritical:true}];}};
+    registry.registerHero({id:998,skills:[skill],aiCoverage:'verified',mechanicsCoverage:'verified',
+      policy:()=>({actorId:actor,skillId:skill.id,targetIds:[target],shape:'single',targetRelation:'enemy'})});
+    const s=wikiBattle(566,2);
+    s.units[actor].heroId=998;
+    s.units[actor].stats.speed=500;
+    s.units.b2.stats.crit=1.3;
+    s.units.b2.hp=5000;
+    if(mode==='wear') s.units.b2.soulId=soulId;
+    if(mode==='loan'){
+      s.units.b.soulId=soulId;
+      s.units.b2.soulId='soul:other';
+      const h=wikiRegistry.getHero(566);
+      const effects=h.skills.find(x=>x.id==='5663').execute(wikiContext(s),{actorId:'b',skillId:'5663',targetIds:['b2']},{rank:5});
+      const next=applyWikiEffects(s,effects.filter(e=>e.type==='add-status'));
+      s.units=next.units;
+    }
+    const result=runBattle(s,registry,{seed:5,actionLimit:1,captureEvents:true});
+    assert.ok(result.events.some(e=>e.type==='action-declared'));
+    return [result.state.units.b2.hp,result.state.units.r.hp];
+  }
+  for(const [id,defense,heal] of [['300004',false,false],['300024',false,true],['300031',false,false],
+    ['300087',true,false],['300093',true,false]]){
+    const check=mode=>scenario('soul:'+id,mode,defense,heal);
+    const worn=check('wear');
+    assert.notDeepEqual(worn,check('none'),id);
+    assert.deepEqual(check('loan'),worn,id);
+  }
+});
+
+test('雪童子霜衣仅抵挡首次御魂封印',()=>{
+  let s=startWiki(292);
+  const source={kind:'skill',unitId:'r',id:'seal'};
+  const cmd={type:'add-status',source,targetId:'b',instance:{instanceId:'seal',source,
+    statusId:'core.soul-suppression',stacks:1,duration:{kind:'permanent'}}};
+  const sealed=()=>s.units.b.statuses.some(x=>x.statusId===cmd.instance.statusId);
+  s=applyWikiEffects(s,[cmd]);
+  assert.equal(sealed(),false);
+  s=applyWikiEffects(s,[cmd]);
+  assert.equal(sealed(),true);
+});
+
+test('云间不见岳归山先治疗，第四次消耗八层再对每个敌人打三段',()=>{
+  let s=startWiki(586,8);
+  s.units.b.stats.defense=500;
+  s.units.b2.hp=1000;
+  const skill=id=>wikiRegistry.getHero(586).skills.find(x=>x.id===id);
+  for(let i=1;i<=4;i++){
+    const effects=skill('5863').execute(wikiContext(s),wikiPick(s),{rank:5});
+    const extra=effects.find(e=>e.type==='schedule-action');
+    assert.equal(!!extra,i===4);
+    s=applyWikiEffects(s,effects);
+    if(i===1) assert.equal(s.units.b2.hp,3200);
+    assert.equal(s.units.b.statuses.find(x=>x.statusId==='status.hero.586.charge')?.stacks??0,i*2%8);
+    if(extra){
+      assert.equal(extra.freeCast,true);
+      const hits=skill('5864').execute(wikiContext(s),extra.intent,{}).filter(e=>e.type==='deal-damage');
+      for(const id of ['r','r2']) assert.equal(hits.filter(e=>e.targetId===id).length,3);
+    }
+  }
+});
+
+test('妙主九命猫先获得护驾再反击，同一攻击内只消耗一次保命',()=>{
+  let s=startWiki(590);
+  const h=wikiRegistry.getHero(590);
+  const effects=h.handlers['effect-resolution'].handle(wikiContext(s),{type:'status-added',
+    source:{unitId:'r'},targetId:'b2',instance:{statusId:'status.hero.292.freeze'}});
+  s=applyWikiEffects(s,effects);
+  const counter=effects.find(e=>e.type==='schedule-action');
+  const hits=h.skills.find(x=>x.id==='5904').execute(wikiContext(s),counter.intent,{rank:5}).filter(e=>e.type==='deal-damage');
+  assert.equal(hits.length,2);
+  assert.ok(hits.every(e=>e.suppressSoulTriggers));
+  s.units.b.hp=1000;
+  const lethal=attackId=>h.interceptIncomingDamage(s,s.units.r,s.units.b,50000,'normal',{attackId});
+  const first=lethal(1);
+  s=applyWikiEffects(s,first.effects);
+  assert.equal(s.units.b.hp,s.units.b.stats.hp/2);
+  assert.deepEqual(lethal(1),{amount:0,effects:[]});
+  assert.equal(lethal(2),undefined);
+});
+
+test('委以重任在普通回合归还，尘冢增益随借用结束，其他来源的状态保留',()=>{
+  const {soulsEnabled,borrowedSoul}=require(path+'core/soul-eligibility.js');
+  let s=wikiBattle(566,8);
+  s.units.b.soulId='soul:300056';
+  s.units.b2.soulId='soul:300048';
+  s=wikiRun(s,wikiPick(s));
+  const h=wikiRegistry.getHero(566);
+  const ctx=require(path+'core/soul-eligibility.js').soulRuleContext(wikiContext(s),'soul:300056');
+  const bonus=wikiRegistry.getSoul('soul:300056').handlers['turn-start'].handle(ctx,{type:'turn-started',unitId:'b2'});
+  s=applyWikiEffects(s,bonus);
+  const id=bonus[0].instance.statusId;
+  const owns=()=>s.units.b2.statuses.some(x=>x.statusId===id);
+  assert.ok(owns());
+  const end=unitId=>h.handlers['turn-end'].handle(wikiContext(s),{type:'turn-ended',unitId})??[];
+  s=applyWikiEffects(s,end('r'));
+  assert.equal(borrowedSoul(s.units.b2),'soul:300056');
+  const other={kind:'soul',id:'soul:300048',unitId:'b2'};
+  s.units.b2.statuses.push({instanceId:'independent',statusId:'independent',source:other,stacks:1,duration:{kind:'permanent'}});
+  s=applyWikiEffects(s,end('b2'));
+  assert.equal(owns(),false);
+  assert.equal(borrowedSoul(s.units.b2),undefined);
+  assert.ok(soulsEnabled(s.units.b));
+  assert.ok(s.units.b2.statuses.some(x=>x.instanceId==='independent'));
+});
+
+test('委以重任手动指向召唤物时不扣火也不治疗',()=>{
+  const s=wikiBattle(566,8);
+  const intent=wikiPick(s);
+  s.units.b2.unitKind='summon';
+  const out=executeAction(s,intent,wikiRegistry,()=>.5);
+  assert.equal(out.failure,'invalid-target');
+  assert.equal(out.state,s);
+});
+
+test('时曜泷夜叉姬回溯累计受损，消耗后失去免控，第三层在单体与群攻之间回满',()=>{
+  const h=wikiRegistry.getHero(584);
+  let s=startWiki(584,8);
+  const stacks=id=>s.units.b.statuses.find(x=>x.statusId==='status.hero.584.'+id)?.stacks??0;
+  assert.equal(stacks('rewind'),3);
+  assert.equal(stacks('immunity'),1);
+  s=wikiRun(s,wikiPick(s));
+  for(const fraction of [.1,.4]){
+    const hpLost=s.units.b.stats.hp*fraction;
+    s.units.b.hp-=hpLost;
+    s=applyWikiEffects(s,h.handlers.hit.handle(wikiContext(s),{type:'damage',targetId:'b',hpLost}));
+  }
+  assert.equal(stacks('rewind'),1);
+  assert.equal(stacks('immunity'),0);
+  assert.equal(stacks('haste'),2);
+  const commands=h.skills.find(x=>x.id==='5843').execute(wikiContext(s),wikiPick(s),{rank:5});
+  const restore=commands.findIndex(x=>x.type==='restore-health');
+  assert.equal(commands.slice(0,restore).filter(x=>x.type==='deal-damage').length,3);
+  assert.equal(commands.slice(restore+1).filter(x=>x.type==='deal-damage').length,6);
+  assert.ok(commands.filter(x=>x.type==='deal-damage').every(x=>x.suppressTargetSoulTriggers));
+  s=applyWikiEffects(s,commands);
+  assert.equal(stacks('rewind'),0);
+  assert.equal(s.units.b.hp,s.units.b.stats.hp);
+});
+
+test('同编号召唤物不会获得主人技能，龙胆蓝璃只保留璃刃',()=>{
+  for (const id of [356,394,569,591]){
+    const s=wikiBattle(id,8);
+    const u={...s.units.b,unitKind:'summon',unitId:'entity',summonedByUnitId:'b'};
+    const available=wikiRegistry.getHero(id).skills.filter(k=>!k.canUse || k.canUse(s,u)).map(k=>k.id);
+    assert.deepEqual(available,id===591?['5914']:[],String(id));
+  }
+});
+
+test('借用无刀取先结算回合末增伤，再归还御魂，保留已获得的一层永久效果',()=>{
+  let s=wikiBattle(566,8);
+  s.units.b.soulId='soul:300092';
+  s.units.b2.heroId=292;
+  s.units.b2.soulId='soul:300048';
+  s.units.b2.stats.speed=500;
+  s=wikiRun(s,wikiPick(s));
+  const result=runBattle(s,wikiRegistry,{seed:5,actionLimit:2,captureEvents:true});
+  const added=result.events.findIndex(e=>e.type==='status-added' && e.instance.statusId==='status.soul.300092.damage');
+  const returned=result.events.findIndex(e=>e.type==='status-removed' && e.statusId==='status.hero.566.wiki-3');
+  assert.ok(added>=0 && returned>added,JSON.stringify([added,returned,result.events.slice(-10).map(e=>e.type)]));
+  assert.equal(result.state.units.b2.statuses.find(x=>x.statusId==='status.soul.300092.damage')?.values.bonus,.15);
+});
+
+test('时寂之刻覆盖双方及召唤物，压制反击、追加伤害与借用御魂，施放结束恢复',()=>{
+  const {soulsEnabled,borrowedSoul}=require(path+'core/soul-eligibility.js');
+  for(const [rank,rift,stop] of [[5,true,true],[4,true,false],[5,false,false]]){
+    let s=startWiki(584,8);
+    if(rift) s=wikiRun(s,wikiPick(s));
+    s.units.b.skillLevels={'5843':rank};
+    s.units.r.hp=s.units.r.stats.hp=100000;
+    s.units.b2.unitKind='summon';
+    s.units.r.soulId='soul:300048';
+    const source={kind:'skill',id:'5663',unitId:'r2'};
+    s.units.r.statuses.push({instanceId:'test.loan',statusId:'status.hero.566.wiki-3',source,stacks:1,
+      duration:{kind:'permanent'},values:{borrowedSoul:'soul:300056'}});
+    const dispatcher=new EventDispatcher();
+    let checked=false;
+    dispatcher.register({id:'test:stasis',phase:'attack-start',priority:2,handle(c,e){
+      if(e.source.id!=='5843') return;
+      checked=true;
+      assert.equal(soulsEnabled(c.getUnit('b')),true);
+      for(const id of ['r','r2','b2']) assert.equal(soulsEnabled(c.getUnit(id)),!stop);
+      assert.equal(borrowedSoul(c.getUnit('r')),stop?undefined:'soul:300056');
+      if(!stop) return;
+      return [{type:'deal-damage',source,targetId:'b',amount:666},
+        {type:'schedule-action',source,scheduling:'counter',intent:{actorId:'r2',skillId:'test',shape:'single',targetIds:['b']}}];
+    }});
+    const intent={actorId:'b',skillId:'5843',shape:'all-enemies',targetRelation:'enemy',targetIds:['r','r2'],selectedTargetId:'r'};
+    const result=executeAction(s,intent,wikiRegistry,()=>.5,{dispatcher,resolveStatus:id=>wikiRegistry.getStatus(id)});
+    assert.ok(checked);
+    assert.equal(result.state.units.b.hp,s.units.b.hp);
+    assert.ok(!result.events.some(e=>e.type==='action-scheduled'));
+    assert.equal(borrowedSoul(result.state.units.r),'soul:300056');
+    assert.ok(Object.values(result.state.units).every(u=>!u.statuses.some(x=>x.values?.timeStopped)));
+  }
+});
+
+test('委任任一端提前失去标记都同步归还，移除尘冢和等待追加回合的标记',()=>{
+  const {soulsEnabled,borrowedSoul,soulRuleContext}=require(path+'core/soul-eligibility.js');
+  for(const targetId of ['b','b2']){
+    let s=wikiBattle(566,8);
+    s.units.b.soulId='soul:300056';
+    s.units.b2.soulId='soul:300048';
+    s=wikiRun(s,wikiPick(s));
+    s=wikiRun(s,wikiPick(s));
+    const ctx=soulRuleContext(wikiContext(s),'soul:300056');
+    const bonus=wikiRegistry.getSoul('soul:300056').handlers['turn-start'].handle(ctx,{type:'turn-started',unitId:'b2'});
+    s=applyWikiEffects(s,bonus);
+    const statusId=targetId==='b'?'status.hero.566.donor':'status.hero.566.wiki-3';
+    const source={kind:'system',id:'test-cleanup'};
+    const result=applyEffectCommands(s,[{type:'remove-statuses',targetId,source,statusIds:[statusId],reason:'consumed'}],
+      'effect-resolution','test',id=>wikiRegistry.getStatus(id));
+    const event=result.events.find(e=>e.type==='status-removed' && e.statusId===statusId);
+    const unlink=wikiRegistry.getHero(566).handlers[event.phase].handle;
+    s=applyWikiEffects(result.state,unlink(wikiContext(result.state),event));
+    assert.ok(soulsEnabled(s.units.b));
+    assert.equal(borrowedSoul(s.units.b2),undefined);
+    assert.ok(!s.units.b2.statuses.some(x=>[bonus[0].instance.statusId,'status.hero.566.release'].includes(x.statusId)));
+  }
+});
+
+test('龙胆蓝璃按召唤技能各级初始攻击快照确定生命，主人后续面板变化不回写',()=>{
+  for(const [index,ratio] of [2.4,2.8,3.2,3.6,3.6].entries()){
+    const s=wikiBattle(591,8);
+    s.units.b.skillLevels={'5912':index+1};
+    const after=wikiRun(s,wikiPick(s));
+    const sword=after.units[after.sides.blue[2]];
+    const hp=Math.round(s.units.b.stats.attack*ratio);
+    after.units.b.stats.attack=1;
+    assert.equal(sword.stats.hp,hp);
+    assert.equal(sword.hp,hp);
+    assert.equal(sword.soulId,undefined);
+  }
+});
+
+test('借用青女房共享一次致命保护，冰封清除委任后不会再次初始化',()=>{
+  const {soulRuleContext,soulsEnabled}=require(path+'core/soul-eligibility.js');
+  const soul=wikiRegistry.getSoul('soul:300075');
+  let s=wikiBattle(566,8);
+  s.units.b.soulId=soul.id;
+  s=applyWikiEffects(s,soul.initialize(wikiContext(s),'b'));
+  s=wikiRun(s,wikiPick(s));
+  const lethal={type:'deal-damage',source:{kind:'skill',id:'test.lethal',unitId:'r'},targetId:'b2',amount:999999};
+  const apply=commands=>applyEffectCommands(s,commands,'effect-resolution','guard',id=>wikiRegistry.getStatus(id));
+  const hit=apply([lethal]);
+  assert.equal(hit.state.units.b2.hp,1);
+  const damage=hit.events.find(e=>e.type==='damage');
+  assert.equal(damage.fatalProtectionStatusId,'status.soul.300075.fatal-guard');
+  assert.ok(hit.events.some(e=>e.type==='status-removed' && e.targetId==='b' && e.statusId===damage.fatalProtectionStatusId));
+  s=hit.state;
+  const ice=apply(soul.handlers.hit.handle(soulRuleContext(wikiContext(s),soul.id),damage));
+  const removed=ice.events.find(e=>e.type==='status-removed' && e.statusId==='status.hero.566.wiki-3');
+  s=applyWikiEffects(ice.state,wikiRegistry.getHero(566).handlers[removed.phase].handle(wikiContext(ice.state),removed));
+  assert.equal(s.units.b2.hp,s.units.b2.stats.hp);
+  assert.ok(s.units.b2.statuses.some(x=>x.statusId==='status.soul.300075.ice-seal'));
+  assert.ok(soulsEnabled(s.units.b));
+  assert.equal(apply([{...lethal,targetId:'b'}]).state.units.b.hp,0);
+});
+
+test('时寂压制青女房但保留不知火致命转形，受托方阵亡不消耗出借方保护',()=>{
+  const soul=wikiRegistry.getSoul('soul:300075');
+  const {shiranuiIds}=require(path+'content/shiranui.js');
+  let s=wikiBattle(566,8);
+  s.units.b.soulId=soul.id;
+  s=applyWikiEffects(s,soul.initialize(wikiContext(s),'b'));
+  s=wikiRun(s,wikiPick(s));
+  s.units.r.heroId=584;
+  s.units.r.skillLevel=5;
+  s.units.r.stats.attack=1000;
+  s.units.b2.hp=1;
+  s.units.b3={...unit('b3','blue'),heroId:330,skillLevel:5,awakeFilter:1};
+  s.sides.blue.push('b3');
+  s.units.b3.hp=s.units.b3.stats.hp=100000;
+  const h=wikiRegistry.getHero(330);
+  s=applyWikiEffects(s,h.initialize(wikiContext(s),'b3'));
+  s.units.b3.hp=1;
+  const caster=wikiRegistry.getHero(584);
+  const cast=caster.skills.find(k=>k.id==='5842');
+  s=applyWikiEffects(s,cast.execute(wikiContext(s),{actorId:'r',skillId:'5842',targetIds:['r']},{rank:5}));
+  const dispatcher=new EventDispatcher();
+  dispatcher.register({id:'hero:330:hit',phase:'hit',...h.handlers.hit});
+  dispatcher.register({id:'hero:566:unit-defeated',phase:'unit-defeated',...wikiRegistry.getHero(566).handlers['unit-defeated']});
+  const result=executeAction(s,{actorId:'r',skillId:'5843',shape:'all-enemies',targetRelation:'enemy',
+    targetIds:['b2','b','b3'],selectedTargetId:'b2'},wikiRegistry,()=>.5,{dispatcher,ignoreResourceCost:true,resolveStatus:id=>wikiRegistry.getStatus(id)});
+  assert.equal(result.accepted,true);
+  assert.equal(result.state.units.b2.hp,0);
+  assert.ok(result.state.units.b3.statuses.some(x=>x.statusId===shiranuiIds.mourning));
+  assert.ok(result.state.units.b.statuses.some(x=>x.statusId==='status.soul.300075.fatal-guard'));
+  assert.ok(!result.events.some(e=>e.type==='damage' && e.fatalProtectionStatusId==='status.soul.300075.fatal-guard'));
+});
+
+test('14点场710、1587、2286帧市加美垂悯固定恢复取初始攻击130%，不使用断罪伤害倍率',()=>{
+  const s=startWiki(600,8);
+  s.units.b.stats.attack=4667;
+  s.units.b.stats.crit=1;
+  s.units.b.stats.critDamage=2.06;
+  s.units.b2.hp=1;
+  const result=executeAction(s,wikiPick(s),wikiRegistry,()=>.99,{resolveStatus:k=>wikiRegistry.getStatus(k)});
+  const heal=result.events.find(e=>e.type==='health-restored' && e.source.id==='6003' && e.targetId==='b2');
+  assert.equal(heal.amount,4667*1.3);
+  assert.ok(Math.abs(heal.amount-6066)<2,'录像尾差未闭合');
+});
+
+test('逐卡检查非召唤式神有可供谵妄与协战调用的基础普攻',()=>{
+  for(const {id,name} of wikiCards){
+    const h=wikiRegistry.getHero(id);
+    assert.ok(h.skills.some(k=>k.actionKind==='basic'),name);
+  }
+});
+
+test('寻香行菩提愿的间接伤害先消耗护盾，不因命中重复判定缚魂香',()=>{
+  const s=startWiki(391,8);
+  s.units.r.shield=100000;
+  const result=executeAction(s,wikiPick(s),wikiRegistry,()=>0,{resolveStatus:k=>wikiRegistry.getStatus(k)});
+  const hit=result.events.find(e=>e.type==='damage' && e.source.id==='3913' && e.targetId==='r');
+  assert.equal(hit.damageKind,'indirect');
+  assert.ok(hit.shieldConsumed>0);
+  assert.equal(hit.hpLost,0);
+  assert.equal(result.state.units.r.statuses.find(x=>x.statusId==='status.hero.391.soul-binder')?.stacks,1);
+});
+
+test('委任青女房未触发时仅在指定追加回合结束后归还未用保护',()=>{
+  const {borrowedSoul,soulsEnabled}=require(path+'core/soul-eligibility.js');
+  const soul=wikiRegistry.getSoul('soul:300075');
+  let s=wikiBattle(566,8);
+  s.units.b.soulId=soul.id;
+  s=applyWikiEffects(s,soul.initialize(wikiContext(s),'b'));
+  s=wikiRun(s,wikiPick(s));
+  const next=executeAction(s,wikiPick(s),wikiRegistry,()=>.5,{resolveStatus:k=>wikiRegistry.getStatus(k)});
+  const grant=next.events.find(e=>e.type==='turn-scheduled' && e.unitId==='b2');
+  s=next.state;
+  const finish=wikiRegistry.getHero(566).handlers['turn-end'].handle;
+  const bind=wikiRegistry.getHero(566).handlers['effect-resolution'].handle;
+  s=applyWikiEffects(s,bind(wikiContext(s),grant));
+  assert.equal(bind(wikiContext(s),{...grant,eventId:'later-grant'}),undefined);
+  const end=(scheduledBy,parentEventId=grant.eventId)=>{s=applyWikiEffects(s,finish(wikiContext(s),{type:'turn-ended',unitId:'b2',
+    scheduling:'extra-turn',scheduledBy,parentEventId}));};
+  end(grant.source,'earlier-grant');
+  assert.equal(borrowedSoul(s.units.b2,s),soul.id);
+  end({...grant.source,unitId:'r'});
+  assert.equal(borrowedSoul(s.units.b2,s),soul.id);
+  end(grant.source);
+  assert.equal(borrowedSoul(s.units.b2,s),undefined);
+  assert.ok(soulsEnabled(s.units.b));
+  const fatal=targetId=>applyEffectCommands(s,[{type:'deal-damage',targetId,amount:999999,
+    source:{kind:'skill',id:'test.lethal',unitId:'r'}}],'effect-resolution','after-return',id=>wikiRegistry.getStatus(id));
+  assert.equal(fatal('b2').state.units.b2.hp,0);
+  assert.equal(fatal('b').state.units.b.hp,1);
+});
+
+test('青女房借用触发后先解除委任，冰封到期只给原受托人回血',()=>{
+  const {soulRuleContext,soulsEnabled,borrowedSoul}=require(path+'core/soul-eligibility.js');
+  const soul=wikiRegistry.getSoul('soul:300075');
+  const dispatcher=new EventDispatcher();
+  for(const [phase,handler] of Object.entries(soul.handlers))
+    dispatcher.register({id:'soul:'+soul.id+':'+phase,phase,priority:handler.priority,
+      handle:(c,e)=>handler.handle(soulRuleContext(c,soul.id),e)});
+  for(const [phase,handler] of Object.entries(wikiRegistry.getHero(566).handlers))
+    dispatcher.register({id:'hero:566:'+phase,phase,...handler});
+  const status=id=>wikiRegistry.getStatus(id);
+  const settle=result=>settleEvents(result.state,result.events,dispatcher,()=>.5,undefined,status);
+  let s=wikiBattle(566,8);
+  s.units.b.soulId=soul.id;
+  s=applyWikiEffects(s,soul.initialize(wikiContext(s),'b'));
+  s=wikiRun(s,wikiPick(s));
+  const lethal=state=>applyEffectCommands(state,[{type:'deal-damage',targetId:'b2',amount:999999,
+    source:{kind:'skill',id:'test.lethal',unitId:'r'}}],'effect-resolution','borrow-hit',status);
+  const pending=structuredClone(s);
+  pending.units.b.statuses=pending.units.b.statuses.filter(x=>x.statusId!=='status.hero.566.donor');
+  assert.equal(borrowedSoul(pending.units.b2,pending),undefined);
+  const stale=lethal(pending);
+  assert.equal(stale.state.units.b2.hp,0);
+  assert.ok(stale.state.units.b.statuses.some(x=>x.statusId==='status.soul.300075.fatal-guard'));
+  const hit=lethal(s);
+  const resolved=settle(hit);
+  s=resolved.state;
+  assert.ok(soulsEnabled(s.units.b));
+  assert.equal(borrowedSoul(s.units.b2),undefined);
+  assert.ok(s.units.b2.statuses.some(x=>x.statusId==='status.soul.300075.ice-seal'));
+  s.units.b.hp=2000;
+  s.units.b2.hp=1000;
+  const snap=captureStatusExpirySnapshot(s,{owner:'target-turn',unitId:'b2'});
+  const end=settle(advanceStatusDurations(s,snap,'ice-end',status));
+  assert.equal(end.state.units.b.hp,2000);
+  assert.equal(end.state.units.b2.hp,s.units.b2.stats.hp);
+  assert.ok(!end.state.units.b.statuses.some(x=>x.statusId==='status.soul.300075.fatal-guard'));
+});
+
+function replayFourteen(seed){
+  const {createBattleState}=require(path+'simulation/input-adapter.js');
+  const lineup=require('./fixtures/duel-14pm-lineup.json');
+  return runBattle(createBattleState(lineup),wikiRegistry,{seed,actionLimit:40,captureEvents:true});
+}
+
+test('14点场极寒之气保留暴击信息，在场贝戟独立恢复一次，敌方间接暴击每行动只叠一层仇恨',()=>{
+  const {events}=replayFourteen(43);
+  const cat=events.find(e=>e.type==='resource-changed' && e.parentEventId==='turn-9-start' && e.source.id==='soul:300010');
+  assert.deepEqual([cat.actionId,cat.attackId,cat.hitIndex,cat.before,cat.after],[9,undefined,undefined,4,6]);
+  const hits=events.filter(e=>e.type==='damage' && e.actionId===6 && e.source.id==='3624');
+  assert.equal(hits.length,10);
+  assert.ok(hits.every(e=>e.isCritical && e.suppressTargetPassiveTriggers));
+  const marks=events.filter(e=>e.type==='status-added' && e.instance.statusId==='status.hero.331.hate-mark' && (e.actionId??0)<=7);
+  assert.deepEqual(marks.map(e=>[e.actionId??0,e.instance.stacks]),[[0,6],[1,7],[3,8],[6,9]]);
+  assert.equal(events.find(e=>e.type==='action-declared' && e.actionId===7).intent.skillId,'3312');
+  const field=events.find(e=>e.type==='status-added' && e.instance.statusId==='status.hero.331.seal-barrier');
+  assert.deepEqual(field.instance.modifiers,[{stat:'speed',operation:'flat',amount:30}]);
+  assert.equal(events.find(e=>e.type==='turn-started' && e.actionId===17).unitId,'red:4:331');
+  for(const [target,rate] of [['blue:4:356',.5],['summon:chihime:',.3],['blue:2:306',.3]]){
+    const hit=hits.find(e=>e.targetId.startsWith(target));
+    const restored=events.filter(e=>e.type==='health-restored' && e.source.id==='3563' && e.parentEventId===hit.eventId);
+    assert.deepEqual(restored.map(e=>e.targetId),[hit.targetId]);
+    assert.ok(Math.abs(restored[0].hpGained-hit.hpLost*rate)<1e-6);
+  }
+  const blocked=hits.find(e=>e.targetId==='blue:5:392');
+  assert.ok(events.some(e=>e.type==='healing-blocked' && e.parentEventId===blocked.eventId && e.source.id==='3563'));
+  const hearts=events.filter(e=>e.type==='status-added' && e.instance.statusId==='status.hero.391.heart-fragrance' && e.actionId<=24);
+  assert.deepEqual(hearts.map(e=>[e.actionId,e.instance.stacks]),[[3,1],[6,2],[8,3],[10,4],[15,1],[21,2],[22,3],[23,4]]);
+  assert.deepEqual([...new Set(events.filter(e=>e.type==='damage' && e.source.id==='3912' && e.actionId<=24).map(e=>e.actionId))],[14,24]);
+  assert.ok(events.some(e=>e.type==='unit-defeated' && e.actionId===26 && e.unitId.startsWith('summon:chihime:') && e.source.id==='3624'));
+});
+
+test('14点场分支对照：核对五处火量与贝戟存亡后的千姬选招',()=>{
+  const trace=seed=>{
+    const {events,state}=replayFourteen(seed);
+    const turns=[];
+    for(const e of events){
+      if(e.type==='turn-started') turns.push({actor:state.units[e.unitId].heroId,skills:[],fire:[],deaths:[]});
+      if(!turns.length) continue;
+      if(e.type==='action-declared') turns.at(-1).skills.push(e.intent);
+      if(e.type==='unit-defeated') turns.at(-1).deaths.push([e.unitId,e.source.id]);
+      if(e.type==='resource-changed'&&e.side==='blue') turns.at(-1).fire.push([e.source.id,e.before,e.after]);
+    }
+    return turns;
+  };
+  const turns=trace(28);
+  assert.deepEqual([14,19,20,21,23].map(i=>turns[i].fire.at(-1)[2]),[3,0,4,2,3]);
+  assert.deepEqual(turns[23].fire,[['39223',2,0],['3563',0,3]]);
+  assert.equal(turns[24].skills[0].skillId,'6003');
+  assert.deepEqual(turns.slice(0,26).map(t=>t.actor),[391,247,306,396,600,356,331,362,396,392,395,391,247,306,356,600,
+    331,396,247,391,306,356,362,392,600,396]);
+  assert.equal(turns[21].skills[0].skillId,'3562');
+  assert.deepEqual(turns.slice(26,33).map(t=>t.actor),[247,391,306,356,396,391,362]);
+  assert.deepEqual(turns.slice(26,32).map(t=>t.skills[0].skillId),['2473','3913','3061','3562','3962','3913']);
+  assert.deepEqual(turns[29].skills[0].targetIds,['red:3:600']);
+  assert.deepEqual(turns[29].fire,[['3562',5,3]]);
+  assert.ok(!turns.slice(0,30).some(t=>t.deaths.some(([id])=>id.startsWith('summon:chihime:'))));
+  const lost=trace(4);
+  assert.ok(lost[25].deaths.some(([id])=>id.startsWith('summon:chihime:')));
+  assert.equal(lost[30].skills[0].skillId,'3563');
+});
+
+test('14点场第24次切秋后季灵先攻击，心香随后击倒御怨般若',()=>{
+  const {events}=replayFourteen(28);
+  const hits=events.filter(e=>e.type==='damage' && e.targetId==='red:4:331' && e.actionId===24);
+  assert.deepEqual(hits.map(e=>e.source.id),['status.hero.392.season-spirit','3912']);
+  assert.deepEqual(hits.map(e=>Math.round(e.hpBefore)),[5262,2025]);
+  assert.equal(hits[0].hpAfter,hits[1].hpBefore);
+  assert.equal(hits[1].hpAfter,0);
+  assert.deepEqual(events.filter(e=>e.type==='damage' && e.targetId==='red:4:331'
+    && e.source.id==='status.hero.392.season-spirit').map(e=>e.actionId),[22,23,24]);
+});
+
+test('14点场394分支：切秋先击中两名残血目标，心香补刀，汐梦后菩提愿返火接永冬',()=>{
+  const {events}=replayFourteen(394);
+  const deaths=events.filter(e=>e.type==='unit-defeated' && e.actionId<=24);
+  assert.deepEqual(deaths.map(e=>[e.actionId,e.unitId,e.source.id]),[
+    [24,'red:5:395','status.hero.392.season-spirit'],[24,'red:4:331','3912']]);
+  const hits=events.filter(e=>e.type==='damage' && e.actionId===24 && e.targetId==='red:4:331');
+  assert.deepEqual(hits.map(e=>[e.source.id,Math.round(e.hpBefore),Math.round(e.hpAfter)]),
+    [['status.hero.392.season-spirit',3912,898],['3912',898,0]]);
+  const skills=events.filter(e=>e.type==='action-declared' && e.actionId>=27 && e.actionId<=33);
+  assert.deepEqual(skills.map(e=>e.intent.skillId),['2473','3913','3061','3562','3962','3913','3623']);
+  assert.deepEqual(skills[3].intent.targetIds,['red:3:600']);
+  assert.deepEqual(events.filter(e=>e.type==='resource-changed' && e.actionId===32 && e.side==='blue')
+    .map(e=>[e.source.id,e.before,e.after]),[['3913',3,0],['3563',0,3]]);
 });

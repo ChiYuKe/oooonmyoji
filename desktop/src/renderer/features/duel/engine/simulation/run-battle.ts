@@ -12,7 +12,7 @@ import { TriggerBudget, type TriggerBudgetDiagnostic } from '../core/trigger-bud
 import { isUnitFightingSpirit, type BattleEvent, type BattlePhase, type BattleState, type DamageKind, type SourceRef, type UnitState } from '../core/types';
 import type { BattleRunOptions, BattleRunResult } from '../core/result';
 import { EventDispatcher } from '../core/event-dispatcher';
-import { soulsEnabled } from '../core/soul-eligibility';
+import { soulsEnabled, borrowedSoul, soulRuleState, soulRuleContext } from '../core/soul-eligibility';
 import { applyCriticalDamageTakenModifiers, effectiveDamageMultiplier, effectiveDamageTakenMultiplier, effectiveDefenseIgnore, effectiveHealingTakenMultiplier, effectiveStats } from '../mechanics/stats';
 import { registerPvpRules } from '../mechanics/pvp-rules';
 import { selectWeightedAction } from '../policies/weighted-policy';
@@ -30,7 +30,8 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
   const random = createSeededRandom(seed);
   const dispatcher = options.dispatcher ?? new EventDispatcher();
   registerPvpRules(dispatcher, id => registry.getStatus(id));
-  registerContentHandlers(registry, dispatcher);
+  const roster=new Set(Object.values(initialState.units).map(u=>u.heroId));
+  registerContentHandlers(registry, dispatcher, roster);
   const budget = new TriggerBudget(options.triggerBudget ?? 256);
   const coverageDiagnostics = diagnoseContentCoverage(rosterRefsFromState(Object.values(initialState.units)), registry);
   const actionLimit = options.actionLimit ?? 600;
@@ -51,8 +52,10 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
     let configured = registry.getHero(attacker.heroId)?.beforeCalculateDamage?.(input, attacker, target, currentState) ?? input;
     if (attacker.unitId !== target.unitId)
       configured = registry.getHero(target.heroId)?.beforeCalculateDamage?.(configured, attacker, target, currentState) ?? configured;
-    const soul = attacker.soulId ? registry.getSoul(attacker.soulId) : undefined;
-    return soul?.beforeCalculateDamage?.(configured, attacker, target, () => random.next()) ?? configured;
+    const soul = attacker.soulId && soulsEnabled(attacker) ? registry.getSoul(attacker.soulId) : undefined;
+    configured = soul?.beforeCalculateDamage?.(configured, attacker, target, () => random.next()) ?? configured;
+    const loan=borrowedSoul(attacker,currentState);
+    return loan ? registry.getSoul(loan)?.beforeCalculateDamage?.(configured,{...attacker,soulId:loan},target,()=>random.next()) ?? configured : configured;
   };
   modifyDamage.after = (amount, critical, attacker, target, currentState) => {
     let modified = registry.getHero(attacker.heroId)?.afterCalculateDamage?.(amount, critical, attacker, target, currentState) ?? amount;
@@ -60,15 +63,21 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
       modified = registry.getHero(target.heroId)?.afterCalculateDamage?.(modified, critical, attacker, target, currentState) ?? modified;
     return modified;
   };
-  modifyDamage.soulLeech = attacker => {
+  modifyDamage.soulLeech = (attacker,currentState) => {
     const soul = attacker.soulId && soulsEnabled(attacker) ? registry.getSoul(attacker.soulId) : undefined;
-    return soul?.leechRate ? { rate: soul.leechRate, source: { kind: 'soul', id: soul.id, unitId: attacker.unitId } } : undefined;
+    const loan=borrowedSoul(attacker,currentState);
+    const effect=soul?.leechRate ? soul : loan ? registry.getSoul(loan) : undefined;
+    return effect?.leechRate ? { rate: effect.leechRate, source: { kind: 'soul', id: effect.id, unitId: attacker.unitId } } : undefined;
   };
   const modifyCriticalDamage: CriticalDamageModifier = (attacker, target, amount, criticalBaseAmount, currentState) =>
     modifyContentCriticalDamage(registry, attacker, target, amount, criticalBaseAmount, currentState);
   const modifyHealing: HealingModifier = (healer, target, amount) => modifyContentHealing(registry, healer, target, amount);
-  modifyHealing.equipmentStrength = (healer, target) => (healer.soulId
-    ? registry.getSoul(healer.soulId)?.equipmentHealingStrength?.(healer, target) : undefined) ?? 0;
+  modifyHealing.equipmentStrength = (healer,target,currentState) => {
+    if (!soulsEnabled(healer)) return 0;
+    const base=healer.soulId ? registry.getSoul(healer.soulId)?.equipmentHealingStrength?.(healer,target) ?? 0 : 0;
+    const loan=borrowedSoul(healer,currentState);
+    return base+(loan ? registry.getSoul(loan)?.equipmentHealingStrength?.({...healer,soulId:loan},target) ?? 0 : 0);
+  };
   const interceptDamage: DamageInterceptor = (currentState, attacker, target, amount, kind, attackId, hitIndex, damageSource,
     cannotBeShared, isCritical, actionKind, suppressTargetSoulTriggers) => {
     if (target.statuses.some(status => {
@@ -106,7 +115,10 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
     if (!suppressTargetSoulTriggers) {
       for (const soul of registry.soulDefinitions().filter(definition => definition.interceptIncomingDamage)
         .sort((left, right) => left.id.localeCompare(right.id))) {
-        const result = soul.interceptIncomingDamage?.(currentState, attacker, target, currentAmount, kind, interceptionContext);
+        const battle=roster.has(566) ? soulRuleContext(interceptionContext.battle,soul.id) : interceptionContext.battle;
+        const result = soul.interceptIncomingDamage?.(battle.state,attacker && battle.getUnit(attacker.unitId),
+          battle.getUnit(target.unitId) ?? target,currentAmount,kind,
+          battle===interceptionContext.battle ? interceptionContext : {...interceptionContext,battle});
         if (!result) continue;
         currentAmount = result.amount;
         effects.push(...result.effects);
@@ -199,7 +211,7 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
       const current = state.units[actor.unitId];
       if (current) settle({ eventId: `scheduled-turn-${state.counters.action}-end-${scheduledAction.eventId}`,
         phase: 'turn-end', source: scheduledAction.source, parentEventId: lastEventId,
-        actionId: state.counters.action, type: 'turn-ended', unitId: actor.unitId, scheduling: 'extra-turn' });
+        actionId: state.counters.action, type: 'turn-ended', unitId: actor.unitId, scheduling: 'extra-turn', scheduledBy: scheduledAction.source });
       state = { ...state, activeTurnUnitId: previousTurnUnitId };
       if (triggerBudget) break;
       const expired = advanceStatusDurations(state, expirySnapshot, `scheduled-status-expiry-${state.counters.action}-${scheduledAction.eventId}`,
@@ -296,7 +308,7 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
       ? statusIntent ?? (hero && selectWeightedAction(policyContext, currentActor, hero.skills))
         ?? hero?.policy?.(policyContext, currentActor.unitId) : undefined;
     if (forcedControl && controlType === 'forced-random-ally' && currentActor && (currentActor.hp > 0 || isUnitFightingSpirit(currentActor))) {
-      const basic = hero?.skills.find(skill => skill.actionKind === 'basic');
+      const basic = hero?.skills.find(skill => skill.actionKind === 'basic' && (!skill.canUse || skill.canUse(state,currentActor)));
       if (basic && controlTarget?.hp) {
         const forced = executeAction(state, { actorId: currentActor.unitId, skillId: basic.id,
           targetIds: [controlTarget.unitId], shape: basic.target, targetRelation: 'ally' }, registry, () => random.next(), {
@@ -388,7 +400,7 @@ export function runBattle(initialState: BattleState, registry: ContentRegistry, 
     const actionId = state.counters.action;
     settle({ eventId: `turn-${actionId}-end`, phase: 'turn-end', source: { kind: 'unit', id: String(actor.heroId), unitId: actor.unitId },
       ...(extraTurn ? { parentEventId: extraTurn.eventId } : {}), actionId, type: 'turn-ended', unitId: actor.unitId,
-      ...(extraTurn ? { scheduling: 'extra-turn' as const } : {}) });
+      ...(extraTurn ? { scheduling: 'extra-turn' as const, scheduledBy: extraTurn.source } : {}) });
     if (triggerBudget) break;
     resolveScheduledActions();
     if (triggerBudget) break;
@@ -451,15 +463,20 @@ function unitUnableToAct(state: BattleState, unitId: string, registry: ContentRe
   return Boolean(unit?.statuses.some(status => registry.getStatus(status.statusId)?.preventsAction));
 }
 
-function registerContentHandlers(registry: ContentRegistry, dispatcher: EventDispatcher): void {
+function registerContentHandlers(registry: ContentRegistry, dispatcher: EventDispatcher, roster: ReadonlySet<number>): void {
   const register = (kind: string, id: string, handlers: HeroDefinition['handlers']): void => {
     for (const phase of Object.keys(handlers ?? {}) as BattlePhase[]) {
       const rule = handlers?.[phase];
       if (!rule) continue;
-      dispatcher.register({ id: `${kind}:${id}:${phase}`, phase, ...rule });
+      const handle: typeof rule.handle = roster.has(566) && kind==='soul'
+        ? (c,e)=>rule.handle(soulRuleContext(c,id),e) : rule.handle;
+      dispatcher.register({ id: kind+':'+id+':'+phase, phase, ...rule, handle });
     }
   };
-  for (const hero of registry.heroDefinitions()) register('hero', String(hero.id), hero.handlers);
+  for (const hero of registry.heroDefinitions()) {
+    if (hero.requiresOwnerInRoster && !roster.has(hero.id)) continue;
+    register('hero', String(hero.id), hero.handlers);
+  }
   for (const soul of registry.soulDefinitions()) register('soul', soul.id, soul.handlers);
   for (const status of registry.statusDefinitions()) register('status', status.id, status.handlers);
 }
@@ -479,7 +496,13 @@ function modifyContentDamage(
   let modified = amount;
   if (attacker) modified = registry.getHero(target.heroId)?.modifyIncomingDamage?.(attacker, target, modified, kind, source) ?? modified;
   if (attacker) modified = registry.getHero(attacker.heroId)?.modifyOutgoingDamage?.(attacker, target, modified, kind, state) ?? modified;
-  if (attacker.soulId) modified = registry.getSoul(attacker.soulId)?.modifyOutgoingDamage?.(attacker, target, modified, kind, state, random) ?? modified;
+  const beforeSoul=modified;
+  if (attacker.soulId && soulsEnabled(attacker)) modified = registry.getSoul(attacker.soulId)?.modifyOutgoingDamage?.(attacker, target, modified, kind, state, random) ?? modified;
+  const loan=borrowedSoul(attacker,state);
+  if (loan) {
+    modified=registry.getSoul(loan)?.modifyOutgoingDamage?.({...attacker,soulId:loan},target,modified,kind,state,random) ?? modified;
+    modified=Math.min(modified,beforeSoul*2.4);
+  }
   // directDamageCalc uses the supplied damage, without calcRawAttackDmg's
   // ordinary hurt-addition/reduction attributes. Keep explicit content hooks,
   // sharing and shields, but do not amplify true damage through status stats.
@@ -487,7 +510,9 @@ function modifyContentDamage(
     modified *= effectiveDamageMultiplier(attacker, state.resources[attacker.side], actionKind);
     modified *= effectiveDamageTakenMultiplier(target, state.resources[target.side], actionKind);
   }
-  if (target.soulId) modified = registry.getSoul(target.soulId)?.modifyIncomingDamage?.(attacker, target, modified, kind) ?? modified;
+  if (target.soulId && soulsEnabled(target)) modified = registry.getSoul(target.soulId)?.modifyIncomingDamage?.(attacker, target, modified, kind) ?? modified;
+  const defenseLoan=borrowedSoul(target,state);
+  if (defenseLoan) modified=registry.getSoul(defenseLoan)?.modifyIncomingDamage?.(attacker,{...target,soulId:defenseLoan},modified,kind) ?? modified;
   return Number.isFinite(modified) ? Math.max(0, modified) : 0;
 }
 
@@ -502,13 +527,21 @@ function modifyContentCriticalDamage(registry: ContentRegistry, attacker: UnitSt
   let modified = amount;
   if (attacker) {
     modified = registry.getHero(attacker.heroId)?.modifyCriticalDamage?.(attacker, target, modified, criticalBaseAmount, state) ?? modified;
-    if (attacker.soulId) modified = registry.getSoul(attacker.soulId)?.modifyCriticalDamage?.(attacker, target, modified,
+    if (attacker.soulId && soulsEnabled(attacker)) modified = registry.getSoul(attacker.soulId)?.modifyCriticalDamage?.(attacker, target, modified,
       criticalBaseAmount, state) ?? modified;
+    const loan=borrowedSoul(attacker,state);
+    if (loan) modified=registry.getSoul(loan)?.modifyCriticalDamage?.({...attacker,soulId:loan},target,modified,
+      criticalBaseAmount,soulRuleState(state,loan)) ?? modified;
   }
   for (const unitId of state.sides[target.side]) {
     const wearer = state.units[unitId];
-    if (!wearer || wearer.hp <= 0 || !wearer.soulId) continue;
-    modified = registry.getSoul(wearer.soulId)?.modifyCriticalDamageTaken?.(wearer, target, modified, criticalBaseAmount, state) ?? modified;
+    if (!wearer || wearer.hp<=0 || !soulsEnabled(wearer)) continue;
+    for (const id of [wearer.soulId,borrowedSoul(wearer,state)]) {
+      const hook=id && registry.getSoul(id)?.modifyCriticalDamageTaken;
+      if (!id || !hook) continue;
+      const view=soulRuleState(state,id);
+      modified=hook(view.units[unitId]!,target,modified,criticalBaseAmount,view);
+    }
   }
   modified = applyCriticalDamageTakenModifiers(modified, criticalBaseAmount, target);
   return Number.isFinite(modified) ? Math.max(0, modified) : 0;

@@ -10,7 +10,7 @@ import type { ContentRegistry } from './registry';
 
 export const jiIds = {
   hero: 392, basic: '3921', seasonCore: '3922', season: '39221', summer: '39222', autumn: '39223', winter: '39224',
-  ultimate: '3923', greatUltimate: '39231', fourSeason: 'status.hero.392.four-season', yearsRenewal: 'status.hero.392.years-renewal',
+  ultimate: '3923', greatUltimate: '39231', fourSeason: 'status.hero.392.four-season', rotation: 'status.hero.392.rotation', yearsRenewal: 'status.hero.392.years-renewal',
   summerFavor: 'status.hero.392.summer-favor', winterResist: 'status.hero.392.winter-resist',
   winterChill: 'status.hero.392.winter-chill', seasonSpirit: 'status.hero.392.season-spirit',
 } as const;
@@ -21,8 +21,10 @@ type Season = typeof seasonNames[number];
 export function registerJi(registry: ContentRegistry): void {
   const status: Omit<StatusDefinition, 'id'> = { mechanicsCoverage: 'partial', dispellable: false, sealable: false,
     durationOwner: 'target-turn', refreshPolicy: 'refresh-duration' };
-  registry.registerStatus({ id: jiIds.fourSeason, ...status, category: 'buff', refreshPolicy: 'add-stack', maxStacks: 4,
-    preventsLethalDamage: true, healingRestriction: { allowedSourceIds: [jiIds.season] } });
+  registry.registerStatus({ id: jiIds.rotation, ...status, category: 'mark', durationOwner: 'permanent',
+    refreshPolicy: 'add-stack', maxStacks: 4, keepOnDie: true, preventsLethalDamage: true });
+  registry.registerStatus({ id: jiIds.fourSeason, ...status, category: 'buff', refreshPolicy: 'replace',
+    healingRestriction: { allowedSourceIds: [jiIds.season] } });
   registry.registerStatus({ id: jiIds.yearsRenewal, ...status, category: 'buff',
     refreshPolicy: 'refresh-duration' });
   registry.registerStatus({ id: jiIds.summerFavor, ...status, category: 'buff',
@@ -33,8 +35,8 @@ export function registerJi(registry: ContentRegistry): void {
     refreshPolicy: 'refresh-duration' });
   // Client buff 3923 is the attached Season Spirit marker (immuneDispele=1), not a removable debuff.
   registry.registerStatus({ id: jiIds.seasonSpirit, mechanicsCoverage: 'partial', category: 'mark', dispellable: false,
-    sealable: false, durationOwner: 'target-turn', refreshPolicy: 'replace', handlers: {
-      'turn-end': { priority: 95, handle(context, event) { return onSeasonSpiritTurnEnd(context, event); } },
+    sealable: false, durationOwner: 'permanent', maxStacks: 3, refreshPolicy: 'replace', handlers: {
+      'turn-end': { priority: 85, handle(context, event) { return onSeasonSpiritTurnEnd(context, event); } },
     } });
   registry.registerHero(createJiDefinition());
 }
@@ -50,7 +52,7 @@ function createJiDefinition(): HeroDefinition {
     { cost: 3, target: 'all-enemies', hits: 3, canCrit: false });
   const extraHit = createLineupDamageSkill(jiIds.ultimate, extraRatios, { target: 'single', canCrit: false });
   const ultimate: SkillDefinition = { ...baseUltimate, canUse(_state, actor) {
-    return (actor.statuses.find(status => status.statusId === jiIds.fourSeason)?.stacks ?? 0) < 4;
+    return (actor.statuses.find(status => status.statusId === jiIds.rotation)?.stacks ?? 0) < 4;
   }, execute(context, intent, parameters) {
     const commands: EffectCommand[] = [...baseUltimate.execute(context, intent, parameters)];
     const actor = context.getUnit(intent.actorId); if (!actor) return commands;
@@ -67,7 +69,7 @@ function createJiDefinition(): HeroDefinition {
     { cost: 3, target: 'all-enemies', hits: 3, canCrit: false });
   const greatExtra = createLineupDamageSkill(jiIds.greatUltimate, extraRatios, { target: 'single', canCrit: false });
   const greatUltimate: SkillDefinition = { ...greatBase, canUse(_state, actor) {
-    return (actor.statuses.find(status => status.statusId === jiIds.fourSeason)?.stacks ?? 0) >= 4;
+    return (actor.statuses.find(status => status.statusId === jiIds.rotation)?.stacks ?? 0) >= 4;
   }, execute(context, intent, parameters) {
     const commands: EffectCommand[] = [...greatBase.execute(context, intent, parameters)];
     const actor = context.getUnit(intent.actorId); if (!actor) return commands;
@@ -85,7 +87,7 @@ function createJiDefinition(): HeroDefinition {
   return { id: jiIds.hero, skills: [basic, ...seasons, ultimate, greatUltimate], aiCoverage: 'verified',
     aiCoverageNotes: ['已按社区式神AI条目实现并用策略回归验证：四季流转未满4层或四时一隅未开启时先施放四时一隅·秋；达到4层且鬼火足够时使用四季大葬；鬼火不足时回退普攻；普攻仅优先选择生命比例低于20%的敌人，未达到该血线时按客户端自动目标逻辑随机选择合法敌人。'],
     mechanicsCoverage: 'partial',
-    mechanicsCoverageNotes: ['四时一隅等级控制先机、持续时间、同季返火及二级岁时生息减伤，四级起季灵攻击怪物造成真实伤害；弥天叶唳等级控制追加伤害与五级即时季灵；四季流转达到4层时弥天叶唳由四季大葬替换，已在正式行动校验中禁止未解锁大葬及替换后仍施放弥天叶唳；暴击抵抗按暴击伤害高于基础150%的部分每点增加0.5点；四季流转每层可抵挡一次致命伤害；季灵现按全场敌方当前生命比例选择未标记的非召唤物目标（最多3只），模拟回归已覆盖召唤物排除及忽略技能目标名单；夏季灵按30%基础概率施加被动/御魂封印，仍经过通用效果抵抗计算；客户端字段 useDebuffResist=false 不代表无视效果抵抗。状态免疫拦截、字段语义和同生命比例优先顺序仍待实机核验'],
+    mechanicsCoverageNotes: ['四时一隅等级控制先机、持续时间、同季返火及二级岁时生息减伤，四级起季灵攻击怪物造成真实伤害；弥天叶唳等级控制追加伤害与五级即时季灵；四季流转达到4层时弥天叶唳由四季大葬替换，已在正式行动校验中禁止未解锁大葬及替换后仍施放弥天叶唳；暴击抵抗按暴击伤害高于基础150%的部分每点增加0.5点；四季流转独立于限时结界，每层提升5%攻击，阵亡保留，暂按每层抵挡一次致命伤害；季灵每个回合结束按当前季节攻击，三次后消失，先于心香结算；按全场敌方当前生命比例选择未标记的非召唤物目标（最多3只），模拟回归已覆盖召唤物排除及忽略技能目标名单；夏季灵按30%基础概率施加被动/御魂封印，仍经过通用效果抵抗计算；客户端字段 useDebuffResist=false 不代表无视效果抵抗。状态免疫拦截、字段语义和同生命比例优先顺序仍待实机核验'],
     initialize(context, unitId) {
       const actor = context.getUnit(unitId); if (!actor || skillRank(actor, jiIds.seasonCore) < 5) return [];
       return enterSeason(context, actor, 'spring', jiIds.season, true);
@@ -96,7 +98,7 @@ function createJiDefinition(): HeroDefinition {
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (!enemies.length) return undefined;
       const stance = actor.statuses.find(status => status.statusId === jiIds.fourSeason);
-      const stacks = stance?.stacks ?? 0;
+      const stacks = actor.statuses.find(status=>status.statusId===jiIds.rotation)?.stacks ?? 0;
       if ((!stance || stacks < 4) && fire >= 2)
         return lineupIntent(unitId, jiIds.autumn, [unitId], 'self');
       if (stance && stacks >= 4 && fire >= 3)
@@ -151,6 +153,11 @@ function enterSeason(context: BattleContext, actor: Readonly<UnitState>, season:
   commands.push({ type: 'add-status', source, targetId: actor.unitId, instance: { instanceId: `${jiIds.fourSeason}:${actor.unitId}`,
     statusId: jiIds.fourSeason, source: stanceSource, stacks: 1, duration: { kind: 'count', remaining, owner: 'target-turn' },
     values: { season } } });
+  // DATA_BUFF 3928 survives death independently of the timed 3921 field.
+  commands.push({type:'add-status',source,targetId:actor.unitId,instance:{
+    instanceId:jiIds.rotation+':'+actor.unitId,statusId:jiIds.rotation,source:stanceSource,
+    stacks:1,duration:{kind:'permanent'},modifiers:[{stat:'attack',operation:'percent',amount:.05,perStack:true}]
+  }});
   if (!opening && previousSeason && previousSeason !== season) {
     commands.push({ type: 'add-status', source, targetId: actor.unitId, instance: { instanceId: `${jiIds.yearsRenewal}:${actor.unitId}`,
       statusId: jiIds.yearsRenewal, source, stacks: 1, duration: { kind: 'count', remaining: 2, owner: 'target-turn' },
@@ -207,7 +214,7 @@ function onSeasonAllySkill(context: BattleContext, event: BattleEvent): EffectCo
     const source = { kind: 'skill' as const, id: jiIds.season, unitId: owner.unitId };
     commands.push({ type: 'add-status', source, targetId: target.unitId, parentEventId: event.eventId,
       instance: { instanceId: `${jiIds.seasonSpirit}:${owner.unitId}:${target.unitId}`, statusId: jiIds.seasonSpirit,
-        source, stacks: 1, duration: { kind: 'count', remaining: 3, owner: 'target-turn' },
+        source, stacks: 3, duration: { kind: 'permanent' },
         values: { ownerUnitId: owner.unitId, season: typeof season === 'string' ? season : 'spring' } } });
   }
   return commands;
@@ -215,12 +222,19 @@ function onSeasonAllySkill(context: BattleContext, event: BattleEvent): EffectCo
 
 function onSeasonSpiritTurnEnd(context: BattleContext, event: BattleEvent): EffectCommand[] | undefined {
   if (event.type !== 'turn-ended') return;
-  const target = context.getUnit(event.unitId);
-  const mark = target?.statuses.find(status => status.statusId === jiIds.seasonSpirit);
-  if (!target || target.hp <= 0 || !mark) return;
-  const ownerId = String(mark.values?.ownerUnitId ?? mark.source.unitId ?? '');
-  const owner = context.getUnit(ownerId);
-  return owner ? resolveSeasonSpiritAttack(context, owner, target, event.eventId) : undefined;
+  // Attached spirits strike before heart fragrance (14:00 frames 2242–2248).
+  // Count attacks independently of the marked unit's own turn timer.
+  const commands: EffectCommand[] = [];
+  for (const target of Object.values(context.state.units)) {
+    const mark = target.statuses.find(status => status.statusId === jiIds.seasonSpirit);
+    if (!mark || target.hp <= 0) continue;
+    const owner = context.getUnit(String(mark.values?.ownerUnitId ?? mark.source.unitId ?? ''));
+    if (!owner || owner.hp <= 0) continue;
+    commands.push(...resolveSeasonSpiritAttack(context, owner, target, event.eventId));
+    commands.push({ type: 'change-status-stacks', source: mark.source, targetId: target.unitId,
+      instanceId: mark.instanceId, amount: -1, parentEventId: event.eventId });
+  }
+  return commands;
 }
 
 function triggerSeasonSpiritsOnSkill(context: BattleContext, actor: Readonly<UnitState>, additionalTargets: readonly Readonly<UnitState>[]): EffectCommand[] {
@@ -241,7 +255,7 @@ function resolveSeasonSpiritAttack(context: BattleContext, owner: Readonly<UnitS
   const ownerStats = owner && context.getEffectiveStats(owner.unitId);
   const targetStats = context.getEffectiveStats(target.unitId);
   if (!ownerStats || !targetStats) return [];
-  const season = mark.values?.season;
+  const season = owner.statuses.find(s => s.statusId === jiIds.fourSeason)?.values?.season ?? mark.values?.season;
   const ratio = season === 'autumn' ? 1.2 : .4;
   const trueDamageToMonster = target.unitKind === 'monster' && skillRank(owner, jiIds.seasonCore) >= 4;
   const hit = context.calculateDamage({ attack: ownerStats.attack,

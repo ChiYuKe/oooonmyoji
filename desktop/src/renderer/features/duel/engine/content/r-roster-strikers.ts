@@ -27,7 +27,7 @@ export function registerRRankStrikers(registry: ContentRegistry): void {
 function createBasicOnly(heroId: number, basicId: string, name: string): HeroDefinition {
   const basic = createBasicAttackSkill(basicId, [1, 1.05, 1.1, 1.15, 1.25]);
   return { id: heroId, skills: [basic], aiCoverage: 'partial', mechanicsCoverage: 'verified',
-    aiCoverageNotes: [`${name}仅按最低生命比例目标使用普攻；客户端自动战斗目标排序仍未核对。`],
+    aiCoverageNotes: [`${name}普攻优先生命比例低于20%的敌人；客户端自动战斗目标排序仍未核对。`],
     mechanicsCoverageNotes: [`客户端技能数据仅列出${basicId}普攻，已按等级实现100%至125%攻击倍率并通过等级伤害回归。`] ,
     policy(context, unitId) {
       const actor = context.getUnit(unitId);
@@ -51,7 +51,7 @@ function createUmbrellaGhost(): HeroDefinition {
   };
   return {
     id: umbrellaGhostIds.hero, skills: [basic, aoe], aiCoverage: 'partial', mechanicsCoverage: 'verified',
-    aiCoverageNotes: ['已实现基础选招：敌方至少2名存活且鬼火不少于2时使用天旋地转，否则普攻最低生命比例目标；与客户端战斗 AI 的完整目标排序仍未核对。'],
+    aiCoverageNotes: ['已实现基础选招：鬼火不少于2时使用天旋地转，否则普攻优先生命比例低于20%的敌人；与客户端战斗 AI 的完整目标排序仍未核对。'],
     mechanicsCoverageNotes: ['客户端技能行4031/4032对应单体普攻100%至125%、2火全体攻击109%至129%，已按等级实现并有伤害/鬼火回归。该式神客户端没有额外主动或被动技能。'],
     policy(context, unitId) {
       const actor = context.getUnit(unitId);
@@ -59,7 +59,7 @@ function createUmbrellaGhost(): HeroDefinition {
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (enemies.length === 0) return undefined;
       const fire = context.state.resources[actor.side]?.fire ?? 0;
-      if (enemies.length >= 2 && fire >= 2)
+      if (fire >= 2)
         return intent(unitId, umbrellaGhostIds.skill, enemies.map(enemy => enemy.unitId), 'all-enemies');
       return intent(unitId, umbrellaGhostIds.basic, [lowestRatioTarget(enemies).unitId], 'single');
     },
@@ -119,14 +119,15 @@ function createBroomSprite(): HeroDefinition {
     },
   };
   return { id: broomSpriteIds.hero, skills: [basic, sweep], aiCoverage: 'partial', mechanicsCoverage: 'verified',
-    aiCoverageNotes: ['敌方至少2名存活且鬼火不少于2时使用大扫除，否则普攻最低生命比例目标；自动战斗完整选招仍待核对。'],
+    aiCoverageNotes: ['敌方超过3名或鬼火超过5时，若有2火则使用大扫除，否则普攻最低生命比例目标；自动战斗完整选招仍待核对。'],
     mechanicsCoverageNotes: ['客户端技能行4081/4082对应单体普攻100%至125%、2火全体攻击111%至131%，已按等级实现并有伤害/鬼火回归。'],
     policy(context, unitId) {
       const actor = context.getUnit(unitId);
       if (!actor || actor.hp <= 0 || actor.unitKind === 'summon') return undefined;
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (enemies.length === 0) return undefined;
-      if (enemies.length >= 2 && (context.state.resources[actor.side]?.fire ?? 0) >= 2)
+      const fire = context.state.resources[actor.side]?.fire ?? 0;
+      if ((enemies.length > 3 || fire > 5) && fire >= 2)
         return intent(unitId, broomSpriteIds.skill, enemies.map(enemy => enemy.unitId), 'all-enemies');
       return intent(unitId, broomSpriteIds.basic, [lowestRatioTarget(enemies).unitId], 'single');
     },
@@ -146,14 +147,14 @@ function createOotenguGua(): HeroDefinition {
     },
   };
   return { id: ootenguGuaIds.hero, skills: [basic, blades], aiCoverage: 'partial', mechanicsCoverage: 'verified',
-    aiCoverageNotes: ['敌方至少2人且有3火时使用四段羽刃暴风，否则普攻最低生命比例目标；自动战斗完整选招仍待核对。'],
+    aiCoverageNotes: ['有3火时使用四段羽刃暴风，否则普攻优先生命比例低于30%的敌人；自动战斗完整选招仍待核对。'],
     mechanicsCoverageNotes: ['客户端技能行4141/4142对应普攻100%至125%、3火全体4段且每段8%至12%攻击，已按等级实现并验证段数与费用。'],
     policy(context, unitId) {
       const actor = context.getUnit(unitId);
       if (!actor || actor.hp <= 0 || actor.unitKind === 'summon') return undefined;
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (!enemies.length) return undefined;
-      if (enemies.length >= 2 && (context.state.resources[actor.side]?.fire ?? 0) >= 3)
+      if ((context.state.resources[actor.side]?.fire ?? 0) >= 3)
         return intent(unitId, ootenguGuaIds.skill, enemies.map(enemy => enemy.unitId), 'all-enemies');
       return intent(unitId, ootenguGuaIds.basic, [lowestRatioTarget(enemies).unitId], 'single');
     },

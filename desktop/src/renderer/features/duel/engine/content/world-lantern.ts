@@ -8,7 +8,7 @@ import type { ContentRegistry } from './registry';
 export const worldLanternIds = {
   hero: 348, basic: '3481', passive: '3482', lantern: '3483', finale: '3484',
   mark: 'status.hero.348.floating-lamp-mark', collected: 'status.hero.348.collected-fire',
-  light: 'status.hero.348.world-light', aura: 'status.hero.348.skill-fire-aura', finaleUnlocked: 'status.hero.348.finale-unlocked',
+  light: 'status.hero.348.world-light', finaleUnlocked: 'status.hero.348.finale-unlocked',
 } as const;
 
 const basicRatios = [1, 1.05, 1.1, 1.15, 1.2] as const;
@@ -18,7 +18,9 @@ const splashRatios = [1.05, 1.1, 1.15, 1.2, 1.25, 1.05] as const;
 export function registerWorldLantern(registry: ContentRegistry): void {
   registry.registerStatus({ id: worldLanternIds.mark, mechanicsCoverage: 'partial', category: 'debuff', dispellable: true,
     sealable: true, durationOwner: 'target-turn', refreshPolicy: 'replace',
-    modifyResourceCost(state, actor, _skill, cost) {
+    policyResourceBonus: { resourceId: 'fire', amount: -1 },
+    modifyResourceCost(_state, actor, skill, cost) {
+      if (skill.actionKind === 'basic') return cost.amount;
       const marked = actor.statuses.find(status => status.statusId === worldLanternIds.mark);
       if (!marked || actor.unitKind === 'monster' || actor.unitKind === 'summon' || cost.resourceId !== 'fire') return cost.amount;
       return cost.amount + 1;
@@ -27,17 +29,6 @@ export function registerWorldLantern(registry: ContentRegistry): void {
     sealable: false, durationOwner: 'permanent', refreshPolicy: 'replace', maxStacks: 100 });
   registry.registerStatus({ id: worldLanternIds.light, mechanicsCoverage: 'partial', category: 'buff', dispellable: false,
     sealable: false, durationOwner: 'permanent', refreshPolicy: 'replace', maxStacks: 100 });
-  registry.registerStatus({ id: worldLanternIds.aura, mechanicsCoverage: 'partial', category: 'other', dispellable: false,
-    sealable: false, durationOwner: 'permanent', refreshPolicy: 'replace',
-    modifyResourceCost(state, actor, skill, cost) {
-      if (cost.resourceId !== 'fire' || skill.id === worldLanternIds.basic || skill.id === worldLanternIds.finale) return cost.amount;
-      const ownerId = state.sides[actor.side].find(id => {
-        const owner = state.units[id];
-        return owner?.heroId === worldLanternIds.hero && owner.hp > 0 && skillRank(owner, worldLanternIds.passive) >= 5
-          && passivesEnabled(owner);
-      });
-      return ownerId ? cost.amount + 1 : cost.amount;
-    } });
   registry.registerStatus({ id: worldLanternIds.finaleUnlocked, mechanicsCoverage: 'partial', category: 'buff', dispellable: false,
     sealable: false, durationOwner: 'permanent', refreshPolicy: 'replace', grantedSkills: [createFinaleSkill()] });
   registry.registerHero(createWorldLanternDefinition());
@@ -109,10 +100,6 @@ export function createWorldLanternDefinition(): HeroDefinition {
         instance: statusInstance(worldLanternIds.collected, unitId, sourceRef, 0) },
       { type: 'add-status', source: sourceRef, targetId: unitId,
         instance: statusInstance(worldLanternIds.light, unitId, sourceRef, 0) }];
-      for (const ally of context.getLivingUnits(owner.side)) {
-        commands.push({ type: 'add-status', source: sourceRef, targetId: ally.unitId,
-          instance: { ...statusInstance(worldLanternIds.aura, `${unitId}:${ally.unitId}`, sourceRef, 1), values: { ownerUnitId: unitId } } });
-      }
       return commands;
     },
     handlers: {
@@ -143,11 +130,11 @@ export function createWorldLanternDefinition(): HeroDefinition {
         const actor = context.getUnit(event.intent.actorId); if (!actor || actor.unitKind === 'summon') return;
         const commands: EffectCommand[] = [];
         const marked = actor.statuses.find(status => status.statusId === worldLanternIds.mark);
-        if (marked) commands.push({ type: 'remove-status-instances', source: marked.source, targetId: actor.unitId,
+        if (marked && event.actionKind === 'skill') commands.push({ type: 'remove-status-instances', source: marked.source, targetId: actor.unitId,
           instanceIds: [marked.instanceId], reason: 'consumed' });
         if (event.actionKind === 'skill' && event.scheduling !== 'extra-action') {
           const owner = context.getLivingUnits(actor.side).find(ally => ally.heroId === worldLanternIds.hero && passivesEnabled(ally));
-          if (owner && skillRank(owner, worldLanternIds.passive) >= 3) commands.push(...addCollected(context, owner, 1, event.eventId));
+          if (owner && owner.unitId !== actor.unitId && skillRank(owner, worldLanternIds.passive) >= 3) commands.push(...addCollected(context, owner, 1, event.eventId));
         }
         return commands;
       } },
@@ -242,7 +229,7 @@ function addCollected(context: import('../core/types').BattleContext, owner: Rea
   if (freeCasts > 0) for (let cast = 0; cast < freeCasts; cast++) {
     const enemies = context.getLivingUnits(owner.side === 'blue' ? 'red' : 'blue');
     if (enemies.length) commands.push({ type: 'schedule-action', source: sourceRef, scheduling: 'extra-action', freeCast: true,
-      intent: { actorId: owner.unitId, skillId: worldLanternIds.lantern, targetIds: [enemies[0]!.unitId],
+      intent: { actorId: owner.unitId, skillId: worldLanternIds.lantern, targetIds: enemies.map(t=>t.unitId), selectedTargetId: enemies[0]!.unitId,
         shape: 'all-enemies', targetRelation: 'enemy', kind: 'skill' }, parentEventId });
   }
   return commands;

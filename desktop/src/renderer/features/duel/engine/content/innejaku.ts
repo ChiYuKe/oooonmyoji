@@ -106,7 +106,7 @@ export function createInnejakuDefinition(): HeroDefinition {
         bloodStatus(owner, target, saved * 3),
       ] };
     },
-    aiCoverageNotes: ['社区式神AI条目记为“无条件→3技能、可用→1技能、可用→2技能”。AI页没有目标选择细则；当前按3火腐化优先，其次攻击，附身选择仍属部分覆盖。'],
+    aiCoverageNotes: ['灰机式神AI：腐化随机选择合法友方；鬼火不足且缴械时附身，附身目标按先机攻击优先推定。'],
     mechanicsCoverageNotes: ['依本地3651至3653技能和战斗状态3651/3653/3655/3656/3657接入雀啄攻防双段、腐化扣生命上限与腐血吸伤，以及附身致命保护。常规附身先机、血量改变/血液消耗/治疗限制、血液面板增伤与降暴击、附身等级成长、消耗附身后的驱散推条及协战窗口仍需逐项帧核。'],
     policy(context, unitId) {
       const owner = context.getUnit(unitId);
@@ -114,12 +114,17 @@ export function createInnejakuDefinition(): HeroDefinition {
       const allies = context.getLivingUnits(owner.side).filter(ally => ally.unitKind !== 'summon');
       const enemies = context.getLivingUnits(owner.side === 'blue' ? 'red' : 'blue');
       if (!enemies.length) return undefined;
-      const fire = context.state.resources[owner.side]?.fire ?? 0;
-      const corruptionTarget = allies.find(ally => !has(ally, innejakuIds.blood));
-      if (fire >= 3 && corruptionTarget) return intent(owner.unitId, innejakuIds.corruptSkill, [corruptionTarget.unitId], 'single', 'ally');
-      const attached = allies.find(ally => has(ally, innejakuIds.attachment));
-      const strongest = allies.slice().sort((a, b) => effectiveStats(b).attack - effectiveStats(a).attack)[0];
-      if (strongest && !attached) return intent(owner.unitId, innejakuIds.attachmentSkill, [strongest.unitId], 'single', 'ally');
+      const fire = context.state.resources[owner.side]?.fire ?? owner.resources.fire ?? 0;
+      if (fire >= 3) {
+        const eligible = allies.filter(ally => !has(ally, innejakuIds.blood));
+        if (eligible.length) {
+          const index = eligible.length === 1 ? 0 : Math.min(eligible.length - 1, Math.floor(context.random() * eligible.length));
+          return intent(owner.unitId, innejakuIds.corruptSkill, [eligible[index]!.unitId], 'single', 'ally');
+        }
+      } else if (owner.statuses.some(status => status.values?.controlType === '缴械')) {
+        const strongest = allies.reduce((a, b) => effectiveStats(b).attack > effectiveStats(a).attack ? b : a);
+        return intent(owner.unitId, innejakuIds.attachmentSkill, [strongest.unitId], 'single', 'ally');
+      }
       return intent(owner.unitId, innejakuIds.basic, [enemies[0]!.unitId], 'single', 'enemy');
     },
   };

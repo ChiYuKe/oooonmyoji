@@ -52,6 +52,17 @@ export function registerBiganhua(registry: ContentRegistry): void {
     } };
 
   const definition: HeroDefinition = { id: biganhuaIds.hero, skills: [basic, ultimate], aiCoverage: 'partial', mechanicsCoverage: 'partial',
+    aiCoverageNotes: ['灰机式神AI：单彼岸花优先三技能。多彼岸花血线未给出，沿用单人优先级。'],
+    policy(context, actorId) {
+      const actor = context.getUnit(actorId);
+      if (!actor || actor.hp <= 0 || actor.unitKind === 'summon') return undefined;
+      const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
+      if (!enemies.length) return undefined;
+      const fire = context.state.resources[actor.side]?.fire ?? actor.resources.fire ?? 0;
+      if (fire >= 3) return { actorId, skillId: biganhuaIds.ultimate, shape: 'self', targetRelation: 'ally', targetIds: [actorId] };
+      const target = enemies.reduce((a, b) => b.hp / Math.max(1, b.stats.hp) < a.hp / Math.max(1, a.stats.hp) ? b : a);
+      return { actorId, skillId: biganhuaIds.basic, shape: 'single', targetRelation: 'enemy', targetIds: [target.unitId] };
+    },
     mechanicsCoverageNotes: ['已接入死亡之花等级伤害、开战3层花海、花海中敌方行动前按层数逐段造成33%至42%攻击伤害、彼岸花每自身回合花海衰减1层但至少保留1层、生命每下降25%获得花海层并限制层数上限、赤团华消耗3火（六级2火）获得2层或低于50%时3层以及低于75%时获得按已损生命计算的护盾。技能数据另有彼岸花造成伤害后施加5%生命间接伤害的2884状态行，但与英雄当前技能列表关系和持续结算窗口不清，尚未启用。生命阈值的等号边界、多次治疗后重复越线、血海层护盾是否叠加以及多名彼岸花的唯一结界归属仍待帧核。'],
     initialize(context, unitId) {
       const owner = context.getUnit(unitId);

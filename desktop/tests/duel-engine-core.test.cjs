@@ -1561,6 +1561,8 @@ test('Samurai Spirit applies a typed haunting mark after its area attack and tic
   const policy = hero.policy(createBattleContext({ ...initial, resources: { ...initial.resources, blue: { fire: 3 } } }, () => .5), 'blue-1');
   assert.equal(policy.skillId, samuraiSpiritIds.ultimate);
   assert.equal(hero.policy(createBattleContext({ ...initial, sides: { blue: ['blue-1'], red: ['red-1'] } }, () => .5),
+    'blue-1').skillId, samuraiSpiritIds.ultimate, '武士之灵鬼火足够时对单敌也用三技能');
+  assert.equal(hero.policy(createBattleContext({ ...initial, resources: { ...initial.resources, blue: { fire: 2 } } }, () => .5),
     'blue-1').skillId, samuraiSpiritIds.basic);
 
   const dispatcher = new EventDispatcher();
@@ -2819,11 +2821,10 @@ test('截图十名式神与七类御魂在完整五对五中通过新引擎完�
   const actedHeroes = new Set(result.events.filter(event => event.type === 'action-declared')
     .map(event => result.state.units[event.intent.actorId]?.heroId));
   assert.deepEqual([...actedHeroes].sort((a, b) => a - b), [247, 306, 331, 356, 362, 391, 392, 395, 396, 600]);
-  assert.ok(result.events.some(event => event.type === 'status-added'
-    && event.instance.statusId === chihimeIds.enemySkillGaugeTriggered
-    && result.state.units[event.targetId]?.heroId === chihimeIds.hero
-    && result.state.units[event.targetId]?.side === 'blue'),
-  '完整截图阵容的实际新引擎流程应结算千姬持戟后的敌方首次妖术触发');
+  const pushes=result.events.filter(e=>e.type==='action-gauge-changed' && e.source.id==='3562');
+  assert.ok(pushes.length>0);
+  assert.ok(pushes.every(e=>e.after-e.before<=10.000001));
+  assert.ok(!result.events.some(e=>e.type==='status-added' && e.instance.statusId===chihimeIds.enemySkillGaugeTriggered));
 });
 
 test('legacy roster adapter gives duplicate heroes distinct unit IDs without changing the input shape', () => {
@@ -3757,7 +3758,7 @@ test('叠叩仅在初始暴击超过120%时让非召唤友方减少15%暴击额�
     initial.units['blue-1'] = { ...initial.units['blue-1'], stats: { ...initial.units['blue-1'].stats, speed: 200 } };
     initial.units['red-1'] = { ...initial.units['red-1'], unitKind: targetKind, shield: 0,
       stats: { ...initial.units['red-1'].stats, hp: 1000 }, hp: 1000 };
-    const carrier = { ...initial.units['red-1'], unitId: 'red-2', soulId: dieKouIds.soul,
+    const carrier = { ...initial.units['red-1'], unitId: 'red-2', unitKind: 'shikigami', soulId: dieKouIds.soul,
       stats: { ...initial.units['red-1'].stats, crit: initialCrit }, hp: wearerDead ? 0 : 1000,
       statuses: sealed ? [{ instanceId: 'die-kou-seal', statusId: soulSuppressionStatusId,
         source: { kind: 'system', id: 'test' }, stacks: 1, duration: { kind: 'permanent' } }] : [] };
@@ -5482,6 +5483,14 @@ test('修罗鬼童丸每减少两层魂网触发追猎绝击，只抑制受击�
     dispatcher.register({ id: `hero:${shuraKidomaruIds.hero}:${phase}`, phase, priority: rule.priority, handle: rule.handle });
   for (const id of ['test.target-soul', 'test.attacker-soul'])
     dispatcher.register({ id: `soul:${id}:hit`, phase: 'hit', priority: 0, handle: registry.getSoul(id).handlers.hit.handle });
+  const pursuit=shieldEntity=>{
+    const units={...initial.units,'red-2':{...initial.units['red-2'],shieldEntity}};
+    const rule=registry.getHero(shuraKidomaruIds.hero).handlers['turn-end'];
+    const commands=rule.handle(createBattleContext({...initial,units},()=>.5),{type:'turn-ended',unitId:'blue-1',eventId:'pursuit'});
+    return commands.find(c=>c.type==='schedule-attack').hits.filter(h=>h.targetId==='red-2');
+  };
+  const normal=pursuit(false);
+  pursuit(true).forEach((h,i)=>assert.ok(Math.abs(h.amount/normal[i].amount-2.5)<1e-9));
   const settled = settleEvents(initial, [{ eventId: 'shura-turn-end', phase: 'turn-end', source: { kind: 'unit', id: '396', unitId: 'blue-1' },
     actionId: 3, type: 'turn-ended', unitId: 'blue-1' }], dispatcher, () => .5, new TriggerBudget(), id => registry.getStatus(id));
   assert.equal(settled.state.units['blue-1'].statuses.find(status => status.statusId === shuraKidomaruIds.soulNet).stacks, 2);
@@ -5659,9 +5668,15 @@ test('寻香行 modular AI opens its field and skill hits transform three Soul B
   assert.ok(stateForHits.units['red-1'].statuses.some(status => status.statusId === jinkougyouIds.trance));
   assert.ok(stateForHits.units['red-1'].statuses.some(status => status.statusId === jinkougyouIds.defenseRuin));
   assert.equal(stateForHits.units['red-1'].statuses.some(status => status.statusId === jinkougyouIds.soulBinder), false);
-  assert.equal(effectiveStats(stateForHits.units['red-1']).defense, 65,
-    'three binder layers convert to permanent 35% defense reduction');
-  assert.ok(lastHit.events.some(event => event.type === 'life-lost' && event.hpLost >= 231));
+  assert.equal(effectiveStats(stateForHits.units['red-1']).defense, 70,
+    '三层转化保留三次降防');
+  for (let n=4;n<=6;n++) {
+    const hit=executeAction(stateForHits,{actorId:'blue-1',skillId:jinkougyouIds.basic,targetIds:['red-1'],
+      shape:'single',targetRelation:'enemy'},registry,()=>0,{dispatcher,resolveStatus:id=>registry.getStatus(id)});
+    stateForHits=hit.state;
+    assert.equal(stateForHits.units['red-1'].statuses.find(x=>x.statusId===jinkougyouIds.defenseRuin)?.stacks,Math.min(5,n));
+  }
+  assert.ok(lastHit.events.some(event => event.type === 'damage' && event.damageKind === 'indirect' && event.hpLost > 0 && event.suppressSoulTriggers));
   assert.equal(registry.getStatus(jinkougyouIds.trance).preventsAction, true);
 });
 
@@ -5992,7 +6007,14 @@ test('寻香行明香境友方非召唤物回合末获得心香，不受被动�
   assert.equal(commands[0].instance.statusId, jinkougyouIds.heartFragrance);
   const applied = applyEffectCommands(initial, commands, 'turn-end', peerTurnEnd.eventId,
     id => registry.getStatus(id));
-  assert.equal(applied.state.units['blue-1'].statuses.find(status => status.statusId === jinkougyouIds.heartFragrance)?.stacks, 1);
+  let current=applied.state;
+  for(let layer=1;layer<=5;layer++){
+    const mark=current.units['blue-1'].statuses.find(status=>status.statusId===jinkougyouIds.heartFragrance);
+    assert.equal(mark?.stacks,layer<5?layer:undefined);
+    const next=hero.handlers['turn-end'].handle(createBattleContext(current,()=>.5),peerTurnEnd);
+    assert.equal(next.some(c=>c.type==='deal-damage'),layer===4);
+    current=applyEffectCommands(current,next,'turn-end','heart-'+layer,id=>registry.getStatus(id)).state;
+  }
 });
 
 test('寻香行二级明香境基础持续4回合，二级缚梦明香再延长1回合', () => {
@@ -6840,7 +6862,7 @@ test('缘结神缘结相同时返1火并叠缘，二级神赐良缘治疗、增�
     .values.shieldRemaining, 2);
 });
 
-test('浮世青行灯普攻挂灯印、大招消耗鬼火、五级队友技能加价且收集鬼火触发全队层数增益', () => {
+test('浮世青行灯普攻挂灯印、大招消耗鬼火、掠火只对技能加价且收集鬼火触发全队层数增益', () => {
   const registry = new ContentRegistry();
   registerWorldLantern(registry);
   let initial = state();
@@ -6857,15 +6879,16 @@ test('浮世青行灯普攻挂灯印、大招消耗鬼火、五级队友技能�
   assert.ok(basic.state.units['red-1'].statuses.some(status => status.statusId === worldLanternIds.mark));
   const paid = executeAction(basic.state, { actorId: 'blue-1', skillId: worldLanternIds.lantern,
     targetIds: ['red-1'], shape: 'all-enemies', targetRelation: 'enemy' }, registry, () => .1);
-  assert.equal(paid.state.resources.blue.fire, 0, 'five-level team aura adds one fire to the base three-fire cost');
-  // 官方顺序下扣火发生在施法之后，故不能断言"第一个负 delta"；改为与顺序无关的「本回合扣火总量 = 4」。
+  assert.equal(paid.state.resources.blue.fire, 1, '告死暝灯消耗3火，收集鬼火不会给友方施法加价');
   const blueFireDeltas = paid.events.filter(event => event.type === 'resource-changed' && event.resourceId === 'fire' && event.side === 'blue');
   assert.equal(blueFireDeltas.filter(event => event.after < event.before)
-    .reduce((total, event) => total + (event.before - event.after), 0), 4);
+    .reduce((total, event) => total + (event.before - event.after), 0), 3);
 
   const redMarked = paid.state.units['red-1'];
   assert.equal(registry.getStatus(worldLanternIds.mark).modifyResourceCost(paid.state, redMarked, { id: 'test.skill' },
     { resourceId: 'fire', amount: 2 }), 3);
+  assert.equal(registry.getStatus(worldLanternIds.mark).modifyResourceCost(paid.state,redMarked,
+    {id:'test.basic',actionKind:'basic'},{resourceId:'fire',amount:0}),0);
   const collected = hero.handlers['resource-payment'].handle(createBattleContext(initial, () => .1), {
     eventId: 'fire-gain-30', phase: 'resource-payment', source: { kind: 'skill', id: 'test.gain' },
     type: 'resource-changed', side: 'blue', resourceId: 'fire', before: 0, after: 30 });
@@ -6939,6 +6962,9 @@ test('丑时之女召唤的草人继承目标生命与防御，受击后等量�
     targetIds: ['red-1'], shape: 'single', targetRelation: 'enemy' }, registry, () => .5);
   const puppet = Object.values(cast.state.units).find(unit => unit.unitKind === 'summon' && unit.summonedByUnitId === 'blue-1');
   assert.ok(puppet);
+  assert.equal(puppet.side,'red');
+  assert.ok(cast.state.sides.red.includes(puppet.unitId));
+  assert.equal(puppet.stats.speed,0);
   assert.equal(puppet.stats.hp, 3000);
   assert.equal(puppet.stats.defense, 100);
   assert.ok(cast.state.units['red-1'].statuses.some(status => status.statusId === uglyWomanIds.tether
@@ -6946,7 +6972,7 @@ test('丑时之女召唤的草人继承目标生命与防御，受击后等量�
 
   const intercept = (current, attacker, target, amount, kind) => registry.getHero(uglyWomanIds.hero)
     .interceptIncomingDamage(current, attacker, target, amount, kind);
-  const hit = applyEffectCommands(cast.state, [{ type: 'deal-damage', source: { kind: 'skill', id: 'test.strike', unitId: 'red-1' },
+  const hit = applyEffectCommands(cast.state, [{ type: 'deal-damage', source: { kind: 'skill', id: 'test.strike', unitId: 'blue-1' },
     targetId: puppet.unitId, amount: 80 }], 'hit', 'scarecrow-transfer', id => registry.getStatus(id), undefined, intercept);
   assert.equal(hit.state.units['red-1'].hp, 9930, '传导的固定伤害仍由目标护盾吸收');
   assert.equal(hit.state.units['red-1'].shield, 0);
@@ -8029,7 +8055,7 @@ test('PvP 式神阵亡补1火并尊重8火上限，召唤物阵亡不触发', ()
   assert.equal(run(summon).resources.blue.fire, 4);
 });
 
-test('市加美寂灭按初始攻击治疗，并分别叠加幻花和花祓', () => {
+test('市加美寂灭按初始攻击恢复，并分别叠加幻花和花祓', () => {
   const registry = createMigratedContentRegistry();
   const initial = state();
   const actor = initial.units['blue-1'];
@@ -8050,10 +8076,10 @@ test('市加美寂灭按初始攻击治疗，并分别叠加幻花和花祓', ()
   const skill = hero.skills.find(item => item.id === shikagamiCityIds.ultimate);
   const commands = skill.execute(createBattleContext(initial, () => .5, id => registry.getStatus(id)?.category),
     { actorId: actor.unitId, skillId: skill.id, targetIds: [actor.unitId], shape: 'all-allies', targetRelation: 'ally' }, skill.levels[4]);
-  assert.equal(commands.find(command => command.type === 'heal').amount, 1300,
+  assert.equal(commands.find(command => command.type === 'restore-health').amount, 1300,
     '技能数据指定初始攻击130%，不随战斗中临时攻击增益改成动态攻击');
-  assert.deepEqual(commands.filter(command => command.type === 'heal').map(command => command.targetId),
-    ['blue-1', 'blue-2', 'blue-3'], '垂悯形态按当前生命值最低的三名友方治疗，不按生命比例排序');
+  assert.deepEqual(commands.filter(command => command.type === 'restore-health').map(command => command.targetId),
+    ['blue-1', 'blue-2', 'blue-3'], '垂悯形态按当前生命值最低的三名友方恢复，不按生命比例排序');
   const applied = applyEffectCommands(initial, commands.filter(command => command.type === 'add-status'), 'effect-resolution', 'city-test',
     id => registry.getStatus(id));
   const statuses = applied.state.units[actor.unitId].statuses;
@@ -8078,8 +8104,8 @@ test('市加美垂悯抵抗增益按客户端6007目标类型排除召唤物', (
     && command.instance.statusId === shikagamiCityIds.resist).map(command => command.targetId);
   assert.deepEqual(resistanceTargets, [actor.unitId, ally.unitId],
     '6007 的 addBuffEntityTypes=[1,3]不应把效果抵抗附加给召唤物');
-  assert.ok(commands.some(command => command.type === 'heal' && command.targetId === summon.unitId),
-    '效果抵抗目标类型不改变垂悯形态独立的最低血量治疗名单');
+  assert.ok(commands.some(command => command.type === 'restore-health' && command.targetId === summon.unitId),
+    '效果抵抗目标类型不改变垂悯形态独立的最低血量恢复名单');
 });
 
 test('市加美垂悯形态的速度增益存在时即使队友满血也优先施放寂灭现前', () => {
@@ -8519,49 +8545,31 @@ test('市加美幻花累计达到5层解锁断罪之刃，断罪三技能攻击�
   assert.equal(payment.before - payment.after, 3, '断罪形态不享受垂悯形态的减火效果');
 });
 
-test('市加美回合结束获得1层幻花，达到5层才切换为断罪之刃', () => {
-  const registry = createMigratedContentRegistry();
-  const city = registry.getHero(shikagamiCityIds.hero);
-  const initial = state();
-  const source = { kind: 'skill', id: shikagamiCityIds.stance, unitId: 'blue-1' };
-  const status = (statusId, stacks = 1) => ({ instanceId: statusId, statusId, source, stacks,
-    duration: { kind: 'permanent' } });
-  initial.units['blue-1'] = { ...initial.units['blue-1'], heroId: shikagamiCityIds.hero,
-    statuses: [status(shikagamiCityIds.unique), status(shikagamiCityIds.mercy), status(shikagamiCityIds.illusionFlower, 3)] };
-  const event = { type: 'turn-ended', eventId: 'city-turn-end', phase: 'turn-end', source,
-    unitId: 'blue-1', actionId: 1 };
-  const context = createBattleContext(initial, () => .5, id => registry.getStatus(id)?.category);
-  const commands = city.handlers['turn-end'].handle(context, event);
-  const result = applyEffectCommands(initial, commands, 'turn-end', event.eventId, id => registry.getStatus(id));
-  const owner = result.state.units['blue-1'];
-  assert.equal(owner.statuses.find(status => status.statusId === shikagamiCityIds.illusionFlower).stacks, 4);
-  assert.equal(owner.statuses.some(status => status.statusId === shikagamiCityIds.guilt), false,
-    '幻花4层尚未达到客户端描述的解锁阈值');
-  assert.ok(owner.statuses.some(status => status.statusId === shikagamiCityIds.mercy));
-  assert.ok(result.events.every(item => item.parentEventId === event.eventId), '被动增层和形态切换应关联回合结束事件');
-
-  const fifthLayerEvent = { ...event, eventId: 'city-turn-end-2', actionId: 2 };
-  const fifthLayerCommands = city.handlers['turn-end'].handle(createBattleContext(result.state, () => .5,
-    id => registry.getStatus(id)?.category), fifthLayerEvent);
-  const fifthLayerResult = applyEffectCommands(result.state, fifthLayerCommands, 'turn-end', fifthLayerEvent.eventId,
-    id => registry.getStatus(id));
-  const unlockedOwner = fifthLayerResult.state.units['blue-1'];
-  assert.equal(unlockedOwner.statuses.find(status => status.statusId === shikagamiCityIds.illusionFlower).stacks, 5);
-  assert.ok(unlockedOwner.statuses.some(status => status.statusId === shikagamiCityIds.guilt));
-  assert.equal(unlockedOwner.statuses.some(status => status.statusId === shikagamiCityIds.mercy), false);
-
-  const battleState = state();
-  battleState.resources.blue.fire = 0; // 普攻不增加幻花，独立验证回合结束的第五层。
-  battleState.units['blue-1'] = { ...battleState.units['blue-1'], heroId: shikagamiCityIds.hero,
-    stats: { ...battleState.units['blue-1'].stats, speed: 200 }, statuses: [
-      status(shikagamiCityIds.unique), status(shikagamiCityIds.mercy), status(shikagamiCityIds.illusionFlower, 4),
-    ] };
-  battleState.units['red-1'] = { ...battleState.units['red-1'], stats: { ...battleState.units['red-1'].stats, speed: 1 } };
-  battleState.counters = { ...battleState.counters, action: 0, attack: 0, hit: 0 };
-  const battle = runBattle(battleState, registry, { seed: 3, actionLimit: 1 });
-  assert.ok(battle.events.some(item => item.type === 'status-added' && item.instance.statusId === shikagamiCityIds.guilt
-    && item.parentEventId === 'turn-1-end'), '整场调度应在市加美自身回合结束时触发形态切换');
-  assert.ok(battle.state.units['blue-1'].statuses.some(item => item.statusId === shikagamiCityIds.guilt));
+test('市加美没有消耗花祓时，前两次寂灭累计四层，第三次先恢复再解锁断罪',()=>{
+  const registry=createMigratedContentRegistry();
+  const city=registry.getHero(600);
+  let s=state();
+  const u=s.units['blue-1'];
+  u.heroId=600;
+  u.skillLevel=5;
+  u.awakeFilter=1;
+  const resolveStatus=id=>registry.getStatus(id);
+  s=applyEffectCommands(s,city.initialize(createBattleContext(s,()=>.5),u.unitId),'battle-start','init',resolveStatus).state;
+  for(const stacks of [2,4,5]){
+    s.resources.blue.fire=8;
+    const intent=city.policy(createBattleContext(s,()=>.5),u.unitId);
+    assert.equal(intent.skillId,'6003');
+    const result=executeAction(s,intent,registry,()=>.9,{resolveStatus});
+    assert.ok(result.accepted);
+    const healing=result.events.findIndex(e=>e.type==='health-restored');
+    assert.ok(healing>=0);
+    const unlock=result.events.findIndex(e=>e.type==='status-added' && e.instance.statusId===shikagamiCityIds.guilt);
+    assert.equal(unlock>healing,stacks===5);
+    const end=city.handlers['turn-end']?.handle(createBattleContext(result.state,()=>.5),{type:'turn-ended',unitId:u.unitId})??[];
+    s=applyEffectCommands(result.state,end,'turn-end','end',resolveStatus).state;
+    assert.equal(s.units[u.unitId].statuses.find(x=>x.statusId===shikagamiCityIds.illusionFlower).stacks,stacks);
+  }
+  assert.equal(city.policy(createBattleContext(s,()=>.5),u.unitId).targetRelation,'enemy');
 });
 
 test('千姬悲歌回合增长按单层递增，不在效果结算时重复叠加', () => {
@@ -8620,7 +8628,7 @@ test('千姬被动封印时永生之汐使用120%基础倍率，悲歌每层增�
   }
 });
 
-test('千姬持戟时汐梦按客户端回退随机选敌，普攻优先收割低于20%生命的敌人', () => {
+test('千姬持戟时汐梦选当前生命最高者，普攻优先收割低于20%生命的敌人', () => {
   const registry = createMigratedContentRegistry();
   const initial = state();
   const actor = initial.units['blue-1'];
@@ -8636,9 +8644,9 @@ test('千姬持戟时汐梦按客户端回退随机选敌，普攻优先收割�
   const hero = registry.getHero(chihimeIds.hero);
   const dream = hero.policy(createBattleContext(initial, () => 0), actor.unitId);
   assert.equal(dream.skillId, chihimeIds.dream);
-  assert.deepEqual(dream.targetIds, [injured.unitId], '汐梦没有目标偏好时，随机流首端可以选中低血目标');
+  assert.deepEqual(dream.targetIds, [healthy.unitId], '汐梦应选择当前生命值最高者');
   const dreamOtherEnd = hero.policy(createBattleContext(initial, () => .999), actor.unitId);
-  assert.deepEqual(dreamOtherEnd.targetIds, [healthy.unitId], '随机流末端可以选中另一名合法敌人');
+  assert.deepEqual(dreamOtherEnd.targetIds, [healthy.unitId], '汐梦不受随机种子影响');
   initial.resources.blue.fire = 0;
   const basic = hero.policy(createBattleContext(initial, () => .5), actor.unitId);
   assert.equal(basic.skillId, chihimeIds.basic);
@@ -8683,7 +8691,7 @@ test('千姬在非召唤物敌方回合结束时推进10点行动条', () => {
   assert.deepEqual(handler(createBattleContext(summonState, () => .5), event) ?? [], []);
 });
 
-test('千姬持戟时敌方式神首次施放妖术推进30点行动条，之后不再触发', () => {
+test('千姬持戟后仅按敌方非召唤物回合结束推条，不叠加妖术推条', () => {
   const registry = createMigratedContentRegistry();
   const initial = state();
   const actor = initial.units['blue-1'];
@@ -8695,22 +8703,11 @@ test('千姬持戟时敌方式神首次施放妖术推进30点行动条，之后
   const summonCommands = summon.execute(createBattleContext(ready, () => .5),
     { actorId: actor.unitId, skillId: summon.id, targetIds: [actor.unitId], shape: 'self', targetRelation: 'ally' }, summon.levels[3]);
   const held = applyEffectCommands(ready, summonCommands, 'action-start', 'chihime-first-skill-summon', id => registry.getStatus(id)).state;
-  const handler = hero.handlers['action-end'].handle;
-  const skillEvent = { eventId: 'enemy-first-skill-end', actionId: 1, phase: 'action-end',
-    source: { kind: 'skill', id: 'enemy.skill', unitId: 'red-1' }, type: 'action-ended', actionKind: 'skill',
-    skillId: 'enemy.skill', soulTriggersAllowed: true };
-  const first = handler(createBattleContext(held, () => .5), skillEvent);
-  assert.deepEqual(first.map(command => command.type), ['add-status', 'change-action-gauge']);
-  assert.equal(first[1].amount, 30);
-  const applied = applyEffectCommands(held, first, 'action-end', skillEvent.eventId, id => registry.getStatus(id));
-  assert.equal(applied.state.units[actor.unitId].actionGauge, held.units[actor.unitId].actionGauge + 30);
-  assert.deepEqual(handler(createBattleContext(applied.state, () => .5), { ...skillEvent, eventId: 'enemy-second-skill-end', actionId: 2 }) ?? [], [],
-    '一次性触发标记保留至战斗结束');
-  const defeatedEnemy = { ...held, units: { ...held.units, 'red-1': { ...held.units['red-1'], hp: 0 } } };
-  assert.equal(handler(createBattleContext(defeatedEnemy, () => .5), skillEvent).length, 2,
-    '敌方式神施放妖术后即使在行动结束前阵亡，已触发的效果仍结算');
-  assert.deepEqual(handler(createBattleContext(ready, () => .5), skillEvent) ?? [], [], '海原贝戟不在场时不触发');
-  assert.deepEqual(handler(createBattleContext(held, () => .5), { ...skillEvent, actionKind: 'basic' }) ?? [], [], '敌方普攻不触发');
+  const context=createBattleContext(held,()=>.5);
+  const enemy={unitId:'red-1',source:{kind:'skill',id:'enemy.skill',unitId:'red-1'}};
+  assert.deepEqual(hero.handlers['action-end']?.handle(context,{...enemy,type:'action-ended',actionKind:'skill'})??[],[]);
+  const end=hero.handlers['turn-end'].handle(context,{...enemy,type:'turn-ended'});
+  assert.deepEqual(end.filter(e=>e.type==='change-action-gauge').map(e=>[e.targetId,e.amount]),[[actor.unitId,10]]);
 });
 
 test('千姬四级持戟时免疫控制，召唤后免疫移除并获得减伤，释放后恢复免疫', () => {
@@ -8777,7 +8774,7 @@ test('千姬海原贝戟按受击目标恢复生命，普通友方为实际损�
     { actorId: actor.unitId, skillId: summonSkill.id, targetIds: [actor.unitId], shape: 'self', targetRelation: 'ally' },
     summonSkill.levels[2]);
   const summoned = applyEffectCommands(initial, summonCommands, 'effect-resolution', 'chihime-heal-summon', id => registry.getStatus(id));
-  const handler = hero.handlers.hit.handle;
+  const handler = registry.getStatus(chihimeIds.halberd).handlers.hit.handle;
   const hit = { eventId: 'ally-damaged', phase: 'hit', source: { kind: 'skill', id: 'enemy.skill', unitId: 'red-1' },
     type: 'damage', targetId: 'blue-2', damageKind: 'normal', amount: 150, hpLost: 100, mitigated: 50, isCritical: false };
   const recovery = handler(createBattleContext(summoned.state, () => .5), hit);
@@ -8808,12 +8805,12 @@ test('千姬海原贝戟遭致命伤害时先判定伤害治疗，再由阵亡�
     type: 'deal-damage', source: { kind: 'skill', id: 'test.lethal', unitId: 'red-1' }, targetId: halberd.unitId, amount: 100,
   }], 'hit', 'chihime-halberd-lethal', id => registry.getStatus(id));
   assert.deepEqual(lethal.events.map(event => event.type), ['damage', 'unit-defeated']);
-  assert.deepEqual(hero.handlers.hit.handle(createBattleContext(lethal.state, () => .5), lethal.events[0]) ?? [], [],
+  assert.deepEqual(registry.getStatus(chihimeIds.halberd).handlers.hit.handle(createBattleContext(lethal.state, () => .5), lethal.events[0]) ?? [], [],
     '海原贝戟已在本次命中降至0生命时，不再作为在场治疗源');
 
   const dispatcher = new EventDispatcher();
-  dispatcher.register({ id: 'hero:356:hit', phase: 'hit', priority: hero.handlers.hit.priority,
-    handle: hero.handlers.hit.handle });
+  dispatcher.register({ id: 'status:'+chihimeIds.halberd+':hit', phase: 'hit', priority: registry.getStatus(chihimeIds.halberd).handlers.hit.priority,
+    handle: registry.getStatus(chihimeIds.halberd).handlers.hit.handle });
   dispatcher.register({ id: 'hero:356:unit-defeated', phase: 'unit-defeated', priority: hero.handlers['unit-defeated'].priority,
     handle: hero.handlers['unit-defeated'].handle });
   const settled = settleEvents(lethal.state, lethal.events, dispatcher, () => .5, new TriggerBudget(32),
@@ -9105,9 +9102,19 @@ test('御怨般若对敌方暴击每行动最多获得一次仇恨印记', () =>
   assert.equal(applied.state.units[actor.unitId].statuses.find(status => status.statusId === resentmentHannyaIds.hateMark).stacks, 1);
   assert.deepEqual(handler(createBattleContext(applied.state, () => .5), { ...event, eventId: 'critical-hit-2' }) ?? [], []);
 
-  const rankFourMiss = handler(createBattleContext(initial, () => .81), event);
-  assert.equal(rankFourMiss.some(command => command.type === 'add-status'
-    && command.instance.statusId === resentmentHannyaIds.hateMark), false, '四级应按80%概率触发');
+  const grantsMark=commands=>commands.some(c=>c.instance?.statusId===resentmentHannyaIds.hateMark);
+  for(const awakeFilter of [0,1]){
+    initial.units[actor.unitId]={...initial.units[actor.unitId],awakeFilter,skillLevel:4};
+    assert.ok(grantsMark(handler(createBattleContext(initial,()=>.99),event)));
+    initial.units[actor.unitId].skillLevel=3;
+    assert.equal(grantsMark(handler(createBattleContext(initial,()=>.4),event)),false);
+    assert.ok(grantsMark(handler(createBattleContext(initial,()=>.399),event)));
+  }
+  initial.units['blue-2']={...actor,unitId:'blue-2',heroId:247};
+  initial.sides.blue.push('blue-2');
+  const burst={...event,targetId:'blue-2',damageKind:'indirect',suppressTargetPassiveTriggers:true};
+  assert.ok(grantsMark(handler(createBattleContext(initial,()=>0),burst)));
+  assert.ok(grantsMark(handler(createBattleContext(initial,()=>0),{...burst,damageKind:'normal',suppressTargetPassiveTriggers:false})));
   initial.units[actor.unitId] = { ...initial.units[actor.unitId], skillLevel: 5 };
   const rankFive = handler(createBattleContext(initial, () => .99), event);
   assert.equal(rankFive.some(command => command.type === 'add-status'
@@ -10064,6 +10071,10 @@ test('蝉冰雪女冰花每6层触发极寒之气，结算霜冻增伤、友方�
   assert.deepEqual(bursts.map(command => command.targetId), ['blue-2', 'red-1', 'red-summon']);
   assert.ok(bursts.some(command => command.targetId === 'red-summon'),
     '3624 的伤害目标类型 [1,3,4] 与 3913 群体伤害相同，应包含召唤物');
+  const shieldState={...initial,units:{...initial.units,'red-summon':{...initial.units['red-summon'],shieldEntity:true}}};
+  const shieldHits=handler(createBattleContext(shieldState,()=>.5),event).filter(c=>c.type==='deal-damage');
+  assert.equal(shieldHits[0].amount,bursts[0].amount);
+  assert.ok(Math.abs(shieldHits[2].amount / bursts[2].amount - 2.5)<1e-9);
   assert.ok(Math.abs(bursts[0].amount / bursts[1].amount - (.7 / 1.5)) < 1e-9,
     '四级友方伤害降低30%，二级以上对霜冻敌人增伤50%');
   const resolved = applyEffectCommands(initial, commands, 'turn-end', event.eventId, id => registry.getStatus(id));
@@ -10154,7 +10165,7 @@ test('蝉冰雪女保护友方凝结并由息吹复活全体，选中目标获�
     type: 'turn-ended', eventId: 'sealed-snow-turn-end', phase: 'turn-end',
     source: { kind: 'unit', id: actor.unitId, unitId: actor.unitId }, actionId: 1, unitId: actor.unitId,
   });
-  assert.deepEqual(sealedTurnEnd, [], '被动封印期间不生成冰花');
+  assert.ok(sealedTurnEnd.some(e=>e.type==='add-status' && e.instance.statusId===cicadaSnowMaidenIds.iceFlower), '封印不阻止回合末冰花计数');
   const saved = applyEffectCommands(initial, intercept.effects, 'hit', 'snow-save-test', id => registry.getStatus(id));
   const deadAllyState = { ...saved.state, units: { ...saved.state.units, [ally.unitId]: {
     ...saved.state.units[ally.unitId], hp: 0 } } };
@@ -10383,11 +10394,11 @@ test('季 AI 按四时姿态、鬼火和低血阈值选招，未达线时随机�
   const stance = { instanceId: 'ji-ai-stance', statusId: jiIds.fourSeason,
     source: { kind: 'skill', id: jiIds.autumn, unitId: actor.unitId }, stacks: 3,
     duration: { kind: 'count', remaining: 2, owner: 'target-turn' }, values: { season: 'autumn' } };
-  initial.units[actor.unitId] = { ...actor, statuses: [stance] };
+  initial.units[actor.unitId] = { ...actor, statuses: [stance,{...stance,instanceId:"rotation",statusId:jiIds.rotation}] };
   intent = policy(createBattleContext(initial, () => 0), actor.unitId);
   assert.equal(intent.skillId, jiIds.autumn, '四季流转未满4层时继续补姿态');
 
-  initial.units[actor.unitId] = { ...actor, statuses: [{ ...stance, stacks: 4 }] };
+  initial.units[actor.unitId] = { ...actor, statuses: [stance,{ ...stance,instanceId:"rotation",statusId:jiIds.rotation, stacks: 4 }] };
   initial.resources.blue.fire = 3;
   intent = policy(createBattleContext(initial, () => 0), actor.unitId);
   assert.equal(intent.skillId, jiIds.greatUltimate, '达到4层且鬼火足够时使用四季大葬');
@@ -10460,11 +10471,33 @@ test('季的暴击抵抗钩子在完整战斗调度中影响敌方伤害结算',
   assert.equal(hit.isCritical, false);
 });
 
+test('季的3928每层增加5%攻击，3921到期或抵挡致命伤害分别结算',()=>{
+  const registry=createMigratedContentRegistry();
+  const initial=state();
+  const actor=initial.units['blue-1'];
+  actor.heroId=392;
+  actor.skillLevel=5;
+  actor.stats.attack=1000;
+  const hero=registry.getHero(392);
+  const status=id=>registry.getStatus(id);
+  const opening=hero.initialize(createBattleContext(initial),actor.unitId);
+  const started=applyEffectCommands(initial,opening,'effect-resolution','season-opening',status).state;
+  const field=started.units[actor.unitId].statuses.find(x=>x.statusId===jiIds.fourSeason);
+  const mark=started.units[actor.unitId].statuses.find(x=>x.statusId===jiIds.rotation);
+  assert.equal(mark.duration.kind,'permanent');
+  assert.equal(status(mark.statusId).keepOnDie,true);
+  assert.equal(effectiveStats(started.units[actor.unitId]).attack,1050);
+  const hit=applyEffectCommands(started,[{type:'deal-damage',targetId:actor.unitId,amount:999999,
+    source:{kind:'skill',id:'test',unitId:'red-1'}}],'effect-resolution','season-guard',status);
+  assert.ok(hit.state.units[actor.unitId].statuses.some(x=>x.instanceId===field.instanceId));
+  assert.equal(effectiveStats(hit.state.units[actor.unitId]).attack,1000);
+});
+
 test('季每层四季流转抵挡一次致命伤害，非致命的护盾命中不消耗层数', () => {
   const registry = new ContentRegistry();
   registerJi(registry);
   const initial = state();
-  const protection = { instanceId: 'ji-seasons', statusId: jiIds.fourSeason,
+  const protection = { instanceId: 'ji-seasons', statusId: jiIds.rotation,
     source: { kind: 'skill', id: jiIds.season, unitId: 'blue-1' }, stacks: 2,
     duration: { kind: 'count', remaining: 3, owner: 'target-turn' }, values: { season: 'spring' } };
   initial.units['blue-1'] = { ...initial.units['blue-1'], heroId: jiIds.hero, hp: 50, shield: 0,
@@ -10473,14 +10506,14 @@ test('季每层四季流转抵挡一次致命伤害，非致命的护盾命中�
     targetId: 'blue-1', amount: 1000 }];
   const first = applyEffectCommands(initial, lethal, 'effect-resolution', 'ji-lethal-1', id => registry.getStatus(id));
   assert.equal(first.state.units['blue-1'].hp, 1);
-  assert.equal(first.state.units['blue-1'].statuses.find(status => status.statusId === jiIds.fourSeason).stacks, 1);
-  assert.equal(first.events.find(event => event.type === 'damage').fatalProtectionStatusId, jiIds.fourSeason);
+  assert.equal(first.state.units['blue-1'].statuses.find(status => status.statusId === jiIds.rotation).stacks, 1);
+  assert.equal(first.events.find(event => event.type === 'damage').fatalProtectionStatusId, jiIds.rotation);
   assert.ok(first.events.some(event => event.type === 'status-stacks-changed' && event.before === 2 && event.after === 1));
 
   const second = applyEffectCommands(first.state, lethal, 'effect-resolution', 'ji-lethal-2', id => registry.getStatus(id));
   assert.equal(second.state.units['blue-1'].hp, 1);
-  assert.equal(second.state.units['blue-1'].statuses.some(status => status.statusId === jiIds.fourSeason), false);
-  assert.ok(second.events.some(event => event.type === 'status-removed' && event.statusId === jiIds.fourSeason
+  assert.equal(second.state.units['blue-1'].statuses.some(status => status.statusId === jiIds.rotation), false);
+  assert.ok(second.events.some(event => event.type === 'status-removed' && event.statusId === jiIds.rotation
     && event.reason === 'consumed'));
 
   const shielded = { ...initial, units: { ...initial.units,
@@ -10541,7 +10574,7 @@ test('季五级大招只即时触发追加攻击目标上的季灵且保留回�
     '即时攻击不会消耗季灵状态，目标回合结束仍可结算');
 
   const great = registry.getHero(jiIds.hero).skills.find(item => item.id === jiIds.greatUltimate);
-  const fourSeason = { instanceId: 'four-season', statusId: jiIds.fourSeason,
+  const fourSeason = { instanceId: 'four-season', statusId: jiIds.rotation,
     source: { kind: 'skill', id: jiIds.season, unitId: actor.unitId }, stacks: 4,
     duration: { kind: 'count', remaining: 2, owner: 'target-turn' }, values: { season: 'autumn' } };
   const greatActor = { ...actor, statuses: [fourSeason] };
@@ -10594,6 +10627,7 @@ test('季四季流转满4层后选择四季大葬并按生命损失追击最多3
   const initial = state();
   const actor = { ...initial.units['blue-1'], heroId: jiIds.hero, skillLevel: 4, hp: 52,
     stats: { ...initial.units['blue-1'].stats, hp: 100, crit: 100, critDamage: 1.8 }, statuses: [
+      { instanceId:'rotation',statusId:jiIds.rotation,source:{kind:'skill',id:jiIds.season,unitId:'blue-1'},duration:{kind:'permanent'},stacks:4 },
       { instanceId: 'four-season', statusId: jiIds.fourSeason, source: { kind: 'skill', id: jiIds.season, unitId: 'blue-1' },
         stacks: 4, duration: { kind: 'count', remaining: 2, owner: 'target-turn' }, values: { season: 'spring' } },
     ] };
@@ -10616,6 +10650,7 @@ test('季的自动选招先补四时姿态与四季流转，满4层且有鬼火�
   const policyAt = (stacks, fire) => {
     const initial = state();
     const actor = { ...initial.units['blue-1'], heroId: jiIds.hero, statuses: stacks === undefined ? [] : [
+      { instanceId:'rotation',statusId:jiIds.rotation,source:{kind:'skill',id:jiIds.season,unitId:'blue-1'},duration:{kind:'permanent'},stacks:stacks },
       { instanceId: 'four-season', statusId: jiIds.fourSeason, source: { kind: 'skill', id: jiIds.season, unitId: 'blue-1' },
         stacks, duration: { kind: 'count', remaining: 2, owner: 'target-turn' }, values: { season: 'autumn' } },
     ] };
@@ -10652,7 +10687,7 @@ test('季四季流转四层时替换3技能，未达层数或替换后都拒绝�
   const actor = initial.units['blue-1'];
   const source = { kind: 'skill', id: jiIds.season, unitId: actor.unitId };
   initial.units[actor.unitId] = { ...actor, heroId: jiIds.hero, statuses: [{ instanceId: 'four-season-three',
-    statusId: jiIds.fourSeason, source, stacks: 3,
+    statusId: jiIds.rotation, source, stacks: 3,
     duration: { kind: 'count', remaining: 2, owner: 'target-turn' }, values: { season: 'autumn' } }] };
   initial.resources.blue.fire = 3;
 
@@ -10787,6 +10822,7 @@ test('季友方式神施放技能后为目标附加季灵，秋季季灵在目�
       stacks: 1, duration: { kind: 'count', remaining: 2, owner: 'target-turn' }, values: { season: 'autumn' } }] };
   const ally = { ...initial.units['blue-1'], unitId: 'blue-2', heroId: 1 };
   initial.units[ji.unitId] = ji; initial.units[ally.unitId] = ally;
+  initial.units['red-1'].hp=1000;
   initial.sides.blue = [...initial.sides.blue, ally.unitId];
   const hero = registry.getHero(jiIds.hero);
   const actionEnd = { eventId: 'ally-action-end', phase: 'action-end', source: { kind: 'skill', id: 'ally-skill', unitId: ally.unitId },
@@ -10795,7 +10831,7 @@ test('季友方式神施放技能后为目标附加季灵，秋季季灵在目�
   const attach = hero.handlers['action-end'].handle(createBattleContext(initial, () => .5), actionEnd);
   const marked = applyEffectCommands(initial, attach, 'action-end', 'ji-spirit-attach', id => registry.getStatus(id));
   const spirit = marked.state.units['red-1'].statuses.find(status => status.statusId === jiIds.seasonSpirit);
-  assert.equal(spirit.duration.remaining, 3);
+  assert.equal(spirit.stacks, 3);
   assert.equal(spirit.values.season, 'autumn');
   const turnEnd = { eventId: 'spirit-target-turn-end', phase: 'turn-end', source: { kind: 'unit', id: '1', unitId: 'red-1' },
     type: 'turn-ended', unitId: 'red-1' };
@@ -10803,6 +10839,16 @@ test('季友方式神施放技能后为目标附加季灵，秋季季灵在目�
     createBattleContext(marked.state, () => .5), turnEnd);
   assert.equal(spiritCommands[0].amount, 120);
   assert.equal(spiritCommands[0].parentEventId, turnEnd.eventId);
+  let battle=marked.state;
+  const handler=registry.getStatus(jiIds.seasonSpirit).handlers['turn-end'];
+  for(const [i,unitId] of [ally.unitId,ji.unitId,'red-1'].entries()){
+    const end={...turnEnd,unitId,eventId:'end-'+i};
+    const commands=handler.handle(createBattleContext(battle,()=>.5),end);
+    assert.equal(commands[0].targetId,'red-1');
+    battle=applyEffectCommands(battle,commands,'turn-end','tick-'+i,id=>registry.getStatus(id)).state;
+    assert.equal(battle.units['red-1'].statuses.find(s=>s.statusId===jiIds.seasonSpirit)?.stacks??0,2-i);
+  }
+  assert.deepEqual(handler.handle(createBattleContext(battle,()=>.5),turnEnd),[]);
 });
 
 test('季灵忽略队友技能的选中名单，选择全场低血比例的非召唤物敌人', () => {
@@ -10988,7 +11034,7 @@ test('茨木童子迁怒按实际扣盾后的致死溢出伤害比例溅射', ()
   initial.units['red-2'] = { ...initial.units['red-1'], unitId: 'red-2', hp: 500, shield: 0, stats: { ...initial.units['red-1'].stats, hp: 500 } };
   initial.sides.red = ['red-1', 'red-2'];
   const outcome = executeAction(initial, { actorId: 'blue-1', skillId: ibarakiDojiIds.basic, targetIds: ['red-1'],
-    shape: 'single', targetRelation: 'enemy' }, registry, () => .99);
+    shape: 'single', targetRelation: 'enemy' }, registry, () => .5 /* 固定在客户端伤害浮动的中点 */);
   const ended = outcome.events.find(event => event.type === 'attack-ended');
   assert.equal(ended.targetHealthChanges[0].defeatedByHit, true);
   assert.equal(ended.targetHealthChanges[0].overkillDamage, 60, '100伤害先被10点护盾吸收，再溢出目标30点生命');
@@ -12008,8 +12054,8 @@ test('惠比寿普攻拉动鲤鱼旗、旗帜治疗友方且行动驱散并在�
   const owner = initial.units['blue-1'];
   const summonCommands = summonSkill.execute(createBattleContext(initial), { actorId: owner.unitId,
     skillId: ebisuIds.summon, targetIds: [owner.unitId], shape: 'self', targetRelation: 'ally' }, { rank: 5 });
-  assert.equal(summonCommands.find(command => command.type === 'summon-unit').unit.stats.hp, 400,
-    '鲤鱼旗基础继承惠比寿40%生命；未导出的后续等级继承值不臆测');
+  assert.equal(summonCommands.find(command => command.type === 'summon-unit').unit.stats.hp, 600,
+    '客户端技能图鉴2683三级起继承惠比寿60%生命');
   let summoned = applyEffectCommands(initial, summonCommands, 'effect-resolution', 'ebisu-summon', id => registry.getStatus(id)).state;
   const flagId = summonCommands.find(command => command.type === 'summon-unit').unit.unitId;
   const flag = summoned.units[flagId];
@@ -12037,7 +12083,7 @@ test('惠比寿普攻拉动鲤鱼旗、旗帜治疗友方且行动驱散并在�
   const turnStart = { eventId: 'ebisu-ally-start', phase: 'turn-start', source: { kind: 'unit', id: '400', unitId: 'blue-3' },
     type: 'turn-started', unitId: 'blue-3' };
   const healing = hero.handlers['turn-start'].handle(createBattleContext(summoned), turnStart);
-  assert.equal(healing[0].amount, 160, '行动前治疗鲤鱼旗最大生命值的40%');
+  assert.equal(healing[0].amount, 240, '行动前治疗鲤鱼旗最大生命值的40%');
   const basicIntent = { actorId: owner.unitId, skillId: ebisuIds.basic, targetIds: ['red-1'], shape: 'single', targetRelation: 'enemy' };
   const bar = basic.execute(createBattleContext(summoned, () => .5), basicIntent, { ratio: 1.25 });
   assert.equal(bar.find(command => command.type === 'change-action-gauge').amount, 30);
@@ -12556,7 +12602,7 @@ test('黑崎一护按技能表结算普攻和耗火大招，回合开始按低�
   const four = hero.handlers['turn-start'].handle(createBattleContext(charged, () => .5), start);
   assert.ok(four.some(command => command.type === 'add-status' && command.instance.statusId === ichigoIds.hollow));
   const cast = executeAction(initial, { actorId: 'blue-1', skillId: ichigoIds.ultimate,
-    targetIds: ['red-1'], shape: 'single', targetRelation: 'enemy' }, registry, () => 0);
+    targetIds: ['red-1'], shape: 'single', targetRelation: 'enemy' }, registry, () => .5 /* 固定在客户端伤害浮动的中点 */);
   assert.equal(cast.state.resources.blue.fire, 1, '月牙天冲消耗3火');
   assert.equal(cast.state.units['red-1'].hp, 685, '五级月牙天冲造成315%攻击伤害');
 });

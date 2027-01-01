@@ -55,7 +55,7 @@ export function createTwoMouthGirlDefinition(): HeroDefinition {
     id: twoMouthGirlIds.hero,
     skills: [basic, ultimate],
     aiCoverage: 'partial', mechanicsCoverage: 'partial',
-    aiCoverageNotes: ['鬼火不少于3且持有子弹印记时使用歉意，否则使用意外袭击；官方选招权重尚未校准'],
+    aiCoverageNotes: ['鬼火不少于3时使用歉意，否则使用意外袭击；官方选招权重尚未校准'],
     mechanicsCoverageNotes: ['意外袭击按技能等级造成100%至120%攻击伤害；战斗开始获得4枚子弹印记，最多6枚。每名友方完成一次行动后，按觉醒状态40%/66%基础概率获得1枚；歉意消耗3火和全部印记，基础攻击2次，每枚印记再加1发，单发按技能等级造成51%至63%攻击伤害并随机选择敌方目标。随机选敌时若前发击败目标、子弹状态能否被驱散及召唤物是否触发友方行动被动仍需连续帧核验'],
     initialize(context, unitId) {
       const actor = context.getUnit(unitId);
@@ -70,9 +70,7 @@ export function createTwoMouthGirlDefinition(): HeroDefinition {
       if (!actor || actor.hp <= 0 || actor.unitKind === 'summon') return undefined;
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (!enemies.length) return undefined;
-      const bullets = actor.statuses.filter(status => status.statusId === twoMouthGirlIds.bulletStatus)
-        .reduce((sum, status) => sum + status.stacks, 0);
-      if (bullets > 0 && (context.state.resources[actor.side]?.fire ?? 0) >= 3) {
+      if ((context.state.resources[actor.side]?.fire ?? 0) >= 3) {
         return { actorId: unitId, skillId: twoMouthGirlIds.ultimate, targetIds: enemies.map(unit => unit.unitId),
           shape: 'all-enemies', targetRelation: 'enemy' };
       }

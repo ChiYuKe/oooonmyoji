@@ -46,8 +46,10 @@ export function registerCloudMirror(registry: ContentRegistry): void {
 
 export function createCloudMirrorDefinition(): HeroDefinition {
   const yinBasic = createBasicAttackSkill(cloudMirrorIds.basic, yinAttackRatios);
+  const inYang = (u: Readonly<UnitState>) => u.statuses.some(s => s.statusId === cloudMirrorIds.form && s.values?.form === 'yang');
+  yinBasic.canUse = (_, u) => !inYang(u);
   const yangBasic: SkillDefinition = {
-    id: cloudMirrorIds.yangBasic, target: 'single', targetRelation: 'enemy', levels: yangDefenseRatios.map(ratio => ({ ratio })),
+    id: cloudMirrorIds.yangBasic, actionKind: 'basic', canUse: (_, u) => inYang(u), target: 'single', targetRelation: 'enemy', levels: yangDefenseRatios.map(ratio => ({ ratio })),
     execute(context, intent, parameters) {
       const actor = context.getUnit(intent.actorId);
       const target = context.getUnit(intent.targetIds[0] ?? '');

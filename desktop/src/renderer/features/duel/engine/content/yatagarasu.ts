@@ -147,8 +147,8 @@ function inviteAllies(context: BattleContext, event: BattleEvent, registry: Cont
   const invited = allies.slice().sort((left, right) => right.stats.attack - left.stats.attack)[0];
   if (!invited) return;
   const hero = registry.getHero(invited.heroId);
-  const basic = hero?.skills.find(skill => skill.actionKind === 'basic')
-    ?? hero?.skills.find(skill => skill.id === `${invited.heroId}1`);
+  const basic = hero?.skills.find(skill => skill.actionKind === 'basic' && skill.targetRelation !== 'ally'
+      && (!skill.canUse || skill.canUse(context.state,invited)));
   if (!basic) return;
   const commands: EffectCommand[] = [];
   for (const change of event.targetHealthChanges ?? []) {
@@ -158,7 +158,7 @@ function inviteAllies(context: BattleContext, event: BattleEvent, registry: Cont
     if (!enemies.length) break;
     const target = currentTarget && currentTarget.hp > 0 && currentTarget.side !== actor.side
       ? currentTarget : enemies[Math.floor(context.random() * enemies.length)]!;
-    const intent: ActionIntent = { actorId: invited.unitId, skillId: basic.id, targetIds: [target.unitId],
+    const intent: ActionIntent = { actorId: invited.unitId, skillId: basic.id, targetIds: basic.target==='all-enemies' ? enemies.map(t=>t.unitId) : [target.unitId],
       shape: basic.target, targetRelation: basic.targetRelation ?? 'enemy', kind: 'passive' };
     if (rank(actor, yatagarasuIds.passive) >= 4) {
       const controls = invited.statuses.filter(status => context.getStatusCategory(status.statusId) === 'control');

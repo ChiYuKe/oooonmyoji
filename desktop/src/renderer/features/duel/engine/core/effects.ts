@@ -7,7 +7,7 @@ import { effectiveIndirectDamageTakenMultiplier, effectiveStats } from '../mecha
 import { applyHurtReduction, calcExtHpAbsorb } from '../mechanics/game-damage';
 import type { DamageCalculationHooks } from './definitions';
 import { passivesEnabled } from './passive-eligibility';
-import { soulsEnabled, suppressesSouls } from './soul-eligibility';
+import { borrowedSoul, soulsEnabled, suppressesSouls } from './soul-eligibility';
 import { removeStatusesOnDeath } from './status-lifecycle';
 
 export interface EffectResolution {
@@ -17,7 +17,7 @@ export interface EffectResolution {
 
 export type DamageModifier = ((attacker: UnitState | undefined, target: UnitState, amount: number, kind: DamageKind,
   state: BattleState, source?: EffectCommand['source'], actionKind?: ActionKind) => number) & DamageCalculationHooks & {
-  soulLeech?: (attacker: UnitState) => { rate: number; source: EffectCommand['source'] } | undefined;
+  soulLeech?: (attacker: UnitState, state: BattleState) => { rate: number; source: EffectCommand['source'] } | undefined;
 };
 export type DamageInterceptor = (state: BattleState, attacker: UnitState | undefined, target: UnitState, amount: number,
   kind: DamageKind, attackId?: number, hitIndex?: number, source?: EffectCommand['source'],
@@ -26,7 +26,7 @@ export type DamageInterceptor = (state: BattleState, attacker: UnitState | undef
 export type CriticalDamageModifier = (attacker: UnitState | undefined, target: UnitState, amount: number,
   criticalBaseAmount: number, state: BattleState) => number;
 export type HealingModifier = ((healer: UnitState | undefined, target: UnitState, amount: number) => number) & {
-  equipmentStrength?: (healer: UnitState, target: UnitState) => number;
+  equipmentStrength?: (healer: UnitState, target: UnitState, state: BattleState) => number;
 };
 
 export function applyEffectCommands(
@@ -96,7 +96,10 @@ export function applyEffectCommands(
       before: status.stacks, after: status.stacks - 1 });
   };
 
+  const stopped = (id?: string) => id && state.units[id]?.statuses.some(s => s.values?.timeStopped === true);
   for (const command of commands) {
+    if ((command.type === 'schedule-action' || command.type === 'schedule-attack') && stopped(command.intent.actorId)) continue;
+    if (command.type === 'deal-damage' && stopped(command.source.unitId)) continue;
     if (command.type === 'schedule-action') {
       events.push({ ...envelope(command.source, command.parentEventId), phase: 'effect-resolution', type: 'action-scheduled',
         intent: command.intent, scheduling: command.scheduling, ...(command.freeCast ? { freeCast: true } : {}),
@@ -256,13 +259,14 @@ export function applyEffectCommands(
         && (attrs?.hurtReboundRate ?? 0) > 0 && hurtBeforeAbsorb > 0
         ? Math.max(1, (attrs?.hurtReboundRate ?? 0) * hurtBeforeAbsorb) : 0;
       const soulLeech = activeAttacker && activeAttacker.hp > 0 && !command.suppressSoulTriggers
-        ? modifyDamage?.soulLeech?.(activeAttacker) : undefined;
+        ? modifyDamage?.soulLeech?.(activeAttacker,state) : undefined;
       const normalLeechRate = (command.leechRate ?? command.damageOptions?.leechRate ?? 0) + (activeAttacker?.damageAttributes?.leechRate ?? 0);
       const leechDamage = Math.max(0, normalLeechRate + (soulLeech?.rate ?? 0))
         * (state.resources[activeAttacker?.side ?? currentTarget.side]?.campLeechRate ?? 1) * unboundedDamage;
       const ext = calcExtHpAbsorb(unboundedDamage, currentTarget.resources.extHp ?? 0, attrs?.extHpAbsorptionRate);
       let hpDamage = Math.min(currentTarget.hp, ext.damage);
-      const fatalProtection = hpDamage >= currentTarget.hp
+      let guardOwner = currentTarget;
+      let fatalProtection = hpDamage >= currentTarget.hp
         ? currentTarget.statuses.find(status => {
           const definition = resolveStatus?.(status.statusId);
           return status.stacks > 0 && definition?.preventsLethalDamage === true
@@ -270,6 +274,21 @@ export function applyEffectCommands(
             && (!definition.requiresSoulEnabled || (!suppressTargetSoulTriggers && soulsEnabled(currentTarget)));
         })
         : undefined;
+      // A loan shares the donor's remaining once-per-battle charge. Do not
+      // initialize a new guard or replace a recipient's own protection.
+      if (!fatalProtection && hpDamage >= currentTarget.hp && !suppressTargetSoulTriggers) {
+        const loan = borrowedSoul(currentTarget,state);
+        const donorId = loan && currentTarget.statuses.find(s => s.values?.borrowedSoul === loan)?.source.unitId;
+        const donor = donorId ? state.units[donorId] : undefined;
+        if (donor && donor.hp > 0 && donor.side === currentTarget.side && donor.soulId === loan) {
+          fatalProtection = donor.statuses.find(s => {
+            const rule = resolveStatus?.(s.statusId);
+            return s.stacks > 0 && s.source.kind === 'soul' && s.source.id === loan
+              && rule?.preventsLethalDamage && rule.requiresSoulEnabled;
+          });
+          if (fatalProtection) guardOwner = donor;
+        }
+      }
       const overkillDamage = !fatalProtection && hpDamage >= currentTarget.hp ? Math.max(0, ext.damage - currentTarget.hp) : 0;
       if (fatalProtection) hpDamage = Math.max(0, currentTarget.hp - 1);
       const unitShieldAbsorbed = Math.min(currentTarget.shield, result.shieldAbsorbed);
@@ -280,7 +299,7 @@ export function applyEffectCommands(
         ...(current.hp > 0 && hpDamage >= current.hp ? { deathCleanupPending: true } : {}),
         shield: current.shield - unitShieldAbsorbed,
         statuses: consumeShieldStatuses(current.statuses, shieldStatusAbsorbed).flatMap(status => {
-          if (status.instanceId === fatalProtection?.instanceId) return status.stacks > 1 ? [{ ...status, stacks: status.stacks - 1 }] : [];
+          if (guardOwner === currentTarget && status.instanceId === fatalProtection?.instanceId) return status.stacks > 1 ? [{ ...status, stacks: status.stacks - 1 }] : [];
           if (!hitStatuses.some(consumed => consumed.instanceId === status.instanceId)) return [status];
           return status.stacks > 1 ? [{ ...status, stacks: status.stacks - 1 }] : [];
         }),
@@ -312,11 +331,16 @@ export function applyEffectCommands(
           removedValues: status.values, removedSource: status.source, reason: 'consumed' });
       }
       if (fatalProtection) {
+        if (guardOwner !== currentTarget) {
+          const guard = fatalProtection;
+          updateUnit(guardOwner.unitId, owner => ({ ...owner, statuses: owner.statuses.flatMap(s =>
+            s.instanceId !== guard.instanceId ? [s] : s.stacks > 1 ? [{ ...s, stacks: s.stacks - 1 }] : []) }));
+        }
         if (fatalProtection.stacks > 1) events.push({ ...envelope(fatalProtection.source, damageEvent.eventId), phase: 'effect-resolution',
-          type: 'status-stacks-changed', targetId: target.unitId, instanceId: fatalProtection.instanceId,
+          type: 'status-stacks-changed', targetId: guardOwner.unitId, instanceId: fatalProtection.instanceId,
           statusId: fatalProtection.statusId, before: fatalProtection.stacks, after: fatalProtection.stacks - 1 });
         else events.push({ ...envelope(fatalProtection.source, damageEvent.eventId), phase: 'effect-resolution', type: 'status-removed',
-          targetId: target.unitId, instanceId: fatalProtection.instanceId, statusId: fatalProtection.statusId,
+          targetId: guardOwner.unitId, instanceId: fatalProtection.instanceId, statusId: fatalProtection.statusId,
           statusCategory: resolveStatus?.(fatalProtection.statusId)?.category, removedValues: fatalProtection.values,
           removedSource: fatalProtection.source, reason: 'consumed' });
       }
@@ -387,7 +411,9 @@ export function applyEffectCommands(
     if (command.type === 'summon-unit') {
       const unit = command.unit;
       const owner = unit.summonedByUnitId ? state.units[unit.summonedByUnitId] : undefined;
-      if (!unit.unitId || state.units[unit.unitId] || !owner || owner.side !== unit.side || unit.hp <= 0
+      // Spirits and scarecrows occupy the target's side while keeping their real summoner.
+      const placement = command.placementTargetId ? state.units[command.placementTargetId] : owner;
+      if (!unit.unitId || state.units[unit.unitId] || !owner || placement?.side !== unit.side || unit.hp <= 0
         || (unit.unitKind !== undefined && unit.unitKind !== 'summon')) continue;
       const summoned: UnitState = { ...unit, unitKind: 'summon' };
       state = { ...state, units: { ...state.units, [summoned.unitId]: summoned },
@@ -414,6 +440,13 @@ export function applyEffectCommands(
         events.push({ ...envelope(command.source, command.parentEventId), phase: 'control-application', type: 'control-blocked',
           targetId: target.unitId, controlStatusId: command.instance.statusId,
           protectionStatusId: typedControlImmunity.statusId, blockReason: 'immunity' });
+        continue;
+      }
+      const ward = target.statuses.find(s=>resolveStatus?.(s.statusId)?.blocksStatusOnce?.(command.instance));
+      if (ward) {
+        consumeOneStatusStack(target,ward,command.source,command.parentEventId);
+        events.push({...envelope(command.source,command.parentEventId),phase:'control-application',type:'control-blocked',
+          targetId:target.unitId,controlStatusId:command.instance.statusId,protectionStatusId:ward.statusId,blockReason:'immunity'});
         continue;
       }
       const protection = target.statuses.find(status => Boolean(resolveStatus?.(status.statusId)?.controlProtection));
@@ -568,7 +601,7 @@ export function applyEffectCommands(
       const cured = calcCure({ cureValue: command.amount,
         cureStrengthRate: healer?.cureAttributes?.cureStrengthRate,
         equipCureStrengthRate: healer ? (healer.cureAttributes?.equipCureStrengthRate ?? 0)
-          + (modifyHealing?.equipmentStrength?.(healer, target) ?? 0) : undefined,
+          + (modifyHealing?.equipmentStrength?.(healer, target,state) ?? 0) : undefined,
         curedStrengthRate: target.cureAttributes?.curedStrengthRate,
         pvpCuredStrengthRate: target.cureAttributes?.pvpCuredStrengthRate,
         campCureRate: state.resources[target.side]?.campCureRate,
@@ -744,6 +777,13 @@ export function applyEffectCommands(
           blockReason: 'immunity' });
         continue;
       }
+      const ward = target.statuses.find(s=>resolveStatus?.(s.statusId)?.blocksStatusOnce?.(command.instance));
+      if (ward) {
+        consumeOneStatusStack(target,ward,command.source,command.parentEventId);
+        events.push({...envelope(command.source,command.parentEventId),phase:'effect-resolution',type:'status-application-blocked',
+          targetId:target.unitId,attemptedStatusId:command.instance.statusId,protectionStatusId:ward.statusId,blockReason:'immunity'});
+        continue;
+      }
       const allStatusBlocker = target.statuses.find(status => resolveStatus?.(status.statusId)?.preventsStatusApplications);
       if (allStatusBlocker) {
         events.push({ ...envelope(command.source, command.parentEventId), phase: 'effect-resolution', type: 'status-application-blocked',
@@ -841,7 +881,9 @@ export function applyEffectCommands(
           unitId: target.unitId, before, after: before, requestedAmount: delta, blockedByImmunity: true });
         continue;
       }
-      const after = Math.max(0, Math.min(100, before + delta));
+      const rate = delta > 0 ? target.statuses.reduce((factor,s) =>
+        typeof s.values?.actionAdvanceRate === 'number' ? Math.min(factor,Math.max(0,s.values.actionAdvanceRate)) : factor,1) : 1;
+      const after = Math.max(0, Math.min(100, before + delta * rate));
       updateUnit(target.unitId, current => ({ ...current, actionGauge: after, turnPos: after * 1.2 }));
       events.push({ ...envelope(command.source, command.parentEventId), phase: 'effect-resolution', type: 'action-gauge-changed',
         unitId: target.unitId, before, after, requestedAmount: delta });

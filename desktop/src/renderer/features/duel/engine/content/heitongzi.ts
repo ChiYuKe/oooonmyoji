@@ -48,7 +48,7 @@ export function registerHeitongzi(registry: ContentRegistry): void {
       const enemies = actor && context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (!actor || actor.hp <= 0 || actor.unitKind === 'summon' || !enemies?.length) return undefined;
       const skillId = (context.state.resources[actor.side]?.fire ?? 0) >= 3 ? heitongziIds.ultimate : heitongziIds.basic;
-      return { actorId: unitId, skillId, targetIds: enemies.map(unit => unit.unitId),
+      return { actorId: unitId, skillId, targetIds: skillId === heitongziIds.basic ? [enemies[0]!.unitId] : enemies.map(unit => unit.unitId),
         shape: skillId === heitongziIds.ultimate ? 'all-enemies' : 'single', targetRelation: 'enemy' };
     },
   };

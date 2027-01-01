@@ -67,7 +67,7 @@ export function createPhoenixFireDefinition(): HeroDefinition {
       if (!owner || owner.hp <= 0) return undefined;
       const enemies = context.getLivingUnits(owner.side === 'blue' ? 'red' : 'blue');
       if (!enemies.length) return undefined;
-      if (enemies.length > 1 && (context.state.resources[owner.side]?.fire ?? 0) >= 3)
+      if ((context.state.resources[owner.side]?.fire ?? 0) >= 3)
         return phoenixIntent(owner.unitId, phoenixFireIds.ultimate, enemies.map(enemy => enemy.unitId), 'all-enemies');
       return phoenixIntent(owner.unitId, phoenixFireIds.basic, [enemies[0]!.unitId], 'single');
     },

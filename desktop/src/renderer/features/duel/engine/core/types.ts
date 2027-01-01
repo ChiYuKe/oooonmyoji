@@ -187,7 +187,7 @@ export interface ActionIntent {
 export type BattleEvent =
   | (EventEnvelope & { type: 'battle-started' })
   | (EventEnvelope & { type: 'turn-started'; unitId: UnitId; scheduling?: 'extra-turn' })
-  | (EventEnvelope & { type: 'turn-ended'; unitId: UnitId; scheduling?: 'extra-turn' })
+  | (EventEnvelope & { type: 'turn-ended'; unitId: UnitId; scheduling?: 'extra-turn'; scheduledBy?: SourceRef })
   | (EventEnvelope & { type: 'turn-scheduled'; unitId: UnitId; scheduling: 'extra-turn'; selection: 'action-gauge' })
   | (EventEnvelope & { type: 'action-declared'; intent: ActionIntent; scheduling?: ActionScheduling; resourceCostWaived?: boolean })
   | (EventEnvelope & { type: 'action-ended'; actionKind: ActionKind; skillId: SkillId; soulTriggersAllowed: boolean;
@@ -265,7 +265,7 @@ export type EffectCommand =
   | { type: 'report-control-resisted'; source: SourceRef; targetId: UnitId; controlStatusId: StatusId; controlType: string; parentEventId?: string }
   | { type: 'report-status-resisted'; source: SourceRef; targetId: UnitId; statusId: StatusId; parentEventId?: string }
   | { type: 'revive'; source: SourceRef; targetId: UnitId; hp: number; parentEventId?: string }
-  | { type: 'summon-unit'; source: SourceRef; unit: UnitState; parentEventId?: string }
+  | { type: 'summon-unit'; source: SourceRef; unit: UnitState; placementTargetId?: UnitId; parentEventId?: string }
   | { type: 'dispel-statuses'; source: SourceRef; targetId: UnitId; statusIds?: readonly StatusId[]; instanceIds?: readonly string[]; maxCount?: number; filter?: 'debuff-or-control' | 'buff'; preferCategories?: readonly StatusCategory[]; parentEventId?: string }
   | { type: 'transfer-status'; source: SourceRef; fromTargetId: UnitId; toTargetId: UnitId; instanceId: string; parentEventId?: string }
   | { type: 'remove-statuses'; source: SourceRef; targetId: UnitId; statusIds: readonly StatusId[]; reason?: 'expired' | 'consumed' | 'replaced'; parentEventId?: string }

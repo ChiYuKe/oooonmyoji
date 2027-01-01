@@ -7,7 +7,7 @@ import type { ContentRegistry } from './registry';
 
 export const ebisuIds = {
   hero: 268, basic: '2681', passive: '2682', summon: '2683', flagBasic: '2684', flagAction: '2685',
-  flag: 'status.hero.268.flag', speedAura: 'status.hero.268.flag-speed', lowHealthSpeedAura: 'status.hero.268.flag-low-health-speed',
+  flag: 'status.hero.268.flag', immunity: 'status.hero.268.flag-immunity', speedAura: 'status.hero.268.flag-speed', lowHealthSpeedAura: 'status.hero.268.flag-low-health-speed',
 } as const;
 
 export function registerEbisu(registry: ContentRegistry): void {
@@ -17,12 +17,14 @@ export function registerEbisu(registry: ContentRegistry): void {
     sealable: false, durationOwner: 'permanent', refreshPolicy: 'replace' });
   registry.registerStatus({ id: ebisuIds.lowHealthSpeedAura, mechanicsCoverage: 'partial', category: 'buff', dispellable: false,
     sealable: false, durationOwner: 'permanent', refreshPolicy: 'replace' });
+  registry.registerStatus({id:ebisuIds.immunity,category:'other',mechanicsCoverage:'partial',dispellable:false,
+    sealable:false,durationOwner:'permanent',refreshPolicy:'keep',statusImmunity:'debuffs',controlProtection:'immune'});
   registry.registerHero(createEbisuDefinition());
 }
 
 function createEbisuDefinition(): HeroDefinition {
   const basicBase = createBasicAttackSkill(ebisuIds.basic, [1, 1.05, 1.1, 1.2, 1.25]);
-  const basic: SkillDefinition = { ...basicBase, execute(context, intent, parameters) {
+  const basic: SkillDefinition = { ...basicBase, canUse:(_,actor)=>actor.unitKind!=='summon', execute(context, intent, parameters) {
     const commands = [...basicBase.execute(context, intent, parameters)];
     const actor = context.getUnit(intent.actorId);
     if (actor && skillRank(actor, ebisuIds.basic) >= 5) {
@@ -44,13 +46,14 @@ function createEbisuDefinition(): HeroDefinition {
       const stats = context.getEffectiveStats(owner.unitId) ?? owner.stats;
       const rank = skillRank(owner, ebisuIds.summon);
       const unitId = `summon:ebisu:${owner.unitId}:${context.state.counters.action + 1}`;
-      // Direct skill text confirms 40% inheritance at base rank. Later inheritance values are runtime-only.
-      const hp = Math.max(1, stats.hp * .4);
-      const flag: UnitState = { unitId, heroId: ebisuIds.hero, displayName: '鲤鱼旗', unitKind: 'summon',
-        summonedByUnitId: owner.unitId, skillLevel: owner.skillLevel, ...(owner.skillLevels ? { skillLevels: owner.skillLevels } : {}),
-        side: owner.side, stats: { ...stats, hp, attack: 0, speed: stats.speed * (rank >= 4 ? 1.4 : 1) }, hp,
-        shield: 0, actionGauge: 0, statuses: [], resources: {} };
+      // Skill 2683 uses inheritance placeholders. Its catalog upgrade at level 3 raises HP to 60%.
+      const hp = Math.max(1, stats.hp * (rank>=3 ? .6:.4));
       const source = ebisuSource(ebisuIds.summon, owner.unitId);
+      const flag: UnitState = { unitId, heroId: ebisuIds.hero, displayName: '鲤鱼旗', unitKind: 'summon',
+        summonedByUnitId: owner.unitId, skillLevel: owner.skillLevel, skillLevels: { ...owner.skillLevels, [ebisuIds.summon]: rank },
+        side: owner.side, stats: { ...stats, hp, attack: 0, speed: stats.speed * 1.4 }, hp,
+        shield: 0, actionGauge: 0, statuses: [{ statusId:ebisuIds.immunity,instanceId:ebisuIds.immunity+':'+unitId,
+          source,stacks:1,duration:{kind:'permanent'} }], resources: {} };
       const commands: EffectCommand[] = [{ type: 'add-status', source, targetId: owner.unitId, instance: { instanceId: `${ebisuIds.flag}:${owner.unitId}`,
         statusId: ebisuIds.flag, source, stacks: 1, duration: { kind: 'permanent' }, values: { flagUnitId: unitId } } }];
       if (rank >= 4) for (const ally of context.getLivingUnits(owner.side).filter(unit => unit.unitKind !== 'summon')) {
@@ -60,7 +63,10 @@ function createEbisuDefinition(): HeroDefinition {
       commands.push({ type: 'summon-unit', source, unit: flag });
       return commands;
     } };
-  const flagAction: SkillDefinition = { id: ebisuIds.flagAction, actionKind: 'skill', target: 'all-allies', targetRelation: 'ally',
+  // 2685 describes the summon cast, not a second payment for the flag's autonomous turn.
+  const flagAction: SkillDefinition = { id: ebisuIds.flagAction,
+    canUse: (_,actor)=>actor.unitKind==='summon',
+    resolveResourceCost: ()=>({resourceId:'fire',amount:0}), actionKind: 'skill', target: 'all-allies', targetRelation: 'ally',
     levels: [{}, {}, {}, {}, {}], execute(context, intent) {
       const flag = context.getUnit(intent.actorId);
       if (!flag || flag.unitKind !== 'summon' || flag.heroId !== ebisuIds.hero) return [];
@@ -74,24 +80,25 @@ function createEbisuDefinition(): HeroDefinition {
         return context.isStatusDispellable(status.statusId) && (category === 'debuff' || category === 'control');
       }).map(status => ({ ally, status })));
       // Choose up to two status instances uniformly from the eligible team-wide pool.
-      for (let count = 0; count < 2 && candidates.length > 0; count++) {
+      for (let count = 0; skillRank(flag,ebisuIds.summon)>=2 && count < 2 && candidates.length > 0; count++) {
         const index = Math.min(candidates.length - 1, Math.floor(context.random() * candidates.length));
         const { ally, status } = candidates.splice(index, 1)[0]!;
         commands.push({ type: 'dispel-statuses', source, targetId: ally.unitId, instanceIds: [status.instanceId] });
       }
-      if (skillRank(owner, ebisuIds.summon) >= 5) commands.push({ type: 'change-resource', source,
+      if (skillRank(flag, ebisuIds.summon) >= 5) commands.push({ type: 'change-resource', source,
         side: owner.side, resourceId: 'fire', amount: 1 });
       return commands;
     } };
   const flagBasic = createBasicAttackSkill(ebisuIds.flagBasic, [1, 1.05, 1.1, 1.2, 1.25]);
+  flagBasic.canUse=(_,actor)=>actor.unitKind==='summon';
 
   return { id: ebisuIds.hero, skills: [basic, summon, flagBasic, flagAction], aiCoverage: 'partial', mechanicsCoverage: 'partial',
-    mechanicsCoverageNotes: ['赐福普攻倍率及五级鲤鱼旗推条、转祸为福受击回火（20%/25%/30%）、鲤鱼旗召唤/行动随机驱散/五级行动回火和友方行动前40%旗帜生命治疗已接入。技能四级起全队+20速度、生命比例低于30%时额外+30速度已建模；客户端技能行中的继承生命/速度等级参数引用仍缺具体数值，需录像或运行时参数表核实。'],
+    mechanicsCoverageNotes: ['赐福普攻倍率及五级鲤鱼旗推条、转祸为福受击回火（20%/25%/30%）、鲤鱼旗召唤/行动随机驱散/五级行动回火和友方行动前40%旗帜生命治疗已接入。技能四级起全队+20速度、生命比例低于30%时额外+30速度已建模；图鉴2683生命继承40%及三级60%、速度继承140%、免疫控制和减益已接入，防御继承待核。'],
     policy(context, unitId) {
       const actor = context.getUnit(unitId);
       if (!actor || actor.hp <= 0) return undefined;
       if (actor.unitKind === 'summon' && actor.heroId === ebisuIds.hero) return { actorId: unitId, skillId: ebisuIds.flagAction,
-        targetIds: context.getLivingUnits(actor.side).filter(ally => ally.unitKind !== 'summon').map(ally => ally.unitId),
+        targetIds: context.getLivingUnits(actor.side).map(ally => ally.unitId),
         shape: 'all-allies', targetRelation: 'ally' };
       if (actor.unitKind === 'summon') return undefined;
       const flag = findFlag(context, actor);

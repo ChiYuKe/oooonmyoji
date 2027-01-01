@@ -34,7 +34,7 @@ export function registerEmptyFaceAura(registry: ContentRegistry): void {
 
 export function createEmptyFaceAuraDefinition(): HeroDefinition {
   const basic: SkillDefinition = {
-    id: emptyFaceAuraIds.basic, target: 'single', targetRelation: 'enemy', levels: basicRatios.map(ratio => ({ ratio })),
+    id: emptyFaceAuraIds.basic, actionKind: 'basic', target: 'single', targetRelation: 'enemy', levels: basicRatios.map(ratio => ({ ratio })),
     execute(context, intent, parameters) {
       const actor = context.getUnit(intent.actorId), target = context.getUnit(intent.targetIds[0] ?? '');
       if (!actor || actor.hp <= 0 || actor.heroId !== emptyFaceAuraIds.hero || !target || target.hp <= 0 || target.side === actor.side) return [];

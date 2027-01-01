@@ -26,7 +26,7 @@ export function registerKidomaru(registry: ContentRegistry): void {
 }
 
 export function createKidomaruDefinition(): HeroDefinition {
-  const basic: SkillDefinition = { id: kidomaruIds.basic, target: 'single', targetRelation: 'enemy',
+  const basic: SkillDefinition = { id: kidomaruIds.basic, actionKind: 'basic', target: 'single', targetRelation: 'enemy',
     levels: basicRatios.map(ratio => ({ ratio })), execute(context, intent, params) {
       return twoHit(context, intent, params, kidomaruIds.basic, 2, Number(params.ratio ?? .5), true);
     } };
@@ -52,6 +52,20 @@ export function createKidomaruDefinition(): HeroDefinition {
       });
     } };
   return { id: kidomaruIds.hero, skills: [basic, ultimate, hunter], aiCoverage: 'partial', mechanicsCoverage: 'partial',
+    aiCoverageNotes: ['灰机式神AI：三技能选当前生命最高的敌人，普攻选生命比例最低者。'],
+    policy(context, actorId) {
+      const actor = context.getUnit(actorId);
+      if (!actor || actor.hp <= 0 || actor.unitKind === 'summon') return undefined;
+      const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
+      if (!enemies.length) return undefined;
+      const fire = context.state.resources[actor.side]?.fire ?? actor.resources.fire ?? 0;
+      if (fire >= 3) {
+        const target = enemies.reduce((a, b) => b.hp > a.hp ? b : a);
+        return { actorId, skillId: kidomaruIds.ultimate, shape: 'single', targetRelation: 'enemy', targetIds: [target.unitId] };
+      }
+      const target = enemies.reduce((a, b) => b.hp / Math.max(1, b.stats.hp) < a.hp / Math.max(1, a.stats.hp) ? b : a);
+      return { actorId, skillId: kidomaruIds.basic, shape: 'single', targetRelation: 'enemy', targetIds: [target.unitId] };
+    },
     initialize(context, unitId) {
       const actor = context.getUnit(unitId); if (!actor || skillRank(actor, kidomaruIds.ultimate) < 5) return [];
       const source = kidomaruSource(kidomaruIds.ultimate, unitId);

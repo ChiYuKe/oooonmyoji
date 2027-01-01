@@ -35,7 +35,7 @@ export function registerMoonChaser(registry: ContentRegistry): void {
 
 export function createMoonChaserDefinition(): HeroDefinition {
   const basic: SkillDefinition = {
-    id: moonChaserIds.basic,
+    id: moonChaserIds.basic, actionKind: 'basic',
     target: 'single',
     targetRelation: 'enemy',
     levels: basicRatios.map(ratio => ({ ratio })),

@@ -46,13 +46,7 @@ export function registerRainWoman(registry: ContentRegistry): void {
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (!enemies.length) return undefined;
       const target = lowestRatio(enemies);
-      const needsCleanse = allies.some(ally => ally.statuses.some(status => {
-        const category = context.getStatusCategory(status.statusId);
-        return category === 'control' || category === 'debuff';
-      }));
-      const enemyHasDispellableBuff = enemies.some(enemy => enemy.statuses.some(status =>
-        context.getStatusCategory(status.statusId) === 'buff' && context.isStatusDispellable(status.statusId)));
-      if ((context.state.resources[actor.side]?.fire ?? 0) >= 2 && (needsCleanse || enemyHasDispellableBuff)) {
+      if ((context.state.resources[actor.side]?.fire ?? 0) >= 2) {
         const allyTarget = lowestRatio(allies);
         const targetIds = [...new Set([allyTarget.unitId, ...allies.map(ally => ally.unitId), ...enemies.map(enemy => enemy.unitId)])];
         return { actorId: unitId, skillId: rainWomanIds.ultimate, targetIds, shape: 'multi', targetRelation: 'any' };

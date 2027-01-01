@@ -73,14 +73,21 @@ export function registerHuiyeji(registry: ContentRegistry): void {
       'action-end': { priority: 39, handle(context, event) { return finishAction(context, event); } },
       'action-selection': { priority: 39, handle(context, event) { return payRealmShortfall(context, event); } },
     },
+    initialize(context, unitId) {
+      const actor = context.getUnit(unitId);
+      if (!actor || actor.hp <= 0 || actor.unitKind === 'summon') return [];
+      const allies = context.getLivingUnits(actor.side);
+      if (allies.find(u => u.heroId === huiyejiIds.hero)?.unitId !== unitId) return [];
+      return ultimate.execute(context, huiyejiIntent(unitId, huiyejiIds.ultimate, allies.map(u => u.unitId)), {});
+    },
     policy(context, unitId) {
       const actor = context.getUnit(unitId);
       if (!actor || actor.hp <= 0 || actor.unitKind === 'summon') return undefined;
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (!enemies.length) return undefined;
       const fire = context.state.resources[actor.side]?.fire ?? 0;
-      const hasRealm = actor.statuses.some(status => status.statusId === huiyejiIds.realm);
-      if (fire >= (hasRealm ? 1 : 2))
+      const realm = actor.statuses.find(status => status.statusId === huiyejiIds.realm);
+      if ((!realm && fire >= 2) || (realm?.duration.kind === 'count' && realm.duration.remaining <= 1 && fire >= 1))
         return huiyejiIntent(actor.unitId, huiyejiIds.ultimate, context.getLivingUnits(actor.side).map(unit => unit.unitId));
       return huiyejiIntent(actor.unitId, huiyejiIds.basic, [enemies[0]!.unitId], 'single', 'enemy');
     },

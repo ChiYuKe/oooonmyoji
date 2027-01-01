@@ -106,6 +106,6 @@ function recoverFireAtZeroActionEnd(context: BattleContext, event: BattleEvent):
 
 function skillIndex(level: number): number { return Math.max(0, Math.min(4, Math.trunc(level) - 1)); }
 function gulonghuoIntent(actorId: string, skillId: string, targetId: string): ActionIntent {
-  return { actorId, skillId, targetIds: [targetId], shape: 'single', targetRelation: 'any' };
+  return { actorId, skillId, targetIds: [targetId], shape: 'single', targetRelation: skillId === gulonghuoIds.basic ? 'enemy' : 'any' };
 }
 function gulonghuoSource(id: string, unitId: string): SourceRef { return { kind: 'skill', id, unitId }; }

@@ -45,7 +45,7 @@ export function registerSamuraiSpirit(registry: ContentRegistry): void {
       if (!enemies.length) return undefined;
       const target = lowestRatio(enemies);
       const fire = context.state.resources[actor.side]?.fire ?? 0;
-      if (enemies.length >= 2 && fire >= 3) return { actorId: unitId, skillId: samuraiSpiritIds.ultimate,
+      if (fire >= 3) return { actorId: unitId, skillId: samuraiSpiritIds.ultimate,
         targetIds: enemies.map(enemy => enemy.unitId), shape: 'all-enemies', targetRelation: 'enemy' };
       return { actorId: unitId, skillId: samuraiSpiritIds.basic, targetIds: [target.unitId], shape: 'single', targetRelation: 'enemy' };
     },

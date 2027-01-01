@@ -72,7 +72,7 @@ export function registerHumanFacedTree(registry: ContentRegistry): void {
       if (!enemies.length) return;
       const fireCost = rank(actor, ultimate.id) >= 6 ? 2 : 3;
       if ((context.state.resources[actor.side]?.fire ?? 0) >= fireCost
-        && enemies.some(enemy => enemy.statuses.some(status => status.statusId === humanFacedTreeIds.flower && status.source.unitId === actor.unitId)))
+        && !enemies.some(enemy => enemy.statuses.some(status => status.statusId === humanFacedTreeIds.flower)))
         return { actorId: unitId, skillId: ultimate.id, targetIds: enemies.map(enemy => enemy.unitId), shape: 'all-enemies', targetRelation: 'enemy' };
       const target = enemies.slice().sort((a, b) => a.hp / Math.max(1, a.stats.hp) - b.hp / Math.max(1, b.stats.hp))[0]!;
       return { actorId: unitId, skillId: basic.id, targetIds: [target.unitId], shape: 'single', targetRelation: 'enemy' };

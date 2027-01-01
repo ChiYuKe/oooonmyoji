@@ -52,7 +52,7 @@ export function executeAction(
   const actor = initialState.units[intent.actorId];
   if (!actor || (actor.hp <= 0 && !isUnitFightingSpirit(actor))) return { accepted: false, failure: 'actor-dead', state: initialState, events: [] };
   if (isUnitBanished(actor)) return { accepted: false, failure: 'controlled', state: initialState, events: [] };
-  if (actor.statuses.some(status => runtime.resolveStatus?.(status.statusId)?.preventsAction)) {
+  if (actor.statuses.some(status => status.values?.timeStopped === true || runtime.resolveStatus?.(status.statusId)?.preventsAction)) {
     return { accepted: false, failure: 'controlled', state: initialState, events: [] };
   }
   if (runtime.scheduling === 'assist' && actor.statuses.some(status => runtime.resolveStatus?.(status.statusId)?.preventsAssist)) {
@@ -69,7 +69,8 @@ export function executeAction(
     return { accepted: false, failure: 'skill-unavailable', state: initialState, events: [] };
   const skillsSealed = actor.statuses.some(status => runtime.resolveStatus?.(status.statusId)?.preventsSkill);
   if (skillsSealed && skill.actionKind !== 'basic') {
-    const basic = hero.skills.find(candidate => candidate.actionKind === 'basic');
+    const basic = hero.skills.find(candidate => candidate.actionKind === 'basic'
+      && (!candidate.canUse || candidate.canUse(initialState,actor)));
     if (!basic) return { accepted: false, failure: 'controlled', state: initialState, events: [] };
     const opposingSide = actor.side === 'blue' ? 'red' : 'blue';
     const targetId = intent.targetIds.find(id => {
@@ -81,10 +82,10 @@ export function executeAction(
     resolvedIntent = { actorId: actor.unitId, skillId: basic.id, targetIds: [targetId], shape: basic.target,
       ...(basic.targetRelation ? { targetRelation: basic.targetRelation } : {}) };
   }
-  resolvedIntent = redirectProtectedDirectTarget(initialState, resolvedIntent, actor.side, registry);
+  resolvedIntent = redirectProtectedDirectTarget(initialState, resolvedIntent, actor.side, registry, random);
   const targetRelation = runtime.targetRelationOverride ?? skill.targetRelation;
   if (resolvedIntent.shape !== skill.target || (targetRelation && resolvedIntent.targetRelation !== targetRelation)
-    || !validTargets(initialState, resolvedIntent, targetRelation ?? resolvedIntent.targetRelation, skill.allowDefeatedTargets === true)) {
+    || !validTargets(initialState, resolvedIntent, targetRelation ?? resolvedIntent.targetRelation, skill.allowDefeatedTargets === true, skill.excludeSummonTargets)) {
     return { accepted: false, failure: 'invalid-target', state: initialState, events: [] };
   }
   const effectiveActionKind = resolvedIntent.kind ?? skill.actionKind ?? 'skill';
@@ -160,7 +161,7 @@ export function executeAction(
   const validatedActor = state.units[resolvedIntent.actorId];
   if (!validatedActor || (validatedActor.hp <= 0 && !isUnitFightingSpirit(validatedActor)))
     return { accepted: false, failure: 'actor-dead', state, events };
-  if (!validTargets(state, resolvedIntent, targetRelation ?? resolvedIntent.targetRelation, skill.allowDefeatedTargets === true))
+  if (!validTargets(state, resolvedIntent, targetRelation ?? resolvedIntent.targetRelation, skill.allowDefeatedTargets === true, skill.excludeSummonTargets))
     return { accepted: false, failure: 'invalid-target', state, events };
 
   const actionAdjustment = resolveActionAdjustment(state, validatedActor, skill, registry, runtime.scheduling);
@@ -212,6 +213,31 @@ export function executeAction(
   }
 
   const actionSkillLevel = skillRank(validatedActor, skill.id);
+  const stopId = skill.timeStopStatus?.(validatedActor, actionSkillLevel);
+  const resume: EffectCommand[] = [];
+  function applyWindow(commands: EffectCommand[], suffix: string) {
+    const result = applyEffectCommands(state, commands, 'effect-resolution', actionPrefix + suffix,
+      runtime.resolveStatus ?? (id => registry.getStatus(id)));
+    state = result.state;
+    for (const event of result.events) appendAndSettle(event);
+  }
+  if (stopId) {
+    const freeze: EffectCommand[] = [];
+    for (const t of Object.values(state.units)) {
+      if (t.hp <= 0 || t.unitId === actor.unitId || isUnitBanished(t)) continue;
+      const instanceId = stopId + ':' + actionPrefix + ':' + t.unitId;
+      freeze.push({ type: 'add-status', source, targetId: t.unitId, instance: {
+        instanceId, statusId: stopId, source, stacks: 1, duration: { kind: 'permanent' }, values: { timeStopped: true },
+      } });
+      resume.push({ type: 'remove-status-instances', source, targetId: t.unitId, instanceIds: [instanceId], reason: 'expired' });
+    }
+    applyWindow(freeze, '-stop');
+  }
+  function finishWindow() {
+    if (resume.length) applyWindow(resume, '-resume');
+    state = { ...state, activeActionScheduling: initialState.activeActionScheduling };
+    return { accepted: true as const, state, events, ...(exceeded ? { triggerBudget: exceeded } : {}) };
+  }
   const actionState = actionSkillLevel === validatedActor.skillLevel ? state : { ...state,
     units: { ...state.units, [validatedActor.unitId]: { ...validatedActor, skillLevel: actionSkillLevel } } };
   const row = battleSkillRow(skill.id, actionSkillLevel, validatedActor.awakeFilter,
@@ -261,25 +287,38 @@ export function executeAction(
       shape: resolvedIntent.shape,
       actionKind };
     appendAndSettle(attackStart);
-    if (exceeded) return { accepted: true, state, events, triggerBudget: exceeded };
+    if (exceeded) return finishWindow();
   }
   const attackHpBefore = new Map<string, number>((attackStart?.targetIds ?? []).map(targetId => [targetId, state.units[targetId]?.hp ?? 0]));
   const resolvedCommands = commands.map(command => command.type === 'deal-damage' && attackStart
     ? { ...command, parentEventId: command.parentEventId === actionEvent.eventId ? attackStart.eventId : command.parentEventId }
     : command);
   let resolvedIndex = 0;
-  for (const command of resolvedCommands) {
+  for (const original of resolvedCommands) {
+    let command = original;
+    if (original.type === 'deal-damage' && skill.redirectAfterDefeat && original.targetId === resolvedIntent.targetIds[0]
+      && (state.units[original.targetId]?.hp ?? 0) <= 0) {
+      const live = createBattleContext(state, random, id => registry.getStatus(id)?.category,
+        id => registry.getStatus(id)?.dispellable === true, () => false, runtime.modifyDamage, row);
+      const next = skill.redirectAfterDefeat(live, resolvedIntent, actionSkillLevel);
+      if (!next) continue;
+      command = { ...next, actionKind, parentEventId: original.parentEventId, amount: next.amount * damageMultiplier };
+      if (!attackHpBefore.has(next.targetId)) {
+        attackHpBefore.set(next.targetId, state.units[next.targetId]?.hp ?? 0);
+        state = { ...state, activeAttackTargetIds: [...attackHpBefore.keys()] };
+      }
+    }
     const resolution = applyEffectCommands(state, [command], 'effect-resolution', `${actionPrefix}-effect-${++resolvedIndex}`,
       runtime.resolveStatus, runtime.modifyDamage, runtime.interceptDamage, runtime.modifyHealing, runtime.modifyCriticalDamage,
       random);
     state = resolution.state;
     for (const event of resolution.events) appendAndSettle(event);
     resolveReactions();
-    if (exceeded) return { accepted: true, state, events, triggerBudget: exceeded };
+    if (exceeded) return finishWindow();
   }
   if (attackStart) {
     const hitEvents = events.filter((event): event is Extract<BattleEvent, { type: 'damage' }> => event.type === 'damage' && event.attackId === attackStart.attackId);
-    const targetHealthChanges = attackStart.targetIds.map(targetId => {
+    const targetHealthChanges = [...attackHpBefore.keys()].map(targetId => {
       const targetHits = hitEvents.filter(event => event.targetId === targetId);
       const defeatingHit = targetHits.filter(event => event.hpAfter === 0).at(-1);
       return { targetId, hpBefore: attackHpBefore.get(targetId) ?? 0, hpAfter: state.units[targetId]?.hp ?? 0,
@@ -321,14 +360,22 @@ export function executeAction(
     type: 'action-ended', skillId: skill.id, actionKind, intent,
     soulTriggersAllowed: skill.suppressSoulTriggers !== true, ...(runtime.scheduling ? { scheduling: runtime.scheduling } : {}) });
   resolveReactions();
-  state = { ...state, activeActionScheduling: initialState.activeActionScheduling };
-  return { accepted: true, state, events, ...(exceeded ? { triggerBudget: exceeded } : {}) };
+  return finishWindow();
 }
 
-function redirectProtectedDirectTarget(state: BattleState, intent: ActionIntent, actorSide: 'blue' | 'red', registry: ContentRegistry): ActionIntent {
+function redirectProtectedDirectTarget(state: BattleState, intent: ActionIntent, actorSide: 'blue' | 'red', registry: ContentRegistry, random: () => number): ActionIntent {
   if ((intent.shape !== 'single' && intent.shape !== 'multi') || intent.targetIds.length !== 1) return intent;
   const selected = state.units[intent.targetIds[0] ?? ''];
-  if (!selected || selected.side === actorSide || !selected.statuses.some(status => registry.getStatus(status.statusId)?.protectsFromDirectTargeting))
+  if (!selected || selected.side === actorSide || selected.hp <= 0 || isUnitBanished(selected)) return intent;
+  if (intent.shape === 'single' && selected.unitKind !== 'summon') {
+    for (const id of state.sides[selected.side]) {
+      const summon = state.units[id];
+      if (summon?.unitKind !== 'summon' || summon.hp <= 0 || isUnitBanished(summon)) continue;
+      if (registry.getHero(summon.heroId)?.interceptDirectCast?.(state,summon,random))
+        return { ...intent, targetIds: [id], ...(intent.selectedTargetId ? { selectedTargetId: id } : {}) };
+    }
+  }
+  if (!selected.statuses.some(status => registry.getStatus(status.statusId)?.protectsFromDirectTargeting))
     return intent;
   const candidates = state.sides[selected.side].map(id => state.units[id]).filter((unit): unit is NonNullable<typeof unit> =>
     Boolean(unit && unit.hp > 0 && !isUnitBanished(unit) && unit.unitId !== selected.unitId));
@@ -429,7 +476,7 @@ function skillRank(actor: NonNullable<BattleState['units'][string]>, skillId: st
   return Number.isFinite(level) ? Math.max(1, Math.min(6, Math.floor(level!))) : actor.skillLevel;
 }
 
-function validTargets(state: BattleState, intent: ActionIntent, targetRelation: ActionIntent['targetRelation'], allowDefeated: boolean): boolean {
+function validTargets(state: BattleState, intent: ActionIntent, targetRelation: ActionIntent['targetRelation'], allowDefeated: boolean, excludeSummons = false): boolean {
   const actor = state.units[intent.actorId];
   if (!actor || intent.targetIds.length === 0) return false;
   if (new Set(intent.targetIds).size !== intent.targetIds.length) return false;
@@ -446,7 +493,7 @@ function validTargets(state: BattleState, intent: ActionIntent, targetRelation: 
   }
   return intent.targetIds.every(targetId => {
     const target = state.units[targetId];
-    if (!target || (!allowDefeated && (target.hp <= 0 || isUnitBanished(target)))) return false;
+    if (!target || (excludeSummons && target.unitKind === 'summon') || (!allowDefeated && (target.hp <= 0 || isUnitBanished(target)))) return false;
     if (targetRelation === 'ally' && target.side !== actor.side) return false;
     if (targetRelation === 'enemy' && target.side === actor.side) return false;
     if (intent.shape === 'all-enemies') return target.side !== actor.side;

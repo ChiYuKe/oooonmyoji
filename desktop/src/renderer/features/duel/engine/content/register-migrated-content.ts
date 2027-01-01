@@ -1,3 +1,4 @@
+import { applyWikiTargets } from '../policies/wiki-targets';
 import { registerBaselineSouls } from './baseline-souls';
 import { registerPanelSouls } from './panel-souls';
 import { registerBellEmpress } from './bell-empress';
@@ -477,5 +478,6 @@ export function createMigratedContentRegistry(): ContentRegistry {
   registerPaintingFlowerBird(registry);
   registerSoulReaper(registry);
   registerGenericFallbackHeroes(registry);
+  for (const hero of registry.heroDefinitions()) applyWikiTargets(hero);
   return registry;
 }

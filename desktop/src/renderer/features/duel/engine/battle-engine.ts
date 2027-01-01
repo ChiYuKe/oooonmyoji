@@ -1,3 +1,4 @@
+import { battleSkillRow } from '../../../../shared/game-skill-data';
 /** Compatibility facade; every battle runs in the modular engine and reports content coverage. */
 import { soulCatalog } from '../../../../shared/soul-catalog-data';
 import { heroSkillsCatalog } from '../../../../shared/hero-skills-data';
@@ -118,7 +119,8 @@ function presentSample(result: BattleRunResult | undefined): { sampleLog: string
     const definition = migratedRegistry.getHero(heroId)?.skills.find(skill => skill.id === skillId);
     const skills = heroSkillsCatalog.heroes[heroId]?.skills ?? [];
     const skill = [...skills, ...skills.flatMap(item => item.extraSkills)].find(item => String(item.id) === skillId);
-    return { name: skill?.name, passive: definition?.actionKind === 'passive' || skill?.type === 4 };
+    const name = skill?.name ?? battleSkillRow(skillId,1)?.skill_name;
+    return { basic: definition?.actionKind === 'basic' || skill === skills[0] && !!skill, name: typeof name === 'string' ? name : undefined, passive: definition?.actionKind === 'passive' || skill?.type === 4 };
   }) : [];
   return { sampleLog: sampleLogEntries.map(entry => entry.text), sampleLogEntries };
 }

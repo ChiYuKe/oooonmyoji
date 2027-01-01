@@ -27,7 +27,7 @@ export function registerLuminousMoonChaser(registry: ContentRegistry): void {
 }
 
 export function createLuminousMoonChaserDefinition(): HeroDefinition {
-  const basic: SkillDefinition = { id: luminousMoonChaserIds.basic, target: 'single', targetRelation: 'enemy',
+  const basic: SkillDefinition = { id: luminousMoonChaserIds.basic, actionKind: 'basic', target: 'single', targetRelation: 'enemy',
     levels: basicRatios.map((ratio, level) => ({ ratio, pushChance: level === 4 ? .5 : 0 })), execute(context, intent, params) {
       const actor = context.getUnit(intent.actorId); const target = context.getUnit(intent.targetIds[0] ?? '');
       const atk = actor && context.getEffectiveStats(actor.unitId); const def = target && context.getEffectiveStats(target.unitId);

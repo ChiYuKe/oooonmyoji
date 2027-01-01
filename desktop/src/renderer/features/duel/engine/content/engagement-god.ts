@@ -91,6 +91,22 @@ export function createEngagementGodDefinition(): HeroDefinition {
       return commands;
     } };
   return { id: engagementGodIds.hero, skills: [basic, blessing], aiCoverage: 'partial', mechanicsCoverage: 'partial',
+    aiCoverageNotes: ['灰机式神AI：优先祝福暴击伤害最高的友方，暴伤相同按站位。'],
+    policy(context, actorId) {
+      const actor = context.getUnit(actorId);
+      if (!actor || actor.hp <= 0 || actor.unitKind === 'summon') return undefined;
+      const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
+      if (!enemies.length) return undefined;
+      const fire = context.state.resources[actor.side]?.fire ?? actor.resources.fire ?? 0;
+      if (fire >= 2) {
+        const allies = context.getLivingUnits(actor.side).filter(unit => unit.unitKind !== 'summon');
+        const crit = (unit: NonNullable<typeof actor>) => context.getEffectiveStats(unit.unitId)?.critDamage ?? unit.stats.critDamage;
+        const target = allies.reduce((a, b) => crit(b) > crit(a) ? b : a);
+        return { actorId, skillId: engagementGodIds.blessing, shape: 'single', targetRelation: 'ally', targetIds: [target.unitId] };
+      }
+      const target = enemies.reduce((a, b) => b.hp / Math.max(1, b.stats.hp) < a.hp / Math.max(1, a.stats.hp) ? b : a);
+      return { actorId, skillId: engagementGodIds.basic, shape: 'single', targetRelation: 'enemy', targetIds: [target.unitId] };
+    },
     initialize(context, unitId) {
       const owner = context.getUnit(unitId); if (!owner) return [];
       const commands: EffectCommand[] = [{ type: 'add-status', source: source(engagementGodIds.passive, unitId), targetId: unitId,

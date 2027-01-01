@@ -211,7 +211,7 @@ function reduceNet(context: BattleContext, actor: NonNullable<ReturnType<BattleC
         return Array.from({ length: 2 }, () => {
           const base = attack.attack * .49;
           const result = context.calculateDamage({ attack: attack.attack, defense: defense.defense,
-            defenseIgnore: effectiveDefenseIgnore(actor), ratio: .49, critChance: attack.crit,
+            defenseIgnore: effectiveDefenseIgnore(actor), ratio: .49, isRangeSkill: true, critChance: attack.crit,
             critDamage: attack.critDamage }, actor, target);
           return { targetId: target.unitId, amount: result.amount, ...(result.damageOptions ? { damageOptions: result.damageOptions } : {}),
             ...(result.isCritical ? { criticalBaseAmount: base, isCritical: true } : {}) };

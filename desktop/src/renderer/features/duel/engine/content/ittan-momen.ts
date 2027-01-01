@@ -106,7 +106,7 @@ export function registerIttanMomen(registry: ContentRegistry): void {
       const marked = findOwnedWrap(context, actor.unitId);
       const weak = enemies.slice().sort((left, right) => left.hp / Math.max(1, left.stats.hp) - right.hp / Math.max(1, right.stats.hp))[0]!;
       const fire = context.state.resources[actor.side]?.fire ?? 0;
-      if (fire >= 3) return { actorId: unitId, skillId: ultimate.id,
+      if (fire >= 3 && (marked || enemies.some(enemy => enemy.hp < enemy.stats.hp * .3))) return { actorId: unitId, skillId: ultimate.id,
         targetIds: [marked ? enemies.find(enemy => enemy.unitId !== marked.unitId)?.unitId ?? marked.unitId : weak.unitId],
         shape: 'single', targetRelation: 'enemy' };
       if (fire >= 1 && marked) return { actorId: unitId, skillId: bind.id,

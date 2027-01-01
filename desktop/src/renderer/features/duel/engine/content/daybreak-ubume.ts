@@ -1,3 +1,4 @@
+import { createWikiAttackHero } from './wiki-attacks';
 import type { HeroDefinition, SkillDefinition } from '../core/definitions';
 import type { ActionIntent, BattleContext, BattleEvent, EffectCommand, SourceRef, UnitState } from '../core/types';
 import { effectiveDefenseIgnore } from '../mechanics/stats';
@@ -34,7 +35,7 @@ export function registerDaybreakUbume(registry: ContentRegistry): void {
       commands.push(counterCommand(owner, counterSource, 0));
       return commands;
     } };
-  const definition: HeroDefinition = { id: daybreakUbumeIds.hero, skills: [basic], aiCoverage: 'partial', mechanicsCoverage: 'partial',
+  const definition: HeroDefinition = { ...createWikiAttackHero(daybreakUbumeIds.hero, basic)!, aiCoverage: 'partial', mechanicsCoverage: 'partial',
     mechanicsCoverageNotes: ['已接入墨风普攻等级倍率、战斗开始按已普攻2次处理、每3次普攻后的墨影剑光（未满级削弱30%）、全体攻击和所选目标追加三段攻击；回合开始获得2层羽授。墨影击败目标后剑气改打当前生命最高目标的击杀转火、羽授其他用途及多段中途目标死亡后的队列仍待帧核。'],
     initialize(context, unitId) {
       const owner = context.getUnit(unitId); if (!owner || owner.heroId !== daybreakUbumeIds.hero || owner.hp <= 0) return [];

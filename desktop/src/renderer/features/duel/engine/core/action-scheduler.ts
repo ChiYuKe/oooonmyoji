@@ -108,8 +108,12 @@ export interface BattleEnd {
 }
 
 export function checkBattleEnd(state: BattleState, actionLimit = 600): BattleEnd | undefined {
-  const blueLiving = state.sides.blue.some(unitId => (state.units[unitId]?.hp ?? 0) > 0 || isUnitFightingSpirit(state.units[unitId]));
-  const redLiving = state.sides.red.some(unitId => (state.units[unitId]?.hp ?? 0) > 0 || isUnitFightingSpirit(state.units[unitId]));
+  const livingFighter = (unitId: string) => {
+    const u = state.units[unitId];
+    return u && u.unitKind !== 'summon' && (u.hp > 0 || isUnitFightingSpirit(u));
+  };
+  const blueLiving = state.sides.blue.some(livingFighter);
+  const redLiving = state.sides.red.some(livingFighter);
   if (blueLiving && redLiving && state.counters.action < actionLimit) return undefined;
   const blueRemainingRatio = teamLifeRatio(state, 'blue');
   const redRemainingRatio = teamLifeRatio(state, 'red');
@@ -137,6 +141,6 @@ export function createBattleEndEvent(end: BattleEnd, state: BattleState, parentE
 function teamLifeRatio(state: BattleState, side: SideId): number {
   return state.sides[side].reduce((sum, unitId) => {
     const unit = state.units[unitId];
-    return unit ? sum + (isUnitFightingSpirit(unit) ? Number.EPSILON : Math.max(0, unit.hp) / Math.max(1, unit.stats.hp)) : sum;
+    return unit && unit.unitKind !== 'summon' ? sum + (isUnitFightingSpirit(unit) ? Number.EPSILON : Math.max(0, unit.hp) / Math.max(1, unit.stats.hp)) : sum;
   }, 0);
 }

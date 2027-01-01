@@ -1,5 +1,5 @@
 import type { HeroDefinition, SkillDefinition } from '../core/definitions';
-import type { ActionIntent, BattleContext, BattleEvent, BattleState, EffectCommand, SourceRef, StatusInstance } from '../core/types';
+import type { ActionIntent, BattleContext, BattleEvent, BattleState, UnitState, EffectCommand, SourceRef, StatusInstance } from '../core/types';
 import { attemptDebuff } from '../mechanics/control';
 import { effectiveDefenseIgnore, effectiveStats } from '../mechanics/stats';
 import { passivesEnabled } from '../core/passive-eligibility';
@@ -36,12 +36,12 @@ export function registerJinkougyou(registry: ContentRegistry): void {
     // 客户端 `[3914, 1]`「失神」：`indirectDmgType = 1` ⇒ 同样计入携带者的间接伤害层数。只有 lv1 + replace。
     indirectDamageLevel: 1 });
   registry.registerStatus({ id: jinkougyouIds.defenseRuin, mechanicsCoverage: 'partial', category: 'debuff', dispellable: false,
-    sealable: false, durationOwner: 'permanent', refreshPolicy: 'keep' });
+    sealable: false, durationOwner: 'permanent', refreshPolicy: 'add-stack', maxStacks: 5 });
   registry.registerHero(createJinkougyouDefinition());
 }
 
 export function createJinkougyouDefinition(): HeroDefinition {
-  const basic: SkillDefinition = { id: jinkougyouIds.basic, target: 'single', targetRelation: 'enemy',
+  const basic: SkillDefinition = { id: jinkougyouIds.basic, actionKind: 'basic', target: 'single', targetRelation: 'enemy',
     levels: basicRatios.map(ratio => ({ ratio })), execute(context, intent, params) {
       return directHit(context, intent.actorId, intent.targetIds[0] ?? '', jinkougyouIds.basic, Number(params.ratio ?? 1));
     } };
@@ -71,11 +71,9 @@ export function createJinkougyouDefinition(): HeroDefinition {
           ? currentField.duration.remaining + 1 : 4, owner: 'source-turn' } } });
       for (const targetId of intent.targetIds) {
         const target = context.getUnit(targetId); if (!target || target.hp <= 0 || target.side === actor.side) continue;
-        const amount = stats.attack * ratio * defenseGapMultiplier(actor, target, context.state);
-        commands.push({ type: 'lose-life', source, targetId: target.unitId, amount, lifeLossKind: 'indirect' });
+        commands.push(fragranceDamage(context,actor,target,source,ratio,true));
         if (currentField && target.unitKind !== 'summon') commands.push(...attemptDebuff(context, { source, targetId: target.unitId, statusId: jinkougyouIds.soulBinder,
-          baseChance: target.unitKind === 'monster' ? 1 : .4, duration: { kind: 'permanent' },
-          modifiers: soulBinderModifiers(fieldLevel(actor, currentField)) }));
+          baseChance: target.unitKind === 'monster' ? 1 : .4, duration: { kind: 'permanent' } }));
       }
       return commands;
     } };
@@ -83,7 +81,7 @@ export function createJinkougyouDefinition(): HeroDefinition {
   return { id: jinkougyouIds.hero, skills: [basic, field, wish], aiCoverage: 'verified',
     aiCoverageNotes: ['已按社区式神AI条目实现并用回归验证：未开启明香境时优先2技能，场地存在且鬼火足够时使用3技能；普攻优先选择生命比例低于20%或带有失神的敌人，否则按客户端自动目标函数从可选敌人中随机选择。'],
     mechanicsCoverage: 'partial',
-    mechanicsCoverageNotes: ['技能等级按各技能独立读取；二级明香境基础持续4回合，二级菩提愿额外延长1回合；3912四/五级技能自身费用为2火，3913菩提愿仍为3火；不把明香境旧等级描述作为全局减耗；缚魂香跨技能合层，三级明香境起每层降防由5%提升为10%，三层转化为失神和永久降低35%防御；明香境内菩提愿对怪物必中缚魂香；封印时已存在明香境仍控制AI选招，攻击被动挂香停止，主动施加的第三层缚魂香仍触发状态转换；特殊目标及客户端封印结算窗口仍待实机核验'],
+    mechanicsCoverageNotes: ['心香每次只新增一层，第五次友方回合末消耗并爆发；技能等级按各技能独立读取；二级明香境基础持续4回合，二级菩提愿额外延长1回合；3912四/五级技能自身费用为2火，3913菩提愿仍为3火；不把明香境旧等级描述作为全局减耗；缚魂香跨技能合层，三级明香境起每层降防由5%提升为10%，每次成功挂香永久降低基础防御，最多五层；每三层缚魂香转化为失神，降防保留；明香境内菩提愿对怪物必中缚魂香；封印时已存在明香境仍控制AI选招，攻击被动挂香停止，主动施加的第三层缚魂香仍触发状态转换；特殊目标及客户端封印结算窗口仍待实机核验'],
     initialize(context, unitId) {
       const actor = context.getUnit(unitId); if (!actor) return [];
       const sameSide = context.state.sides[actor.side].map(id => context.getUnit(id)).filter(unit => unit?.heroId === jinkougyouIds.hero);
@@ -127,6 +125,18 @@ export function createJinkougyouDefinition(): HeroDefinition {
     } };
 }
 
+function fragranceDamage(context: BattleContext, actor: Readonly<UnitState>, target: Readonly<UnitState>,
+  source: SourceRef, ratio: number, area: boolean): EffectCommand {
+  const stats=context.getEffectiveStats(actor.unitId) ?? actor.stats;
+  const hit=context.calculateDamage({attack:stats.attack,defense:(context.getEffectiveStats(target.unitId) ?? target.stats).defense,
+    defenseIgnore:effectiveDefenseIgnore(actor),ratio, // 明香境的防御差只在 modifyOutgoingDamage 中结算一次。
+    isRangeSkill:area,isIndirectDamage:true,critChance:stats.crit,critDamage:stats.critDamage},actor,target);
+  // The cast rolls soul binder separately. Indirect hits must not roll a second time.
+  return {type:'deal-damage',source,targetId:target.unitId,amount:hit.amount,isCritical:hit.isCritical,
+    damageKind:'indirect',suppressSoulTriggers:true,suppressTargetPassiveTriggers:true,suppressSourcePassiveTriggers:true,
+    ...(hit.damageOptions?{damageOptions:hit.damageOptions}:{})};
+}
+
 function directHit(context: BattleContext, actorId: string, targetId: string, skillId: string, ratio: number): EffectCommand[] {
   const actor = context.getUnit(actorId); const target = context.getUnit(targetId);
   const attack = actor && context.getEffectiveStats(actor.unitId); const defense = target && context.getEffectiveStats(target.unitId);
@@ -137,34 +147,42 @@ function directHit(context: BattleContext, actorId: string, targetId: string, sk
 }
 
 function applySoulBinder(context: BattleContext, event: BattleEvent): EffectCommand[] | undefined {
-  if (event.type !== 'damage' || !event.source.unitId) return;
+  if (event.type !== 'damage' || event.suppressSourcePassiveTriggers || event.damageKind==='indirect' || !event.source.unitId) return;
   const actor = context.getUnit(event.source.unitId); const target = context.getUnit(event.targetId);
   if (!actor || actor.heroId !== jinkougyouIds.hero || !hasUnique(actor) || !passivesEnabled(actor)
     || !target || target.hp <= 0 || target.side === actor.side || !fieldStatus(actor)) return;
   const source = jinkouSource(event.source.id, actor.unitId);
-  const field = fieldStatus(actor);
   return attemptDebuff(context, { source, targetId: target.unitId, statusId: jinkougyouIds.soulBinder, baseChance: .4,
-    duration: { kind: 'permanent' }, parentEventId: event.eventId,
-    modifiers: soulBinderModifiers(field ? fieldLevel(actor, field) : actor.skillLevel) });
+    duration: { kind: 'permanent' }, parentEventId: event.eventId });
 }
 
 function convertSoulBinder(context: BattleContext, event: BattleEvent): EffectCommand[] | undefined {
-  if (event.type !== 'status-added' || event.instance.statusId !== jinkougyouIds.soulBinder || event.instance.stacks < 3) return;
+  if (event.type === 'status-removed' && event.statusId === jinkougyouIds.soulBinder && event.reason === 'consumed') {
+    // Resolve after the third reduction, even if the target resists trance.
+    const owner = event.source.unitId && context.getUnit(event.source.unitId);
+    const target = context.getUnit(event.targetId);
+    if (owner && owner.heroId===jinkougyouIds.hero && target && target.hp>0)
+      return [fragranceDamage(context,owner,target,event.source,2.31,false)];
+    return;
+  }
+  if (event.type !== 'status-added' || event.instance.statusId !== jinkougyouIds.soulBinder) return;
   const target = context.getUnit(event.targetId); const ownerId = event.instance.source.unitId;
   const owner = ownerId && context.getUnit(ownerId);
   if (!target || !owner || !hasUnique(owner) || target.hp <= 0) return;
   const source = jinkouSource(event.instance.source.id, owner.unitId);
+  // DATA_BUFF 3913/3917: permanent defense loss and the three-hit counter have separate caps.
+  const field = fieldStatus(owner);
+  const rank = field ? fieldLevel(owner, field) : owner.skillLevels?.['3912'] ?? owner.skillLevel;
+  const ruin: EffectCommand = { type: 'add-status', source, targetId: target.unitId,
+    instance: makeStatus(jinkougyouIds.defenseRuin, target.unitId, source, { kind: 'permanent' },
+      {}, 1, soulBinderModifiers(rank)) };
+  if (event.instance.stacks < 3) return [ruin];
   const commands: EffectCommand[] = [
+    ruin,
     { type: 'remove-statuses', source, targetId: target.unitId, statusIds: [jinkougyouIds.soulBinder], reason: 'consumed' },
-    { type: 'lose-life', source, targetId: target.unitId,
-      amount: (context.getEffectiveStats(owner.unitId)?.attack ?? owner.stats.attack) * 2.31 * defenseGapMultiplier(owner, target, context.state),
-      lifeLossKind: 'indirect' },
     { type: 'add-status', source, targetId: target.unitId,
       instance: makeStatus(jinkougyouIds.trance, `${owner.unitId}:${target.unitId}`, source, { kind: 'permanent' }) },
   ];
-  if (!target.statuses.some(status => status.statusId === jinkougyouIds.defenseRuin)) commands.push({ type: 'add-status', source,
-    targetId: target.unitId, instance: makeStatus(jinkougyouIds.defenseRuin, `${owner.unitId}:${target.unitId}`, source,
-      { kind: 'permanent' }, {}, 1, [{ stat: 'defense', operation: 'percent', amount: -.35 }]) });
   return commands;
 }
 
@@ -181,11 +199,9 @@ function gainHeartFragrance(context: BattleContext, event: BattleEvent): EffectC
   const stacks = Math.min(5, (current?.stacks ?? 0) + 1);
   const source = jinkouSource(jinkougyouIds.fieldSkill, owner.unitId);
   const commands: EffectCommand[] = stacks < 5 ? [{ type: 'add-status', source, targetId: owner.unitId,
-    instance: makeStatus(jinkougyouIds.heartFragrance, owner.unitId, source, { kind: 'permanent' }, {}, stacks) }]
+    instance: makeStatus(jinkougyouIds.heartFragrance, owner.unitId, source, { kind: 'permanent' }, {}, 1) }]
     : [{ type: 'remove-statuses', source, targetId: owner.unitId, statusIds: [jinkougyouIds.heartFragrance], reason: 'consumed' },
-      ...context.getLivingUnits(owner.side === 'blue' ? 'red' : 'blue').map(target => ({ type: 'lose-life' as const, source,
-        targetId: target.unitId, amount: (context.getEffectiveStats(owner.unitId)?.attack ?? owner.stats.attack) * .43,
-        lifeLossKind: 'indirect' as const }))];
+      ...context.getLivingUnits(owner.side === 'blue' ? 'red' : 'blue').map(target=>fragranceDamage(context,owner,target,source,.43,true))];
   return commands;
 }
 

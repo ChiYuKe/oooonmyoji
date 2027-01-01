@@ -18,13 +18,12 @@ for (const variant of variants) {
         || (context.state.resources[actor.side]?.fire ?? 0) < 1) return undefined;
       return { actorId: actor.unitId, skillId: '3316', targetIds: [actor.unitId], shape: 'self', targetRelation: 'ally' };
     };
-    if (variant === 'without-extra-first-skill-gauge')
-      registry.getHero(356).handlers['action-end'].handle = () => [];
-    if (variant === 'halberd-without-shield-entity-multiplier') {
+    if (variant !== 'without-extra-first-skill-gauge') require('./duel-14pm-legacy-gauge.cjs')(registry);
+    if (variant !== 'halberd-without-shield-entity-multiplier') {
       const skill = registry.getHero(356).skills.find(skill => skill.id === '3563');
       const execute = skill.execute;
       skill.execute = (...args) => execute(...args).map(command => command.type === 'summon-unit'
-        ? { ...command, unit: { ...command.unit, shieldEntity: false } } : command);
+        ? { ...command, unit: { ...command.unit, shieldEntity: true } } : command);
     }
     const result = runBattle(createBattleState(input), registry, { seed: 1, sampleIndex, actionLimit: 600 });
     const actions = result.events.filter(e => e.type === 'action-declared');

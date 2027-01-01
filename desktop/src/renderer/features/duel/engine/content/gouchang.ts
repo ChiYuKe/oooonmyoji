@@ -29,7 +29,7 @@ export function registerGouchang(registry: ContentRegistry): void {
 
 export function createGouchangDefinition(): HeroDefinition {
   const basic: SkillDefinition = {
-    id: gouchangIds.basic, target: 'single', targetRelation: 'enemy',
+    id: gouchangIds.basic, actionKind: 'basic', target: 'single', targetRelation: 'enemy',
     levels: basicRatios.map(ratio => ({ ratio })),
     execute(context, intent, parameters) {
       const actor = context.getUnit(intent.actorId);

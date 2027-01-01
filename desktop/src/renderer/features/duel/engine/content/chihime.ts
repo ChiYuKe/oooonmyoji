@@ -1,3 +1,4 @@
+import { battleSkillRow, skillNumber } from '../../../../../shared/game-skill-data';
 import type { HeroDefinition, SkillDefinition, StatusDefinition } from '../core/definitions';
 import type { EffectCommand, SourceRef, UnitState } from '../core/types';
 import { passivesEnabled } from '../core/passive-eligibility';
@@ -16,7 +17,21 @@ export const chihimeIds = { hero: 356, basic: '3561', dream: '3562', summon: '35
 export function registerChihime(registry: ContentRegistry): void {
   const halberd: StatusDefinition = { id: chihimeIds.halberd, mechanicsCoverage: 'partial', category: 'other',
     dispellable: false, sealable: false, durationOwner: 'permanent', refreshPolicy: 'keep' };
-  registry.registerStatus(halberd);
+  // The deployed summon restores HP independently of the damaged unit's passive.
+  // The summon and its owner share heroId 356, so a hero hit hook incorrectly
+  // skipped both for indirect damage while still restoring other allies.
+  registry.registerStatus({ ...halberd, handlers: {
+      hit: { priority: 125, handle(context, event) {
+        if (event.type !== 'damage' || event.hpLost <= 0) return;
+        const target = context.getUnit(event.targetId);
+        if (!target || target.hp <= 0) return;
+        const owners = context.getLivingUnits(target.side).filter(unit => unit.heroId === chihimeIds.hero
+          && unit.unitKind !== 'summon' && isHalberdActive(context, unit));
+        return owners.map(owner => ({ type: 'restore-health' as const,
+          source: { kind: 'skill' as const, id: chihimeIds.summon, unitId: owner.unitId },
+          targetId: target.unitId, amount: event.hpLost * (target.unitId === owner.unitId ? .5 : .3), parentEventId: event.eventId }));
+      } },
+  } });
   registry.registerStatus({ id: chihimeIds.halberdImmunity, mechanicsCoverage: 'partial', category: 'buff', dispellable: false,
     sealable: false, durationOwner: 'permanent', refreshPolicy: 'keep', controlProtection: 'immune' });
   registry.registerStatus({ id: chihimeIds.halberdProtection, mechanicsCoverage: 'partial', category: 'buff', dispellable: false,
@@ -65,6 +80,8 @@ function createChihimeDefinition(): HeroDefinition {
       const actor = context.getUnit(intent.actorId); if (!actor) return [];
       const source = { kind: 'skill' as const, id: chihimeIds.summon, unitId: actor.unitId };
       const stats = context.getEffectiveStats(actor.unitId) ?? actor.stats;
+      const row = battleSkillRow(3563, skillRank(actor, chihimeIds.summon), actor.awakeFilter);
+      const hp = Math.max(1, stats.attack * (skillNumber(row, 'param1') ?? 5.5));
       const summonId = `summon:chihime:${actor.unitId}:${context.state.counters.action + 1}`;
       const damageReduction = Number(parameters.damageReduction ?? 0);
       const protection: EffectCommand = { type: 'add-status', source, targetId: actor.unitId, instance: {
@@ -74,11 +91,11 @@ function createChihimeDefinition(): HeroDefinition {
           amount: -damageReduction }] } : {}) } };
       const summon: UnitState = { unitId: summonId, heroId: chihimeIds.hero, displayName: '海原贝戟',
         unitKind: 'summon', summonedByUnitId: actor.unitId,
-        // 海原贝戟是"护盾实体"：客户端 AOE 打它时按 AOE_SKILL_TO_SHIELD_DMG_RATE=2.5 增伤
-        // （calcRawAttackDmg.txt:2104-2180；helpers.isShieldEntity 的判据尚未反汇编，此处按语义标记）。
-        shieldEntity: true,
+        // 3563 is a separate summon. No exported shield-entity flag was found.
+        // Compare the alternative 2.5x AoE rule via duel-14pm-branches.cjs --shield.
+        shieldEntity: false,
         skillLevel: actor.skillLevel, ...(actor.skillLevels ? { skillLevels: actor.skillLevels } : {}), side: actor.side,
-        stats: { ...stats, hp: Math.max(1, stats.attack * 5.5), attack: 0, speed: 0 }, hp: Math.max(1, stats.attack * 5.5),
+        stats: { ...stats, hp, attack: 0, speed: 0 }, hp,
         shield: 0, actionGauge: 0, statuses: [{ instanceId: `${chihimeIds.halberdProtection}:${summonId}`,
           statusId: chihimeIds.halberdProtection, source, stacks: 1, duration: { kind: 'permanent' },
           ...(damageReduction > 0 ? { modifiers: [{ stat: 'damageTaken' as const, operation: 'percent' as const,
@@ -101,38 +118,16 @@ function createChihimeDefinition(): HeroDefinition {
     if (halberdUnit) return [...attack, { type: 'lose-life', source, targetId: halberdUnit.unitId, amount: halberdUnit.hp }];
     return [...attack, ...returnHalberd(actor, source)];
   }, canUse: (state, actor) => hasHalberdInState(state, actor) };
+  // The stationary halberd shares a hero ID, never the owner's actions.
+  for (const skill of [basic, dream, summon, release]) {
+    const available = skill.canUse;
+    skill.canUse = (state, actor) => actor.unitKind !== 'summon' && (!available || available(state, actor));
+  }
   return { id: chihimeIds.hero, skills: [basic, dream, summon, release], aiCoverage: 'partial',
-    aiCoverageNotes: ['技能选择分支有模拟回归；但当前社区AI页称2技能优先选攻击最高友方，而客户端技能行3562及技能定义将汐梦建模为敌方单体伤害，二者冲突。现保留合法敌方随机回退，不据此宣称汐梦目标AI已验证；普攻低血优先与召戟/收戟分支仍按现有依据处理。'],
+    aiCoverageNotes: ['灰机式神AI：汐梦选当前生命值最高的敌方，普攻优先低于20%血线的敌人。满层拔戟的召唤位条件仍待确认。'],
     mechanicsCoverage: 'partial',
-    mechanicsCoverageNotes: ['已按客户端行接入千汐等级倍率/五级普攻叠潮声、汐梦2火伤害与敌方非召唤回合末推千姬10%行动条/扣敌方3火/五级敌方行动后鬼火为0时深度冰冻及速度-20、海潮入梦召戟/5.5倍攻击生命/继承防御/二级起千姬与海原贝戟各30%减伤/三级起耗火必叠潮声/四级持戟免控放逐/五级召唤初始3层、海原贝戟免疫控制和减益、友方受击恢复30%而千姬自身50%、敌方施术每场首次推条30%、七层潮声返3火并永久给全队15%增伤至5层、永生之汐2火并按120%基础倍率、每层悲歌增加100%（1至5层为220%至620%）造成伤害及收戟。汐梦附带10%拉条属于主动技能效果，不受被动封印影响；14点场1909–2023帧队列及行动顺序提供实机依据，其余被动封印判断仍保留。召唤与收戟技能状态互斥。回归已锁定海原贝戟致命命中后不再作为在场治疗源、阵亡事件清理持戟并恢复免控；此为模拟事件链验证，客户端的致命伤害/恢复精确时序仍无清晰录像证据。汐梦控制命中时窗、AI选择与御魂插入顺序、完整放逐移出与返回流程尚待帧核或引擎建模。'],
+    mechanicsCoverageNotes: ['已按客户端行接入千汐等级倍率/五级普攻叠潮声、汐梦2火伤害与敌方非召唤回合末推千姬10%行动条/扣敌方3火/五级敌方行动后鬼火为0时深度冰冻及速度-20、海潮入梦召戟/暂按普通召唤物承伤，千姬被动封印不阻断在场贝戟叠潮声/5.5倍攻击生命/继承防御/二级起千姬与海原贝戟各30%减伤/三级起耗火必叠潮声/四级持戟免控放逐/五级召唤初始3层、海原贝戟免疫控制和减益、友方受击恢复30%而千姬自身50%、七层潮声返3火并永久给全队15%增伤至5层、永生之汐2火并按120%基础倍率、每层悲歌增加100%（1至5层为220%至620%）造成伤害及收戟。汐梦附带10%拉条属于主动技能效果，不受被动封印影响；14点场1909–2023帧队列及行动顺序提供实机依据，1745帧封印结界内仍可见1224受伤与367恢复，贝戟在场恢复不检查主人被动封印。3562 仅在敌方非召唤物回合末推进10%，旧版额外30%推条缺少客户端依据，仅用于对照。召唤与收戟技能状态互斥。回归已锁定海原贝戟致命命中后不再作为在场治疗源、阵亡事件清理持戟并恢复免控；此为模拟事件链验证，客户端的致命伤害/恢复精确时序仍无清晰录像证据。汐梦控制命中时窗、AI选择与御魂插入顺序、完整放逐移出与返回流程尚待帧核或引擎建模。'],
     handlers: {
-      'action-end': { priority: 85, handle(context, event) {
-        if (event.type !== 'action-ended' || event.actionKind !== 'skill' || !event.source.unitId) return;
-        const enemy = context.getUnit(event.source.unitId);
-        if (!enemy) return;
-        const allies = context.getLivingUnits(enemy.side === 'blue' ? 'red' : 'blue')
-          .filter(unit => unit.heroId === chihimeIds.hero && passivesEnabled(unit) && isHalberdActive(context, unit)
-            && !unit.statuses.some(status => status.statusId === chihimeIds.enemySkillGaugeTriggered));
-        return allies.flatMap(chihime => {
-          const source = { kind: 'skill' as const, id: chihimeIds.summon, unitId: chihime.unitId };
-          return [
-            { type: 'add-status' as const, source, targetId: chihime.unitId, parentEventId: event.eventId,
-              instance: { instanceId: `${chihimeIds.enemySkillGaugeTriggered}:${chihime.unitId}`,
-                statusId: chihimeIds.enemySkillGaugeTriggered, source, stacks: 1, duration: { kind: 'permanent' } } },
-            { type: 'change-action-gauge' as const, source, targetId: chihime.unitId, amount: 30, parentEventId: event.eventId },
-          ];
-        });
-      } },
-      hit: { priority: 125, handle(context, event) {
-        if (event.type !== 'damage' || event.hpLost <= 0) return;
-        const target = context.getUnit(event.targetId);
-        if (!target || target.hp <= 0) return;
-        const owners = context.getLivingUnits(target.side).filter(unit => unit.heroId === chihimeIds.hero
-          && passivesEnabled(unit) && isHalberdActive(context, unit));
-        return owners.map(owner => ({ type: 'restore-health' as const,
-          source: { kind: 'skill' as const, id: chihimeIds.summon, unitId: owner.unitId },
-          targetId: target.unitId, amount: event.hpLost * (target.unitId === owner.unitId ? .5 : .3), parentEventId: event.eventId }));
-      } },
       'unit-defeated': { priority: 125, handle(context, event) {
         if (event.type !== 'unit-defeated') return;
         const summon = context.getUnit(event.unitId);
@@ -147,8 +142,10 @@ function createChihimeDefinition(): HeroDefinition {
         if (event.type !== 'resource-changed' || event.resourceId !== 'fire' || event.before <= event.after) return;
         const payer = event.source.unitId ? context.getUnit(event.source.unitId) : undefined;
         if (!payer || payer.side !== event.side) return;
+        // 3563 grants tide to the deployed halberd on allied fire payment.
+        // The owner's passive seal does not remove the summon or its 3563 stacks.
         const chihimes = context.getLivingUnits(event.side).filter(unit => unit.heroId === chihimeIds.hero
-          && unit.unitKind !== 'summon' && passivesEnabled(unit) && findHalberd(context, unit));
+          && unit.unitKind !== 'summon' && findHalberd(context, unit));
         return chihimes.flatMap(chihime => {
           const halberdUnit = findHalberd(context, chihime);
           if (!halberdUnit) return [];
@@ -224,8 +221,7 @@ function createChihimeDefinition(): HeroDefinition {
       if (teamTideStacks >= 5 && (context.state.resources[actor.side]?.fire ?? 0) >= 2)
         return lineupIntent(unitId, chihimeIds.release, enemies.map(enemy => enemy.unitId), 'all-enemies');
       if ((context.state.resources[actor.side]?.fire ?? 0) >= 2) {
-        // The community AI gives no target preference for 汐梦; client auto mode randomly picks a legal target.
-        const target = enemies[Math.min(enemies.length - 1, Math.floor(context.random() * enemies.length))]!;
+        const target = enemies.reduce((a, b) => b.hp > a.hp ? b : a);
         return lineupIntent(unitId, chihimeIds.dream, [target.unitId], 'single');
       }
       const target = lowHealthPriorityTarget(context, enemies, .2)!;

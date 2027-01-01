@@ -79,7 +79,7 @@ export function createCatManagerDefinition(): HeroDefinition {
 
   return {
     id: catManagerIds.hero, skills: [basic, ride, ultimate], aiCoverage: 'partial', mechanicsCoverage: 'partial',
-    aiCoverageNotes: ['鬼火不少于3时对优先目标使用猫猫乱斗；否则未骑乘且鬼火不少于2时使用猫合战；其余普攻。客户端官方选招策略未完整提取。'],
+    aiCoverageNotes: ['未骑乘且鬼火不少于2时优先猫合战，已骑乘且有3火时使用猫猫乱斗；其余普攻。客户端官方选招策略未完整提取。'],
     mechanicsCoverageNotes: ['已接入猫猫召来普攻倍率与黑猫减火/白猫追加40%伤害/茶茶击退20%行动条；猫合战消耗2火，骑乘2个自身回合并提高20速度，觉醒后追加40%效果抵抗；猫猫乱斗消耗3火、5段按等级倍率，骑乘时每段额外呼唤一只猫。猫种类抽选按三类等概率处理；召唤表现、满级技能行分支、猫效果的暴击/抵抗及多段鬼火顺序仍需帧核。'],
     policy(context, actorId) {
       const actor = context.getUnit(actorId);
@@ -89,7 +89,7 @@ export function createCatManagerDefinition(): HeroDefinition {
       const target = [...enemies].sort((left, right) => left.hp / Math.max(1, left.stats.hp)
         - right.hp / Math.max(1, right.stats.hp))[0]!;
       const fire = context.state.resources[actor.side]?.fire ?? actor.resources.fire ?? 0;
-      const skillId = fire >= 3 ? catManagerIds.ultimate : fire >= 2 && !hasRide(actor) ? catManagerIds.ride : catManagerIds.basic;
+      const skillId = fire >= 2 && !hasRide(actor) ? catManagerIds.ride : fire >= 3 ? catManagerIds.ultimate : catManagerIds.basic;
       return { actorId, skillId, targetIds: skillId === catManagerIds.ride ? [actorId] : [target.unitId],
         shape: skillId === catManagerIds.ride ? 'self' : 'single', targetRelation: skillId === catManagerIds.ride ? 'ally' : 'enemy' };
     },

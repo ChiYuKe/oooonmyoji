@@ -38,7 +38,7 @@ export function registerHearingSeaGoldfish(registry: ContentRegistry): void {
 }
 
 export function createHearingSeaGoldfishDefinition(): HeroDefinition {
-  const basic: SkillDefinition = { id: hearingSeaGoldfishIds.basic, target: 'single', targetRelation: 'enemy',
+  const basic: SkillDefinition = { id: hearingSeaGoldfishIds.basic, actionKind: 'basic', target: 'single', targetRelation: 'enemy',
     levels: basicRatios.map(ratio => ({ ratio })), execute(context, intent, params) {
       const owner = context.getUnit(intent.actorId); const target = context.getUnit(intent.targetIds[0] ?? '');
       if (!owner || !target) return [];

@@ -52,12 +52,12 @@ export function registerUglyWoman(registry: ContentRegistry): void {
       const tetherInstanceId = `${uglyWomanIds.tether}:${puppetId}`;
       const maxHp = Math.max(1, targetStats.hp * Number(parameters.hpRatio ?? .1));
       const puppet: UnitState = { unitId: puppetId, heroId: uglyWomanIds.hero, unitKind: 'summon', summonedByUnitId: owner.unitId,
-        skillLevel: owner.skillLevel, side: owner.side,
-        stats: { ...owner.stats, hp: maxHp, attack: 0, defense: targetStats.defense * .5, speed: 1 },
+        skillLevel: owner.skillLevel, side: target.side, displayName: '诅咒草人',
+        stats: { ...owner.stats, hp: maxHp, attack: 0, defense: targetStats.defense * .5, speed: 0 },
         hp: maxHp, shield: 0, actionGauge: 0, statuses: [{ instanceId: `${uglyWomanIds.scarecrow}:${puppetId}`,
           statusId: uglyWomanIds.scarecrow, source, stacks: 1, duration: { kind: 'permanent' },
           values: { tetherTargetId: target.unitId, tetherInstanceId } }], resources: {} };
-      const previousPuppets = context.getLivingUnits(owner.side).filter(unit => unit.unitKind === 'summon'
+      const previousPuppets = context.getLivingUnits(target.side).filter(unit => unit.unitKind === 'summon'
         && unit.heroId === uglyWomanIds.hero && unit.summonedByUnitId === owner.unitId);
       return [
         ...previousPuppets.map(previous => ({ type: 'lose-life' as const, source, targetId: previous.unitId,
@@ -65,7 +65,7 @@ export function registerUglyWoman(registry: ContentRegistry): void {
         { type: 'add-status', source, targetId: target.unitId, instance: { instanceId: tetherInstanceId,
           statusId: uglyWomanIds.tether, source, stacks: 1,
           duration: { kind: 'count', remaining: 3, owner: 'target-turn' }, values: { puppetId } } },
-        { type: 'summon-unit', source, unit: puppet },
+        { type: 'summon-unit', source, unit: puppet, placementTargetId: target.unitId },
       ];
     },
   };
@@ -73,6 +73,7 @@ export function registerUglyWoman(registry: ContentRegistry): void {
   const definition: HeroDefinition = {
     id: uglyWomanIds.hero,
     skills: [basic, scarecrow],
+    mechanicsCoverageNotes: ['草人位于连接目标一方，继承目标10%至30%生命及50%防御，不参与自然跑条。传导与特殊护盾的先后顺序待核。'],
     aiCoverage: 'partial',
     mechanicsCoverage: 'partial',
     policy(context: BattleContext, unitId: string): ActionIntent | undefined {
@@ -81,12 +82,14 @@ export function registerUglyWoman(registry: ContentRegistry): void {
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (enemies.length === 0) return undefined;
       const availableFire = context.state.resources[actor.side]?.fire ?? 0;
-      const hasPuppet = context.getLivingUnits(actor.side).some(unit => unit.unitKind === 'summon'
+      const hasPuppet = enemies.some(unit => unit.unitKind === 'summon'
         && unit.heroId === uglyWomanIds.hero && unit.summonedByUnitId === actor.unitId);
-      const target = availableFire >= 2 && !hasPuppet
-        ? enemies.slice().sort((left, right) => right.hp - left.hp)[0]!
+      const eligible = enemies.filter(t=>t.unitKind!=='summon');
+      const cast = availableFire>=2 && !hasPuppet && eligible.length>0;
+      const target = cast
+        ? eligible.slice().sort((left, right) => right.hp - left.hp)[0]!
         : enemies.slice().sort((left, right) => left.hp / Math.max(1, left.stats.hp) - right.hp / Math.max(1, right.stats.hp))[0]!;
-      return { actorId: actor.unitId, skillId: availableFire >= 2 && !hasPuppet ? uglyWomanIds.scarecrowSkill : uglyWomanIds.basic,
+      return { actorId: actor.unitId, skillId: cast ? uglyWomanIds.scarecrowSkill : uglyWomanIds.basic,
         targetIds: [target.unitId], shape: 'single', targetRelation: 'enemy' };
     },
     handlers: {
@@ -138,6 +141,10 @@ function expireTether(context: BattleContext, event: BattleEvent): EffectCommand
 function removeTetherAfterPuppetDeath(context: BattleContext, event: BattleEvent): EffectCommand[] | undefined {
   if (event.type !== 'unit-defeated') return;
   const puppet = context.getUnit(event.unitId);
+  const tether = puppet?.statuses.find(status=>status.statusId===uglyWomanIds.tether);
+  const linked = tether?.values?.puppetId;
+  if (tether && typeof linked==='string' && context.getUnit(linked)?.hp)
+    return [{type:'lose-life',source:tether.source,targetId:linked,amount:context.getUnit(linked)!.hp,parentEventId:event.eventId}];
   const marker = puppet?.statuses.find(status => status.statusId === uglyWomanIds.scarecrow);
   const targetId = marker?.values?.tetherTargetId;
   const tetherInstanceId = marker?.values?.tetherInstanceId;

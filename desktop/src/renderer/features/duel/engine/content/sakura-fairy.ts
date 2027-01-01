@@ -54,6 +54,27 @@ export function createSakuraFairyDefinition(): HeroDefinition {
 
   return {
     id: sakuraFairyIds.hero, skills: [basic, revive, ultimate], aiCoverage: 'partial', mechanicsCoverage: 'partial',
+    aiCoverageNotes: ['灰机式神AI：有队友且任一友方低于70%时优先复苏之舞，已有舞或独存时选三技能。'],
+    policy(context, actorId) {
+      const actor = context.getUnit(actorId);
+      if (!actor || actor.hp <= 0 || actor.unitKind === 'summon') return undefined;
+      const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
+      if (!enemies.length) return undefined;
+      const fire = context.state.resources[actor.side]?.fire ?? actor.resources.fire ?? 0;
+      const reviveCost = skillNumber(skillRow(actor, sakuraFairyIds.revive), 'consumeVal') ?? 3;
+      if (fire >= reviveCost) {
+        const allies = context.getLivingUnits(actor.side).filter(unit => unit.unitKind !== 'summon');
+        if (allies.length > 1 && allies.some(unit => unit.hp < unit.stats.hp * .7)
+          && !actor.statuses.some(status => status.statusId === sakuraFairyIds.dance))
+          return { actorId, skillId: sakuraFairyIds.revive, shape: 'self', targetRelation: 'ally', targetIds: [actorId] };
+      }
+      if (fire >= 3) {
+        return { actorId, skillId: sakuraFairyIds.ultimate, shape: 'all-enemies', targetRelation: 'enemy',
+          targetIds: enemies.map(unit => unit.unitId) };
+      }
+      const target = enemies.reduce((a, b) => b.hp / Math.max(1, b.stats.hp) < a.hp / Math.max(1, a.stats.hp) ? b : a);
+      return { actorId, skillId: sakuraFairyIds.basic, shape: 'single', targetRelation: 'enemy', targetIds: [target.unitId] };
+    },
     mechanicsCoverageNotes: ['樱落普攻和复苏的鬼火等级、复苏之舞叠层、友方行动后治疗及回合结束治疗已接入。',
       '樱吹雪逐目标驱散、未驱散返火、减疗命中和落樱间接伤害已接入；合并技能行与直接客户端表在概率/等级字段存在冲突，按直接客户端表实现，需录像核对。'],
     modifyOutgoingHealing(healer, _target, amount) {

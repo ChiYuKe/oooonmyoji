@@ -100,11 +100,11 @@ export function registerHaishin(registry: ContentRegistry): void {
       const actor = context.getUnit(unitId); if (!actor || actor.heroId !== haishinIds.hero || actor.hp <= 0) return;
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue'); if (!enemies.length) return;
       const allies = context.getLivingUnits(actor.side);
-      const unguarded = allies.filter(ally => !ally.statuses.some(status => status.statusId === haishinIds.protectedAlly))
-        .sort((a, b) => a.hp / Math.max(1, a.stats.hp) - b.hp / Math.max(1, b.stats.hp))[0];
-      if (!actor.statuses.some(status => status.statusId === haishinIds.shadow) && unguarded && unguarded.unitId !== actor.unitId
-        && actor.hp / Math.max(1, actor.stats.hp) > .25)
-        return { actorId: unitId, skillId: ultimate.id, targetIds: [unguarded.unitId], shape: 'single', targetRelation: 'ally' };
+      if (!allies.some(u => u.heroId === haishinIds.hero && u.statuses.some(s => s.statusId === haishinIds.shadow))) {
+        const candidates = allies.filter(u => u.unitKind !== 'summon' && u.unitId !== unitId);
+        const ally = candidates.sort((a, b) => a.hp / Math.max(1, a.stats.hp) - b.hp / Math.max(1, b.stats.hp))[0] ?? actor;
+        return { actorId: unitId, skillId: ultimate.id, targetIds: [ally.unitId], shape: 'single', targetRelation: 'ally' };
+      }
       const target = [...enemies].sort((a, b) => a.hp / Math.max(1, a.stats.hp) - b.hp / Math.max(1, b.stats.hp))[0]!;
       return { actorId: unitId, skillId: basic.id, targetIds: [target.unitId], shape: 'single', targetRelation: 'enemy' };
     },

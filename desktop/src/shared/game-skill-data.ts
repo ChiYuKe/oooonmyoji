@@ -13,7 +13,10 @@ for (const key of Object.keys(rows)) {
 /** Battle-wide fallback ranks mean "up to this rank"; native per-skill maxima can be lower. */
 export function battleSkillRow(skillId: string | number, level: number, awakeFilter?: number,
   monster = false): GameSkillRow | undefined {
-  const variants = awakeFilter === undefined ? monster ? [2, -1] : [-1, 1] : [awakeFilter];
+  // -1 rows are shared by both awakening states. An explicit state still wins
+  // and must never fall through to the opposite state's exclusive row.
+  const variants = awakeFilter === undefined ? monster ? [2, -1] : [-1, 1]
+    : !monster && (awakeFilter === 0 || awakeFilter === 1) ? [awakeFilter, -1] : [awakeFilter];
   for (const awake of variants) {
     const maxRank = ranks.get(`${skillId}:${awake}`);
     if (maxRank !== undefined) return gameSkillRow(skillId, Math.min(level, maxRank), awake);

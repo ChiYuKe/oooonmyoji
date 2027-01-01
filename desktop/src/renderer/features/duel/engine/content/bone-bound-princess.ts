@@ -47,7 +47,7 @@ export function registerBoneBoundPrincess(registry: ContentRegistry): void {
 }
 
 export function createBoneBoundPrincessDefinition(): HeroDefinition {
-  const basic: SkillDefinition = { id: boneBoundPrincessIds.basic, actionKind: 'basic', target: 'single', targetRelation: 'enemy',
+  const basic: SkillDefinition = { id: boneBoundPrincessIds.basic, canUse:(_,actor)=>actor.unitKind!=='summon', actionKind: 'basic', target: 'single', targetRelation: 'enemy',
     levels: basicRatios.map(ratio => ({ ratio })), execute(context, intent, params) {
       const owner = context.getUnit(intent.actorId), target = context.getUnit(intent.targetIds[0] ?? '');
       if (!owner || owner.hp <= 0 || !target || target.hp <= 0) return [];
@@ -97,7 +97,7 @@ export function createBoneBoundPrincessDefinition(): HeroDefinition {
       return commands;
     } };
 
-  const serpentAttack: SkillDefinition = { id: boneBoundPrincessIds.serpentBasic, actionKind: 'basic', target: 'single', targetRelation: 'enemy',
+  const serpentAttack: SkillDefinition = { id: boneBoundPrincessIds.serpentBasic, canUse:(_,actor)=>actor.unitKind==='summon', actionKind: 'basic', target: 'single', targetRelation: 'enemy',
     levels: [{}, { ratio: 1, push: 30, venomDuration: 5 }, { ratio: 1, push: 30, venomDuration: 5 },
       { ratio: 1, push: 30, venomDuration: 5 }, { ratio: 1, push: 30, venomDuration: 5 }], execute(context, intent, params) {
       const snake = context.getUnit(intent.actorId), target = context.getUnit(intent.targetIds[0] ?? '');

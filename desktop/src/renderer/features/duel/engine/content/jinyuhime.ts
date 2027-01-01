@@ -1,3 +1,4 @@
+import { battleSkillRow, skillNumber } from '../../../../../shared/game-skill-data';
 import type { DamageInterception, HeroDefinition, SkillDefinition } from '../core/definitions';
 import type { ActionIntent, BattleContext, BattleEvent, EffectCommand, SourceRef, StatusInstance, UnitState } from '../core/types';
 import { passivesEnabled } from '../core/passive-eligibility';
@@ -24,7 +25,7 @@ export function registerJinyuhime(registry: ContentRegistry): void {
     sealable: true, durationOwner: 'target-turn', refreshPolicy: 'refresh-duration', preventsSkill: true });
 
   const basicBase = createBasicAttackSkill(jinyuhimeIds.basic, basicRatios);
-  const basic: SkillDefinition = { ...basicBase, execute(context, intent, parameters) {
+  const basic: SkillDefinition = { ...basicBase, canUse: (_,actor)=>actor.unitKind!=='summon', execute(context, intent, parameters) {
     const commands = [...basicBase.execute(context, intent, parameters)];
     const owner = context.getUnit(intent.actorId);
     if (!commands.some(command => command.type === 'deal-damage') || !owner || owner.heroId !== jinyuhimeIds.hero
@@ -71,14 +72,15 @@ export function registerJinyuhime(registry: ContentRegistry): void {
       const source = jinyuhimeSource(jinyuhimeIds.goldfishBasic, fish.summonedByUnitId ?? fish.unitId);
       const commands: EffectCommand[] = [{ type: 'deal-damage', source, targetId: target.unitId, amount: hit.amount,
         ...(hit.damageOptions ? { damageOptions: hit.damageOptions } : {}), isCritical: hit.isCritical }];
-      if (context.random() < Number(parameters.pushChance ?? .5)) commands.push({ type: 'change-action-gauge', source,
+      if ((fish.skillLevels?.[jinyuhimeIds.summon] ?? fish.skillLevel)>=5
+        && context.random() < Number(parameters.pushChance ?? .5)) commands.push({ type: 'change-action-gauge', source,
         targetId: target.unitId, amount: -Number(parameters.pushAmount ?? 30) });
       return commands;
     } };
 
   const definition: HeroDefinition = { id: jinyuhimeIds.hero, skills: [basic, summon, goldfishBasic],
     aiCoverage: 'partial', mechanicsCoverage: 'partial',
-    mechanicsCoverageNotes: ['已接入扇舞80%至100%倍率、金鱼在场时治疗其生命上限10%并按层提升攻击（每层20%、上限5层）、开场自动召唤金鱼、金鱼对单体攻击分摊40%（同次攻击首段触发）、金鱼普攻100%伤害及50%概率击退30%行动条、友方普攻后25%概率金鱼协战、敌方累计行动8次时金鱼群体攻击120%并各自25%概率沉默1回合。召唤物具体继承面板、技能状态更新后的触发边界、八次累计是否跨回合、御魂与薙魂的实际竞争顺序仍需录像核验。'],
+    mechanicsCoverageNotes: ['已接入扇舞80%至100%倍率、金鱼在场时治疗其生命上限10%并按层提升攻击（每层20%、上限5层）、开场自动召唤金鱼、金鱼对单体攻击分摊40%（同次攻击首段触发）、金鱼按召唤等级继承48%至66%生命与100%攻速，普攻100%伤害及满级50%概率击退30%行动条、友方普攻后25%概率金鱼协战、敌方累计行动8次时金鱼群体攻击120%并各自25%概率沉默1回合。金鱼防御和暴击继承、技能状态更新后的触发边界、八次累计是否跨回合、御魂与薙魂的实际竞争顺序仍需录像核验。'],
     initialize(context, unitId) {
       const owner = context.getUnit(unitId);
       if (!owner || owner.heroId !== jinyuhimeIds.hero || owner.unitKind === 'summon' || !passivesEnabled(owner)) return [];
@@ -113,7 +115,8 @@ export function registerJinyuhime(registry: ContentRegistry): void {
         && unit.hp > 0 && unit.unitKind !== 'summon' && passivesEnabled(unit) && findGoldfishInState(state, unit));
       const fish = owner && findGoldfishInState(state, owner);
       if (!owner || !fish) return undefined;
-      const share = .4;
+      const rank = fish.skillLevels?.[jinyuhimeIds.summon] ?? fish.skillLevel;
+      const share = skillNumber(battleSkillRow(2823, rank, owner.awakeFilter),'param1') ?? .4;
       const source = jinyuhimeSource(jinyuhimeIds.summon, owner.unitId);
       return { amount: amount * (1 - share), effects: [{ type: 'deal-damage', source, targetId: fish.unitId,
         amount: amount * share, precalculated: true, countsAsHit: false, suppressTargetPassiveTriggers: true }] };
@@ -178,9 +181,10 @@ function countEnemyActions(context: BattleContext, event: BattleEvent): EffectCo
 
 function summonGoldfish(owner: Readonly<UnitState>, stats: UnitState['stats'], unitId: string, source: SourceRef): EffectCommand {
   // Native summon skill row describes 48% HP, 100% attack and 100% speed inheritance.
-  const hp = Math.max(1, stats.hp * .48);
+  const rank = owner.skillLevels?.[jinyuhimeIds.summon] ?? owner.skillLevel;
+  const hp = Math.max(1, stats.hp * ([.48,.54,.6,.66][Math.min(4,rank)-1] ?? .48));
   const fish: UnitState = { unitId, heroId: jinyuhimeIds.hero, displayName: '金鱼', unitKind: 'summon',
-    summonedByUnitId: owner.unitId, skillLevel: owner.skillLevel, ...(owner.skillLevels ? { skillLevels: owner.skillLevels } : {}),
+    summonedByUnitId: owner.unitId, skillLevel: owner.skillLevel, skillLevels: { ...owner.skillLevels, [jinyuhimeIds.summon]: rank },
     side: owner.side, stats: { ...stats, hp, attack: stats.attack, speed: stats.speed, resist: 1 }, hp,
     shield: 0, actionGauge: 0, statuses: [], resources: {} };
   return { type: 'summon-unit', source, unit: fish };

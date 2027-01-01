@@ -103,7 +103,7 @@ function createCicadaSnowMaidenDefinition(): HeroDefinition {
   return { id: cicadaSnowMaidenIds.hero, skills: [basic, revive, springCall, ultimate], aiCoverage: 'partial',
     aiCoverageNotes: ['参考本地整理的社区 AI 规则：春告待施放时先春告；可施放永冬（敌方无冰冻且鬼火≥3）时优先选攻击最高的非阴阳师敌人；鬼火不足且自身被缴械时改施零火息吹（无凝结友方时以自身为目标）；普攻优先生命比例低于20%的敌人，均未低于阈值时回退随机目标。凝结友方本身不构成改用息吹的条件；官方 AI 序列和配对实战行为尚未核验'],
     mechanicsCoverage: 'partial',
-    mechanicsCoverageNotes: ['蝉翼不可驱散并于自身回合开始前到期，四级蝉翼提供100%暴击抵抗；蝉翼防护与冰花被动分别按对应技能等级计算；冰花每6层触发极寒之气及等级修正、凝结友方每个增加50速度均已接入；被动检查封印，霜冻锁定行动条且按客户端不可驱散（immuneDispele=1，不进净化候选池）；凝结只作用于友方式神（阴阳师/怪物/召唤物不适用），致死判定按减伤→护盾→额外生命与结算管线同序；极寒之气按间接伤害结算并屏蔽双方被动/御魂，可被护盾/额外血吸收；息吹与春告的替换（springCallReady 授予/消费）已接入'],
+    mechanicsCoverageNotes: ['蝉翼不可驱散并于自身回合开始前到期，四级蝉翼提供100%暴击抵抗；蝉翼防护与冰花被动分别按对应技能等级计算；冰花每6层触发极寒之气及等级修正、凝结友方每个增加50速度均已接入；凝结检查封印，冰花按14点场1909至2222帧继续计数，霜冻锁定行动条且按客户端不可驱散（immuneDispele=1，不进净化候选池）；凝结只作用于友方式神（阴阳师/怪物/召唤物不适用），致死判定按减伤→护盾→额外生命与结算管线同序；极寒之气按间接伤害结算并屏蔽双方被动/御魂，可被护盾/额外血吸收；息吹与春告的替换（springCallReady 授予/消费）已接入'],
     initialize(context, unitId) {
       const actor = context.getUnit(unitId); if (!actor) return [];
       const source = { kind: 'skill' as const, id: cicadaSnowMaidenIds.basic, unitId };
@@ -186,7 +186,9 @@ function createCicadaSnowMaidenDefinition(): HeroDefinition {
         const endedUnit = context.getUnit(event.unitId);
         if (!endedUnit || endedUnit.unitKind === 'summon') return;
         const snowMaidens = (['blue', 'red'] as const).flatMap(side => context.getLivingUnits(side))
-          .filter(unit => unit.heroId === cicadaSnowMaidenIds.hero && passivesEnabled(unit));
+          // 14:00 frames 1909→2025→2222 show 4→5→3 flowers despite the mask.
+          // Keep the separate passive check for lethal crystallization.
+          .filter(unit => unit.heroId === cicadaSnowMaidenIds.hero && unit.unitKind !== 'summon');
         return snowMaidens.flatMap(snowMaiden => {
           const source = { kind: 'skill' as const, id: cicadaSnowMaidenIds.revive, unitId: snowMaiden.unitId };
           const gainedStacks = endedUnit.unitId === snowMaiden.unitId
@@ -215,12 +217,14 @@ function createCicadaSnowMaidenDefinition(): HeroDefinition {
               && target.statuses.some(status => status.statusId === cicadaSnowMaidenIds.freeze);
             const ratio = 4.5 * (frozenEnemy && skillRank(snowMaiden, cicadaSnowMaidenIds.revive) >= 2 ? 1.5 : 1);
             const hit = calculateIndirectDamage({ attack: sourceStats.defense, defense: targetStats.defense,
+              // 3624 targets both teams (selectRange 21). Use the same area fallback as BattleContext.
+              isRangeSkill: true, isShieldEntity: target.shieldEntity === true,
               ratio, critDamage: sourceStats.critDamage , layers: indirectBuffLv(target)}, context.random);
             const allyReduction = target.side === snowMaiden.side && skillRank(snowMaiden, cicadaSnowMaidenIds.revive) >= 4 ? .7 : 1;
             // 极寒之气按间接伤害结算，且不触发双方被动与御魂（与客户端「无被动/御魂触发」口径一致）；
             // 用 deal-damage 而非 lose-life，才能吃到护盾/额外血与减伤管线。
             commands.push({ type: 'deal-damage', source: burstSource, targetId: target.unitId,
-              amount: hit.amount * allyReduction, damageKind: 'indirect', actionKind: 'skill',
+              amount: hit.amount * allyReduction, isCritical: hit.isCritical, damageKind: 'indirect', actionKind: 'skill',
               suppressSoulTriggers: true, suppressTargetSoulTriggers: true,
               suppressTargetPassiveTriggers: true, suppressSourcePassiveTriggers: true,
               ...(hit.damageOptions ? { damageOptions: hit.damageOptions } : {}),

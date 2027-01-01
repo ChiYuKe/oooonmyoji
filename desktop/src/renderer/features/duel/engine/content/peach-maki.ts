@@ -60,8 +60,7 @@ export function createPeachMakiDefinition(): HeroDefinition {
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (!enemies.length) return undefined;
       const fire = context.state.resources[actor.side]?.fire ?? actor.resources.fire ?? 0;
-      const injured = allies.some(ally => ally.hp < ally.stats.hp);
-      if (fire >= 2 && injured) return { actorId: unitId, skillId: peachMakiIds.ultimate,
+      if (fire >= 2) return { actorId: unitId, skillId: peachMakiIds.ultimate,
         targetIds: allies.map(ally => ally.unitId), shape: 'all-allies', targetRelation: 'ally' };
       const target = enemies.slice().sort((left, right) => left.hp / Math.max(1, left.stats.hp)
         - right.hp / Math.max(1, right.stats.hp))[0]!;

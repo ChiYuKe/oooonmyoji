@@ -126,7 +126,7 @@ test('式神AI资料标注为无条件施放三技能的式神会按规则选技
   const alwaysThirdSkill = [
     262, 263, 264, 265, 268, 269, 271, 273, 274, 275, 276, 277, 278, 281,
     290, 292, 294, 296, 297, 305, 308, 309, 310, 311, 312, 313, 314, 318, 319,
-    328, 332, 335, 336, 337, 338, 339, 340, 342, 373, 375, 378, 384, 385, 386,
+    328, 332, 335, 336, 337, 339, 340, 342, 373, 375, 378, 384, 385, 386,
     387, 395, 397, 399, 559,
   ];
   for (const heroId of alwaysThirdSkill) {
@@ -134,7 +134,7 @@ test('式神AI资料标注为无条件施放三技能的式神会按规则选技
     const thirdSkill = catalogSkills.find(skill => skill.type === 3 && skill.id % 10 === 3 && skill.cost > 0);
     if (!thirdSkill) continue;
     const battle = simulateBattle({
-      blue: [fighter(heroId, panel(300))],
+      blue: [{ ...fighter(heroId, panel(300)), awakeFilter: 1 }],
       red: [fighter(231, panel(1))],
     }, 1);
     const openingAction = battle.sampleLog.find(line => line.startsWith('行动 ') && line.includes('蓝方·'));
@@ -154,15 +154,15 @@ test('式神AI参考中的人数、增益与悬赏条件会改变自动技能选
   assert.ok(firstBlueAction(kamutsukiSoloPair)?.includes('神无月使用普攻'));
 
   const unbuffedDream = simulateBattle({
-    blue: [fighter(595, panel(300)), fighter(251, panel(100)), fighter(251, panel(90))],
+    blue: [fighter(595, panel(300), 4), fighter(251, panel(100)), fighter(251, panel(90))],
     red: [fighter(231, panel(1))],
   }, 1);
   assert.ok(firstBlueAction(unbuffedDream)?.includes('梦山白藏主使用技能「白狐咒」'));
 
   const bountyHunter = simulateBattle({
-    blue: [fighter(593, panel(300))], red: [fighter(231, panel(1))],
+    blue: [fighter(593, panel(300), 4)], red: [fighter(231, panel(1))],
   }, 1);
-  assert.ok(firstBlueAction(bountyHunter)?.includes('妖刀姬·绯夜猎刃使用普攻「霞光小调」'));
+  assert.ok(firstBlueAction(bountyHunter)?.includes('妖刀姬·绯夜猎刃使用技能「霞光小调」'));
 
   const zhuyeWithFire = simulateBattle({
     blue: [fighter(597, panel(300)), fighter(251, panel(100)), fighter(251, panel(90))],
@@ -183,7 +183,9 @@ test('式神AI参考中的追月神、金鱼姬与铃鹿御前条件按鬼火和
 
   assert.ok(firstBlueAction(solo(295))?.includes('追月神使用普攻'), '追月神单独存活时普攻');
   assert.ok(firstBlueAction(pair(295))?.includes('追月神使用技能'), '追月神有至少2名存活友方时使用3技能');
-  assert.ok(firstBlueAction(solo(282))?.includes('金鱼姬使用技能'), '开局鬼火充足时金鱼姬使用3技能');
+  const goldfish = solo(282);
+  assert.ok(added(goldfish, '282.goldfish').length, '开局已有金鱼');
+  assert.equal(actionsOf(goldfish, 'blue:1:282')[0], '2821', '金鱼仍在时不能重复召唤');
   assert.ok(firstBlueAction(solo(351))?.includes('铃鹿御前使用技能'), '铃鹿御前优先使用可施放的3技能');
   for (const heroId of [403, 404, 405, 414, 415, 416, 417, 418, 420, 422, 423, 425, 426, 427, 428, 429, 430]) {
     assert.ok(firstBlueAction(solo(heroId))?.includes('使用技能'), `式神 ${heroId} 的 AI 固定选择2技能`);
@@ -236,7 +238,7 @@ test('式神AI参考中的新状态能驱动猫川、祸津神、卑弥呼、时
     red: [fighter(231, panel(1))],
   }, 1).sampleLog.find(line => line.startsWith('行动 ') && line.includes('蓝方·'));
 
-  assert.ok(firstBlueAction(569)?.includes('技能「洗筋伐髓」'), '猫川未召出猫砂盆时先召唤');
+  assert.ok(firstBlueAction(569)?.includes('普攻「探温」'), '满级猫川先机召出别馆私汤后使用探温');
   assert.ok(firstBlueAction(570)?.includes('技能「祷言」'), '祸津神先消耗咒纱');
   assert.ok(firstBlueAction(583)?.includes('技能「溯回时隙」'), '卑弥呼先给友方施加溯回时隙');
   assert.ok(firstBlueAction(584)?.includes('技能「曜时之旅」'), '时曜泷夜叉姬先进入时之隙');
@@ -291,11 +293,11 @@ test('式神AI会在状态建立后切换后续技能', () => {
   }, 1).sampleLog.filter(line => line.startsWith('行动 ') && line.includes('蓝方·'));
 
   const catRiver = run(569);
-  assert.ok(catRiver.some(line => line.includes('洗筋伐髓')));
-  assert.ok(catRiver.some(line => line.includes('普攻「探温」')), '猫砂盆召出后猫川改用普攻');
+  assert.ok(catRiver[0]?.includes('探温'));
+  assert.ok(catRiver.some(line => line.includes('普攻「探温」')), '别馆私汤在场时猫川改用普攻');
 
   const curseGod = run(570);
-  assert.equal(curseGod.filter(line => line.includes('祷言')).length, 7, '鬼火不足时普攻回火，咒纱只会在成功施放时消耗');
+  assert.equal(curseGod.filter(line => line.includes('祷言')).length, 4, '自身回合每次祷言消耗两层咒纱，四次耗尽七层');
   assert.ok(curseGod.some(line => line.includes('祸咒')), '消耗完7层咒纱后解锁并选择3技能');
 
   const himiko = run(583);
@@ -319,18 +321,24 @@ test('式神AI依照幻境状态、梦忍法层数与治疗阈值选技能', () 
     blue: [fighter(280, panel(100000, 100, 300))],
     red: [fighter(251, panel(100000, 1, 1))],
   }, 1);
-  assert.ok(kaguyaBattle.sampleLog.some(line => line.includes('先机｜蓝方·辉夜姬无消耗施放「龙首之玉」')),
+  assert.ok(added(kaguyaBattle, '280.realm')[0]?.targetId === 'blue:1:280',
     '辉夜姬开局先机建立幻境，不占用首次行动');
   assert.ok(kaguya[0]?.includes('普攻「蓬莱玉枝」'), '开局幻境持续时首次行动普攻');
   const inabaBattle = simulateBattle({
     blue: [fighter(372, panel(100000, 100, 300))],
     red: [fighter(251, panel(100000, 1, 1))],
   }, 1);
-  assert.ok(inabaBattle.sampleLog.some(line => line.includes('先机｜蓝方·因幡辉夜姬无消耗施放「愿满夜」')),
+  assert.ok(added(inabaBattle, '372.moon-realm')[0]?.targetId === 'blue:1:372',
     '满级因幡辉夜姬开局先机建立幻境，不占用首次行动');
   assert.ok(inabaBattle.sampleLog.some(line => line.includes('寂光映月')), '鬼火充足且幻境生效时施放3技能');
 
-  const dreamMountain = run(377);
+  // 让敌方多次越过行动条中线引爆地雷，座敷童子供火。
+  const dreamBattle = simulateBattle({
+    blue: [fighter(377, panel(100000, 100, 300)), fighter(205, panel(100000, 100, 285))],
+    red: [fighter(251, panel(100000, 1, 240)), fighter(231, panel(100000, 1, 211)), fighter(262, panel(100000, 1, 200))],
+  }, 1);
+  const dreamMountain = dreamBattle.sampleLog.filter(line => line.startsWith('行动 ') && line.includes('蓝方·梦寻山兔'));
+  assert.ok(added(dreamBattle, '377.ninja-law').some(event => event.instance.stacks === 9));
   assert.ok(dreamMountain[0]?.includes('梦心迷兔阵！'));
   assert.ok(dreamMountain.some(line => line.includes('狩梦之乱舞！')), '累计9篇梦忍法后切换3技能');
   assert.ok(run(382)[0]?.includes('普攻「波缀」'), '队友血线均高于75%时灵海蝶普攻');
@@ -777,7 +785,7 @@ test('补全更多式神AI条件并覆盖友方人数与技能可用性', () => 
   }, 1).sampleLog.find(line => line.startsWith('行动 ') && line.includes('蓝方·'));
 
   assert.ok(first(323)?.includes('天井下使用普攻'), '天井下只剩自身时普攻');
-  assert.ok(first(329)?.includes('海忍使用普攻「潜影」'), '海忍没有潜影时按AI选择3技能潜影');
+  assert.ok(first(329)?.includes('海忍使用技能「潜影」'), '海忍没有潜影时按AI选择3技能潜影');
   assert.ok(first(321)?.includes('入殓师使用技能'), '入殓师优先使用可用的3技能');
   assert.ok(first(393)?.includes('禅心云外镜使用技能'), '禅心云外镜优先使用可用的3技能');
   assert.ok(first(604)?.includes('不相狐禅使用技能「时也运也」'), '无增益的高攻击敌方目标使不相狐禅选择2技能');
@@ -791,24 +799,28 @@ test('继续补齐式神AI中的敌我人数、状态与目标优先级规则', 
   assert.ok(first([fighter(286, panel(300))], [fighter(251, panel(2)), fighter(231, panel(1))])?.includes('以津真天使用技能「千羽风之舞」'));
   assert.ok(first([fighter(287, panel(300)), fighter(251, panel(100))], [fighter(231, panel(1))])?.includes('匣中少女使用技能「回梦」'));
   assert.ok(first([fighter(289, panel(300)), fighter(251, panel(100))], [fighter(231, panel(1))])?.includes('兔丸使用普攻「萌动」'));
-  assert.ok(first([fighter(366, panel(300))], [fighter(251, panel(1))])?.includes('空相面灵气使用普攻「表里之相」'));
+  assert.ok(first([fighter(366, panel(300))], [fighter(251, panel(1))])?.includes('空相面灵气使用普攻「存湮」'));
   assert.ok(first([fighter(366, panel(300)), fighter(251, panel(100))], [fighter(231, panel(1))])?.includes('空相面灵气使用技能「梦虚空境」'));
   assert.ok(first([fighter(306, panel(300))], [fighter(251, panel(1))])?.includes('虫师使用普攻「虫之舞」'));
   assert.ok(first([fighter(307, panel(300))], [fighter(251, panel(2)), fighter(231, panel(1))])?.includes('猫掌柜使用技能「猫合战」'));
   assert.ok(first([fighter(330, panel(300))], [fighter(251, panel(1))])?.includes('不知火使用普攻「初舞」'));
-  assert.ok(first([fighter(355, panel(300))], [fighter(251, panel(1))])?.includes('麓铭大岳丸使用普攻「铭海之主」'));
+  assert.ok(first([fighter(355, panel(300))], [fighter(251, panel(1))])?.includes('麓铭大岳丸使用技能「断末无铭」'));
   assert.ok(first([fighter(360, panel(300))], [fighter(251, panel(1))])?.includes('灶门祢豆子使用技能「鬼化」'));
   assert.ok(first([fighter(361, panel(300))], [fighter(251, panel(1))])?.includes('垢尝使用普攻「脏兮兮」'));
   assert.ok(first([fighter(324, panel(300)), fighter(251, panel(200))], [fighter(231, panel(1))])?.includes('化鲸使用普攻「水袭」'),
     '开场先机已建立齿甲、体甲，化鲸首次行动应普攻，避免重复施加先机状态');
   assert.ok(first([fighter(320, panel(300))], [fighter(251, panel(1))])?.includes('一反木绵使用技能「雪织」'));
-  assert.ok(first([fighter(348, panel(300))], [fighter(251, panel(1))])?.includes('浮世青行灯使用技能「浮世终话」'));
+  assert.ok(first([fighter(348, panel(300))], [fighter(251, panel(1))])?.includes('浮世青行灯使用技能「告死暝灯」'));
   assert.ok(first([fighter(394, panel(300))], [fighter(251, panel(1))])?.includes('月读使用技能「虚诞月落」'));
   const moon = simulateBattle({
     blue: [fighter(394, panel(400))],
-    red: [fighter(231, panel(2)), fighter(251, panel(1))],
+    red: [fighter(231, panel(2)), fighter(251, panel(1, 200000))],
   }, 2);
-  assert.ok(moon.sampleLog.some(line => line.includes('月读按式神AI为绝对生命值最高的敌方红方·判官附加2层惑星')),
+  const planets = added(moon, '394.wiki-3');
+  assert.equal(planets.filter(e=>e.source.id==='3942').length >= 2,true,'召唤虚假之月时给全体敌方添加惑星');
+  const planet = planets.find(e=>e.source.id==='3943');
+  assert.equal(planet?.targetId, 'red:2:251');
+  assert.ok(planet?.instance.stacks >= 2,
     '月读群攻后只给AI选中的绝对生命值最高目标附加惑星');
   assert.ok(first([fighter(398, panel(300))], [fighter(251, panel(1))])?.includes('天逆每使用技能「惧影随」'));
 });
@@ -827,14 +839,14 @@ test('灶门炭治郎按敌方人数切换技能形态，解锁后优先使用�
 test('绘世花鸟卷先施放绘梦，画影存在时使用繁花坠露', () => {
   const panel = (hp, speed) => ({ hp, attack: 1000, defense: 1000, speed, crit: 0, critDamage: 1.5, hit: 0, resist: 0 });
   const battle = simulateBattle({
-    blue: [fighter(367, panel(100000, 300))],
+    blue: [fighter(367, panel(100000, 300)), fighter(251, panel(50000, 1))],
     red: [fighter(251, panel(60000, 1)), fighter(231, panel(50000, 2))],
   }, 1);
   const opening = battle.sampleLog.findIndex(line => line.includes('蓝方·绘世花鸟卷') && line.includes('绘梦浮生'));
   const followup = battle.sampleLog.findIndex((line, index) => index > opening && line.includes('蓝方·绘世花鸟卷') && line.includes('繁花坠露'));
   assert.ok(opening >= 0);
   assert.ok(followup > opening);
-  assert.ok(battle.sampleLog.some(line => line.includes('绘世花鸟卷为红方·判官施加逐墨')),
+  assert.equal(added(battle, '367.ink')[0]?.targetId, 'red:1:251',
     '绘梦浮生优先给绝对生命值更高的敌方施加逐墨');
 });
 
@@ -986,14 +998,16 @@ test('寻香行与帝释天按状态切换自动技能', () => {
   assert.ok(lotus.some(line => line.includes('刹那莲华绽放')), '目标已有金莲后转用群攻');
 });
 
-test('荒、鸩、千姬与心狩鬼女红叶按已建模状态切换 AI 技能', () => {
+test('荒、鸩、千姬、不见岳和神堕八岐大蛇按已建模状态切换 AI 技能', () => {
   const panel = (hp, attack, speed) => ({ hp, attack, defense: 1000, speed, crit: 0, critDamage: 1.5, hit: 0, resist: 0 });
   const blueActions = (heroId, enemies, rounds = 3, allies = []) => simulateBattle({
-    blue: [fighter(heroId, panel(100000, 1000, 500)), ...allies],
+    // 低技能等级保留主动开场分支，满级不见岳与大蛇已有先机。
+    blue: [{ ...fighter(heroId, panel(100000, 1000, 500), heroId === 283 ? 1 : [379,383].includes(heroId) ? 3 : 5),
+      ...(heroId === 283 ? { awakeFilter: 1 } : {}) }, ...allies],
     red: enemies,
   }, rounds).sampleLog.filter(line => line.startsWith('行动 ') && line.includes('蓝方·'));
 
-  const onmyoji = blueActions(283, [fighter(251, panel(100000, 1, 1))]);
+  const onmyoji = blueActions(283, [fighter(251, panel(100000, 1, 1)), fighter(251, panel(100000, 1, 1))]);
   assert.ok(onmyoji[0]?.includes('星辰之境'), '荒先开启幻境');
   assert.ok(onmyoji.some(line => line.includes('天罚·月')), '幻境建立后使用额外技能天罚·月');
 
@@ -1005,10 +1019,6 @@ test('荒、鸩、千姬与心狩鬼女红叶按已建模状态切换 AI 技能'
   assert.ok(seaSpirit[0]?.includes('海潮入梦'), '千姬先召唤海原贝戟');
   assert.ok(seaSpirit.some(line => line.includes('汐梦')), '海原贝戟在场、潮声未满时使用2技能');
   assert.ok(seaSpirit.some(line => line.includes('永生之汐')), '友方式神消耗鬼火叠满潮声后拔出海原贝戟');
-
-  const maple = blueActions(388, [fighter(251, panel(100000, 1, 1))]);
-  assert.ok(maple[0]?.includes('枫起之舞'), '心狩鬼女红叶先进入林隐');
-  assert.ok(maple[1]?.includes('普攻'), '林隐层数仍在时切换普攻');
 
   const mountain = blueActions(379, [fighter(251, panel(100000, 1, 1))]);
   assert.ok(mountain[0]?.includes('水宿山行'), '不见岳先开启山行结界');
@@ -1628,7 +1638,7 @@ test('指定截图十人阵容的御魂进入模块化对局，并保留部分�
     hit: hit / 100, resist: resist / 100,
   });
   const unit = (heroId, fourSuit, stats) => ({ heroId, fourSuit, skillLevel: 5, panel: stats });
-  const battle = simulateBattle({
+  const lineup = {
     red: [
       unit(247, '300036', panel(5741, 14728, 652, 205, 20, 150, 60, 64)),
       unit(396, '300010', panel(4423, 19313, 710, 192, 35, 150, 60, 40)),
@@ -1643,7 +1653,26 @@ test('指定截图十人阵容的御魂进入模块化对局，并保留部分�
       unit(356, '300049', panel(3434, 14585, 514, 121, 8, 248, 0, 31)),
       unit(392, '300049', panel(5654, 15451, 602, 118, 0, 213, 0, 0)),
     ],
-  }, 1, 0);
+  };
+  // Season Spirit attacks changed the RNG stream. Samples 0 and 6 both
+  // summon on turn 6 and exercise opposite Lucky Cat outcomes on turn 7.
+  const battle = simulateBattle(lineup, 1, 0);
+  function openingHannya(result) {
+    const events=result.sampleResult.events;
+    const i=events.findIndex(e=>e.type==='action-declared' && e.intent.actorId==='red:4:331');
+    assert.ok(i>=0);
+    const before=events.slice(0,i).filter(e=>e.side==='red' && e.resourceId==='fire');
+    return {
+      skill:events[i].intent.skillId,
+      fire:before.filter(e=>e.type==='resource-changed').at(-1).after,
+      lucky:before.some(e=>e.source.id==='soul:300010'),
+      lowFireSteps:before.filter(e=>e.type==='resource-meter-advanced' && e.source.id==='3952' && e.progressBefore>0)
+        .map(e=>[e.progressBefore,e.progressAfter,e.supplied]),
+    };
+  }
+  assert.deepEqual(openingHannya(battle),{skill:'3312',fire:2,lucky:true,lowFireSteps:[[3,4,0]]});
+  const secondBattle=simulateBattle(lineup,7,6);
+  assert.deepEqual(openingHannya(secondBattle),{skill:'3312',fire:4,lucky:false,lowFireSteps:[[2,3,0],[4,0,4]]});
   assert.equal(battle.engine, 'modular');
   const equippedSouls = new Set(Object.values(battle.sampleResult.state.units).map(unit => unit.soulId));
   for (const soulId of ['soul:300036', 'soul:300010', 'soul:300080', 'soul:300049', 'soul:300006', 'soul:300083', 'soul:300003'])
@@ -1660,9 +1689,12 @@ test('指定截图十人阵容的御魂进入模块化对局，并保留部分�
   assert.deepEqual(battle.sampleResult.events.filter(event => event.type === 'action-declared').slice(0, 10)
     .map(event => [event.intent.actorId, event.intent.skillId]), [
     ['blue:1:391', '3913'], ['red:1:247', '2473'], ['blue:2:306', '3061'], ['red:2:396', '3962'],
-    ['red:3:600', '6002'], ['blue:4:356', '3563'], ['red:4:331', '3313'], ['blue:3:362', '3621'],
+    ['red:3:600', '6003'], ['blue:4:356', '3563'], ['red:4:331', '3312'], ['blue:3:362', '3621'],
     ['red:2:396', '3963'], ['blue:5:392', '3921'],
   ], '首轮行动应按模拟器策略使用对应专属技能');
+  const firstJi=battle.sampleResult.events.findIndex(e=>e.type==='action-declared'&&e.intent.actorId==='blue:5:392');
+  assert.ok(battle.sampleResult.events.slice(0,firstJi).filter(e=>e.type==='resource-changed'&&e.side==='blue').at(-1).after<2,
+    '季首轮不足两火才回退普攻');
   const heartFragrance = battle.sampleResult.events.find(event => event.type === 'status-added'
     && event.targetId === 'blue:1:391' && event.instance.statusId === 'status.hero.391.heart-fragrance');
   assert.ok(heartFragrance, '14点阵容实际事件流应记录寻香行明香境为友方非召唤物回合末叠心香');
@@ -1683,15 +1715,15 @@ test('指定截图十人阵容的御魂进入模块化对局，并保留部分�
   }), {}), Object.fromEntries(shuraPursuit.intent.targetIds.map(targetId => [targetId, 2])),
   '追猎绝击的模拟伤害事件应覆盖当时全体敌方（含召唤物）且每个目标两段');
   const cityActorId = 'red:3:600';
-  const cityStanceIndex = battle.sampleResult.events.findIndex(event => event.type === 'action-declared'
-    && event.intent.actorId === cityActorId && event.intent.skillId === '6002');
-  const citySpeedIndex = battle.sampleResult.events.findIndex(event => event.type === 'status-added'
-    && event.targetId === cityActorId && event.instance.statusId === 'status.hero.600.speed'
-    && event.source.id === '6002');
-  const cityUltimateIndex = battle.sampleResult.events.findIndex(event => event.type === 'action-declared'
-    && event.intent.actorId === cityActorId && event.intent.skillId === '6003');
-  assert.ok(cityStanceIndex >= 0 && citySpeedIndex > cityStanceIndex && cityUltimateIndex > citySpeedIndex,
-    '此固定样本中市加美先施放二技能获得垂悯速度状态，随后使用三技能；该序列不证明通用社区AI规则');
+  // 14 点场第 675 帧为寂灭现前。样本中的 3311、39223 只锁定本次种子结果。
+  const cityOpening = battle.sampleResult.events.findIndex(e => e.type === 'action-declared'
+    && e.intent.actorId === cityActorId);
+  assert.equal(battle.sampleResult.events[cityOpening].intent.skillId, '6003');
+  const beforeCity = battle.sampleResult.events.slice(0, cityOpening);
+  assert.ok(beforeCity.some(e => e.type === 'status-added' && e.targetId === cityActorId
+    && e.instance.statusId === 'status.hero.600.mercy-blade'), '市加美首次行动前已获得垂悯');
+  assert.ok(!beforeCity.some(e => e.type === 'status-added' && e.targetId === cityActorId
+    && e.instance.statusId === 'status.hero.600.speed'), '先机垂悯不应附赠主动施放的速度');
   assert.ok(battle.sampleResult.events.some(event => event.type === 'damage'
     && event.source.id === '3624'), '固定阵容的模拟结果应记录蝉冰雪女被动触发的极寒之气伤害');
   const seaMonkPassiveHealing = battle.sampleResult.events.filter(event => event.type === 'healing'
@@ -1702,11 +1734,16 @@ test('指定截图十人阵容的御魂进入模块化对局，并保留部分�
     return damage?.type === 'damage' && damage.source.unitId === 'red:1:247'
       && ['2471', '2473'].includes(damage.source.id) && (damage.hpLost > 0 || (damage.shieldConsumed ?? 0) > 0);
   }), '海坊主被动治疗事件应能追溯到自身技能造成生命损失或被护盾吸收的伤害');
-  const seaMonkNeedleDamage = battle.sampleResult.events.filter(event => event.type === 'damage'
-    && event.source.kind === 'soul' && event.source.id === 'soul:300036' && event.source.unitId === 'red:1:247');
-  assert.ok(seaMonkNeedleDamage.some(event => event.hpLost > 0), '固定阵容样本应实际触发海坊主的针女追加伤害');
-  assert.ok(seaMonkNeedleDamage.every(damage => !seaMonkPassiveHealing.some(healing => healing.parentEventId === damage.eventId)),
-    '正式模拟事件应确认针女追加伤害不触发海坊主祝福之水');
+  let needleHits=0;
+  for(const replay of [battle,secondBattle]){
+    const events=replay.sampleResult.events;
+    const needles=events.filter(e=>e.type==='damage' && e.source.kind==='soul'
+      && e.source.id==='soul:300036' && e.source.unitId==='red:1:247');
+    needleHits+=needles.filter(e=>e.hpLost>0).length;
+    assert.ok(needles.every(d=>!events.some(e=>e.type==='healing' && e.source.id==='2472'
+      && e.parentEventId===d.eventId)),'正式模拟事件应确认针女追加伤害不触发海坊主祝福之水');
+  }
+  assert.ok(needleHits>0,'两个固定样本应覆盖海坊主针女追加伤害');
   const gatheredConsumed = battle.sampleResult.events.find(event => event.type === 'status-removed'
     && event.statusId === 'status.hero.395.gathered-light' && event.reason === 'consumed');
   assert.ok(gatheredConsumed, '14点场完整模拟中应出现集落光响应友方实际扣火');
@@ -1721,14 +1758,14 @@ test('指定截图十人阵容的御魂进入模块化对局，并保留部分�
   assert.deepEqual(battle.diagnostics.filter(item => item.status !== 'verified')
     .map(item => `${item.contentType}:${item.contentId}:${item.aspect}`).sort(), [
     'hero:247:mechanics', 'hero:306:mechanics', 'hero:331:mechanics', 'hero:356:ai', 'hero:356:mechanics',
-    'hero:362:mechanics', 'hero:391:mechanics', 'hero:392:mechanics', 'hero:395:mechanics', 'hero:396:mechanics',
+    'hero:362:ai', 'hero:362:mechanics', 'hero:391:mechanics', 'hero:392:mechanics', 'hero:395:mechanics', 'hero:396:mechanics',
     'hero:600:ai', 'hero:600:mechanics',
-  ], '14点阵容的12条剩余诊断需逐条列出，不能仅以“存在部分覆盖”带过');
+  ], '14点阵容的13条剩余诊断需逐条列出，不能仅以“存在部分覆盖”带过');
   const lineupHeroAi = battle.diagnostics.filter(item => item.contentType === 'hero' && item.aspect === 'ai')
     .map(item => [item.contentId, item.status]).sort((left, right) => Number(left[0]) - Number(right[0]));
   assert.deepEqual(lineupHeroAi, ['247', '306', '331'].map(heroId => [heroId, 'verified'])
-    .concat([['356', 'partial']], ['362', '391', '392', '395', '396'].map(heroId => [heroId, 'verified']), [['600', 'partial']]),
-  '8条式神AI规则已验证；千姬目标偏好冲突和市加美buff条件映射仍应显示为部分覆盖');
+    .concat([['356', 'partial'], ['362', 'partial']], ['391', '392', '395', '396'].map(heroId => [heroId, 'verified']), [['600', 'partial']]),
+  '7条式神AI规则已验证，千姬、蝉冰雪女和市加美仍为部分覆盖');
   const lineupSouls = battle.diagnostics.filter(item => item.contentType === 'soul')
     .map(item => [item.contentId, item.status]).sort((left, right) => left[0].localeCompare(right[0]));
   assert.deepEqual(lineupSouls, ['soul:300003', 'soul:300006', 'soul:300010', 'soul:300036', 'soul:300049',
@@ -1750,4 +1787,15 @@ test('海月火玉在资源足够时追加消耗1点并提高本次技能伤害4
   const firstActionDamage = battle => battle.sampleResult.events.filter(event => event.type === 'damage'
     && event.attackId === 1).reduce((sum, event) => sum + event.amount, 0);
   assert.ok(firstActionDamage(withSoul) > firstActionDamage(noSoul) * 1.1, '本次多段技能伤害应体现40%提升');
+});
+
+test('心狩鬼女红叶先机进入林隐，两次叶刃后再施放枫起之舞', () => {
+  const panel = (hp, attack, speed) => ({ hp, attack, speed, defense: 1000, crit: 0, critDamage: 1.5, hit: 0, resist: 0 });
+  const maple = simulateBattle({
+    blue: [fighter(388,panel(100000,1000,500))], red: [fighter(251,panel(100000,1,1))],
+  },1).sampleLog.filter(line => line.startsWith('行动 ') && line.includes('蓝方·'));
+  assert.ok(maple[0]?.includes('叶刃'), '满级先机进入林隐');
+  assert.ok(maple[1]?.includes('叶刃'), '第二次叶刃消耗最后一层林隐');
+  assert.ok(maple[2]?.includes('枫起之舞'), '重新进入林隐');
+
 });

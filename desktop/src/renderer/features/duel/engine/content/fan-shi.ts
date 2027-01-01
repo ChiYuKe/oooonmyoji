@@ -93,7 +93,7 @@ function createFanShiDefinition(): HeroDefinition {
       return commands;
     } };
   return { id: fanShiIds.hero, skills: [basic, meal, ultimate, devour], aiCoverage: 'partial', mechanicsCoverage: 'partial',
-    aiCoverageNotes: ['社区AI整理标记优先使用2技能；缺少10点场饭笥帧，3技能与自动吞食天地的客户端AI优先级仍未核准。'],
+    aiCoverageNotes: ['社区AI整理标记优先使用2技能。根据本地单人对战回归，独存且储备粮、鬼火充足时优先3技能，此残局分支仍待实战核准。'],
     mechanicsCoverageNotes: ['已接入先机7层、每个符合条件的非召唤友方回合末加1层、主动2技能加2层/其他友方速度+30/食欲大增、每层攻击+10%暴伤+5%、6层解锁3火多段、10层免费吞食天地、控制时先消耗5层解控、吞食后的余粮消耗；多段随机目标按每次命中后的存活敌方重抽，首段真实伤害读取实际伤害。仍需帧核协战/被邀战门槛、额外回合是否计层、食欲计时、控制触发与御魂交互。'],
     handlers: {
       'battle-start': { priority: 24, handle(context, event) { return initializeFood(context, event); } },
@@ -104,9 +104,10 @@ function createFanShiDefinition(): HeroDefinition {
     policy(context, unitId) {
       const owner = context.getUnit(unitId); if (!owner || owner.hp <= 0 || owner.unitKind === 'summon') return;
       const enemies = context.getLivingUnits(owner.side === 'blue' ? 'red' : 'blue'); if (!enemies.length) return;
-      const reserve = reserveStatus(owner)?.stacks ?? 0;
-      const fire = context.state.resources[owner.side]?.fire ?? 0;
-      if (reserve >= 6 && fire >= 3) {
+      // 主动回合优先补粮，满层吞食由行动结束事件单独处理。
+      const fire = context.state.resources[owner.side]?.fire ?? owner.resources.fire ?? 0;
+      if (fire >= 3 && (reserveStatus(owner)?.stacks ?? 0) >= 6
+        && !context.getLivingUnits(owner.side).some(ally => ally.unitId !== unitId && ally.unitKind !== 'summon')) {
         const highestHp = enemies.slice().sort((a, b) => b.hp - a.hp)[0]!;
         return lineupIntent(unitId, fanShiIds.ultimate, [highestHp.unitId], 'single');
       }

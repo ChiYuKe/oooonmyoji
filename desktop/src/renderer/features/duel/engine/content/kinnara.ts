@@ -221,7 +221,7 @@ function chooseKinnaraAction(context: BattleContext, unitId: string): ActionInte
       : tone === kinnaraIds.palaceGlow ? context.getLivingUnits(owner.side).length * 2
         : tone === kinnaraIds.mountain ? enemies.length * 1.5 : 2 }))
     .sort((a, b) => b.score - a.score)[0]?.tone;
-  if (best) return { actorId: unitId, skillId: best, targetIds: best === kinnaraIds.palace || best === kinnaraIds.mountain
+  if (best && (skillRank(owner,kinnaraIds.passive)>=5 || (context.state.resources[owner.side]?.fire ?? 0)>=1)) return { actorId: unitId, skillId: best, targetIds: best === kinnaraIds.palace || best === kinnaraIds.mountain
     ? [enemies[0]!.unitId] : context.getLivingUnits(owner.side).map(ally => ally.unitId),
     shape: best === kinnaraIds.palace ? 'single' : best === kinnaraIds.mountain ? 'single' : 'all-allies',
     targetRelation: best === kinnaraIds.palace || best === kinnaraIds.mountain ? 'enemy' : 'ally' };

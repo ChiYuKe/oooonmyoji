@@ -1,3 +1,4 @@
+import { battleSkillRow, skillNumber } from '../../../../../shared/game-skill-data';
 import type { HeroDefinition, SkillDefinition } from '../core/definitions';
 import type { ActionIntent, BattleContext } from '../core/types';
 import { createBasicAttackSkill } from './common-skills';
@@ -75,7 +76,9 @@ function createResentmentHannyaDefinition(): HeroDefinition {
       const commands: EffectCommand[] = [{ type: 'remove-statuses', source, targetId: actor.unitId,
         statusIds: [resentmentHannyaIds.hateMark], reason: 'consumed' },
       { type: 'add-status', source, targetId: actor.unitId, instance: { instanceId: `${resentmentHannyaIds.sealBarrier}:${actor.unitId}`,
-        statusId: resentmentHannyaIds.sealBarrier, source, stacks: 9, duration: { kind: 'permanent' } } }];
+        statusId: resentmentHannyaIds.sealBarrier, source, stacks: 9, duration: { kind: 'permanent' },
+        // DATA_BUFF 3316 vs 3319: 14:00 frames 915–1669 support the speed-bearing field.
+        modifiers: [{stat:'speed',operation:'flat',amount:30}] } }];
       const opposingSide = actor.side === 'blue' ? 'red' : 'blue';
       for (const enemy of context.getLivingUnits(opposingSide)) {
         if (enemy.unitKind === 'monster') continue;
@@ -131,14 +134,14 @@ function createResentmentHannyaDefinition(): HeroDefinition {
     } };
   return { id: resentmentHannyaIds.hero, skills: [basic, barrierSkill, ultimate], aiCoverage: 'verified', mechanicsCoverage: 'partial',
     aiCoverageNotes: ['已按社区式神AI逐分支实现并回归：二技能可用时优先启阵；否则鬼火足够用三技能，社区AI未列出其目标偏好，按客户端无优先条件时从合法目标中随机选择；否则普攻只在存在低于20%生命的敌人时优先其中最低者，否则随机选择合法目标。'],
-    mechanicsCoverageNotes: ['仇恨印记上限9层，每层+10个百分点效果抵抗/+0.05 hurtReductionRate，伤害按1/(1+总属性)计算，满层解除控制并推45%行动条；五级先机6层，敌方暴击回印记40%/40%/40%/80%/100%，每行动最多一次；二级起友方式神阵亡+3层、攻击带仇恨蔓延的敌人每次攻击每目标最多+1层；封印期间普攻两段倍率80%/80%/88%/92%/100%并吸血15%；启阵耗3火（三级起免费），开9面并封印非怪物敌方式神被动与御魂，禁止继续得印；破阵技能耗1火破2面，非召唤物敌方回合结束破1面，结界全破时尝试给敌方附1回合仇恨蔓延；二级起大招在结界内多打一轮全体并获得3层印记，五级按每个低于50%生命的非召唤友方对随机敌方造成80%伤害。额外回合的客户端回调边界已由 TurnMgrComp 队列行动→Lock→callBoutEndCb 调用链和 runBattle 专项回归核验；仇恨蔓延抵抗公式及御魂具体触发交互仍待核对。御怨般若不在10点场阵容中，没有直接触发帧。'],
+    mechanicsCoverageNotes: ['仇恨印记上限9层，每层+10个百分点效果抵抗/+0.05 hurtReductionRate，伤害按1/(1+总属性)计算，满层解除控制并推45%行动条；五级先机6层，敌方暴击回印记40%/40%/40%/100%/100%，每行动最多一次；二级起友方式神阵亡+3层、攻击带仇恨蔓延的敌人每次攻击每目标最多+1层；封印期间普攻两段倍率80%/80%/88%/92%/100%并吸血15%；启阵耗3火（三级起免费），维持结界按3316暂加30速度（3319无加速，适用条件待核），开9面并封印非怪物敌方式神被动与御魂，禁止继续得印；破阵技能耗1火破2面，非召唤物敌方回合结束破1面，结界全破时尝试给敌方附1回合仇恨蔓延；二级起大招在结界内多打一轮全体并获得3层印记，五级按每个低于50%生命的非召唤友方对随机敌方造成80%伤害。额外回合的客户端回调边界已由 TurnMgrComp 队列行动→Lock→callBoutEndCb 调用链和 runBattle 专项回归核验；仇恨蔓延抵抗公式及御魂具体触发交互仍待核对。14点场490、807帧分别显示7、8层，915帧开启结界；敌方间接暴击按行动观察。'],
     initialize(context, unitId) {
       const actor = context.getUnit(unitId);
       return skillLevel(actor, resentmentHannyaIds.passive) >= 5
         ? gainHateMarks(context, unitId, { kind: 'skill', id: resentmentHannyaIds.passive, unitId }, 6) : [];
     },
     handlers: {
-      hit: { priority: 60, handle(context, event) {
+      hit: { priority: 60, observesEnemyCritical: true, handle(context, event) {
         if (event.type !== 'damage' || !event.source.unitId) return;
         const sourceUnit = context.getUnit(event.source.unitId);
         const target = context.getUnit(event.targetId);
@@ -163,6 +166,7 @@ function createResentmentHannyaDefinition(): HeroDefinition {
             commands.push({ type: 'heal', source: event.source, targetId: sourceUnit.unitId, amount: event.hpLost * .15,
               parentEventId: event.eventId });
         }
+        // 3312 observes enemy crits, including the indirect opening hit (frame 490).
         if (!event.isCritical || !event.actionId) return commands;
         const attacker = context.getUnit(event.source.unitId);
         const recipient = context.getUnit(event.targetId);
@@ -177,7 +181,7 @@ function createResentmentHannyaDefinition(): HeroDefinition {
             instance: { instanceId: `${resentmentHannyaIds.critWindow}:${hannya.unitId}`, statusId: resentmentHannyaIds.critWindow,
               source, stacks: 1, duration: { kind: 'permanent' }, values: { actionId: event.actionId } } });
           const rank = skillLevel(hannya, resentmentHannyaIds.passive);
-          const chance = rank >= 5 ? 1 : rank >= 4 ? .8 : .4;
+          const chance = skillNumber(battleSkillRow(3312, rank, hannya.awakeFilter), 'param4') ?? (rank >= 4 ? 1 : .4);
           if (context.random() < chance)
             commands.push(...gainHateMarks(context, hannya.unitId, source, 1, event.eventId));
         }

@@ -3,6 +3,8 @@ import { INDIRECT_REDUCE_VALUE } from './game-damage';
 import type { StatusDefinition } from '../core/definitions';
 
 export interface IndirectDamageInput {
+  readonly isRangeSkill?: boolean;
+  readonly isShieldEntity?: boolean;
   readonly attack: number;
   readonly defense: number;
   readonly defenseIgnore?: number;

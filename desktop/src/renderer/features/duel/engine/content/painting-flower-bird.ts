@@ -1,3 +1,4 @@
+import { lowHealthPriorityTarget } from './lineup-damage-skill';
 import type { HeroDefinition, SkillDefinition, StatusDefinition } from '../core/definitions';
 import type { ActionIntent, BattleContext, BattleEvent, EffectCommand, SourceRef, StatusInstance, UnitState } from '../core/types';
 import { effectiveStats } from '../mechanics/stats';
@@ -112,26 +113,24 @@ export function createPaintingFlowerBirdDefinition(): HeroDefinition {
       const buff = attacker.statuses.find(status => status.statusId === paintingFlowerBirdIds.paintingDamage);
       return buff ? amount * (1 + Number(buff.values?.ratio ?? 0)) : amount;
     },
-    aiCoverageNotes: ['社区式神AI条目：敌方无逐墨时使用绘梦浮生，有逐墨时用繁花坠露；绘梦浮生优先标记当前生命值最高敌人，繁花坠露优先治疗生命比例最低友方，普攻优先打低于20%生命的目标。条件目标已实现，召唤物筛选、鬼火不足时的完整兜底顺序和多目标残局仍需实战AI帧复核。'],
+    aiCoverageNotes: ['社区式神AI条目：敌方无逐墨时使用绘梦浮生，有逐墨时用繁花坠露；绘梦浮生优先标记当前生命值最高敌人，繁花坠露优先治疗生命比例最低友方，普攻优先打低于20%生命的目标，未达阈值时沿用通用随机选敌。条件目标已实现，召唤物筛选、鬼火不足时的完整兜底顺序和多目标残局仍需实战AI帧复核。'],
     mechanicsCoverageNotes: ['按本地3671至3674及3672/3673战斗状态行接入基础攻击、满级庇护、墨萦治疗加成/抵抗/开战加生命上限、2火浮生画影/逐墨、群攻增伤、一线目传导及繁花坠露治疗弹射和暴击传导。画影按来源回合持续4回合，单次传导封顶绘世花鸟卷生命上限1200%。仍需核对画影的伤害免疫/状态免疫与召唤目标语义、非战斗AI/召唤单位传导、治疗暴击使用何种暴击率、逐墨存续与传导的御魂触发边界。'],
     policy(context, unitId) {
       const actor = context.getUnit(unitId);
       if (!actor || actor.heroId !== paintingFlowerBirdIds.hero || actor.hp <= 0 || actor.unitKind === 'summon') return undefined;
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (!enemies.length) return undefined;
-      const inked = findOwnedInk(context, actor.unitId);
-      if (inked) {
+      const painting = has(actor, paintingFlowerBirdIds.painting);
+      if (painting && findOwnedInk(context, actor.unitId)) {
         const ally = context.getLivingUnits(actor.side).filter(unit => unit.unitId !== actor.unitId && unit.unitKind !== 'summon')
           .sort((a, b) => a.hp / Math.max(1, a.stats.hp) - b.hp / Math.max(1, b.stats.hp))[0];
         if (ally) return intent(actor.unitId, paintingFlowerBirdIds.bloom, [ally.unitId], 'single', 'ally');
       }
-      if ((context.state.resources[actor.side]?.fire ?? 0) >= 2) {
+      if (!painting && (context.state.resources[actor.side]?.fire ?? actor.resources.fire ?? 0) >= 2) {
         const target = enemies.filter(unit => unit.unitKind !== 'summon').sort((a, b) => b.hp - a.hp)[0];
         if (target) return intent(actor.unitId, paintingFlowerBirdIds.dream, [target.unitId], 'single', 'enemy');
       }
-      const lowHealth = enemies.filter(unit => unit.hp / Math.max(1, unit.stats.hp) < .2)
-        .sort((a, b) => a.hp / Math.max(1, a.stats.hp) - b.hp / Math.max(1, b.stats.hp))[0];
-      const target = lowHealth ?? enemies.slice().sort((a, b) => a.hp / Math.max(1, a.stats.hp) - b.hp / Math.max(1, b.stats.hp))[0]!;
+      const target = enemies.length === 1 ? enemies[0]! : lowHealthPriorityTarget(context, enemies, .2)!;
       return intent(actor.unitId, paintingFlowerBirdIds.basic, [target.unitId], 'single', 'enemy');
     },
   };

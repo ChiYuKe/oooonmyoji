@@ -28,7 +28,7 @@ export function registerInabaKaguyaHime(registry: ContentRegistry): void {
     { id: ids.realmDiscount, mechanicsCoverage: 'partial', category: 'other', dispellable: false, sealable: false,
       durationOwner: 'permanent', refreshPolicy: 'replace' },
     { id: ids.wishAccess, mechanicsCoverage: 'partial', category: 'other', dispellable: false, sealable: false,
-      durationOwner: 'source-turn', refreshPolicy: 'replace', maxStacks: 8, policyResourceBonus: { resourceId: 'fire', amount: 1 } },
+      durationOwner: 'source-turn', refreshPolicy: 'replace', maxStacks: 8 },
   ];
   for (const status of statuses) registry.registerStatus(status);
 
@@ -76,17 +76,21 @@ export function registerInabaKaguyaHime(registry: ContentRegistry): void {
       const actor = context.getUnit(unitId);
       if (!actor || actor.hp <= 0 || actor.heroId !== ids.hero) return undefined;
       const realmStatus = actor.statuses.find(status => status.statusId === ids.realmStatus);
-      if (!isFirstInaba(context.state, actor)) {
+      const renew = !realmStatus || (realmStatus.duration.kind === 'count' && realmStatus.duration.remaining <= 1);
+      const cost = renew ? realm.resolveResourceCost!(context.state, actor)?.amount ?? 2 : 3;
+      // Count the owner's wish access here so standalone policy calls and battle turns agree.
+      const wishes = actor.statuses.find(status => status.statusId === ids.wishAccess)?.stacks ?? 0;
+      if (!isFirstInaba(context.state, actor) || (context.state.resources[actor.side]?.fire ?? 0) + wishes < cost) {
         const enemy = lowestHealthEnemy(context, actor);
         return enemy ? lineupIntent(unitId, ids.basic, [enemy.unitId], 'single') : undefined;
       }
-      if (!realmStatus || (realmStatus.duration.kind === 'count' && realmStatus.duration.remaining <= 1))
+      if (renew)
         return { actorId: unitId, skillId: ids.realm, targetIds: [unitId], shape: 'self', targetRelation: 'ally' };
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (!enemies.length) return undefined;
       const target = enemies.slice().sort((a, b) => maxHp(context, a) - maxHp(context, b)
         || formationIndex(context, a.unitId) - formationIndex(context, b.unitId))[0]!;
-      return lineupIntent(unitId, ids.ultimate, [target.unitId], 'all-enemies');
+      return { ...lineupIntent(unitId, ids.ultimate, enemies.map(unit => unit.unitId), 'all-enemies'), selectedTargetId: target.unitId };
     },
   });
 }
@@ -262,10 +266,12 @@ function inviteBlessedAllies(context: BattleContext, event: BattleEvent, registr
     if (ally.unitId === owner.unitId || ally.unitKind === 'summon'
       || !ally.statuses.some(status => status.statusId === inabaKaguyaHimeIds.blessing && status.source.unitId === owner.unitId)) continue;
     const hero = registry.getHero(ally.heroId);
-    const basic = hero?.skills.find(skill => skill.actionKind === 'basic') ?? hero?.skills.find(skill => skill.id === `${ally.heroId}1`);
+    const basic = hero?.skills.find(skill => skill.actionKind === 'basic' && skill.targetRelation !== 'ally'
+      && (!skill.canUse || skill.canUse(context.state,ally)));
     if (!basic) continue;
     commands.push({ type: 'schedule-action', source: inabaSource(inabaKaguyaHimeIds.ultimate, owner.unitId),
-      intent: { actorId: ally.unitId, skillId: basic.id, targetIds: [target.unitId], shape: 'single', targetRelation: 'enemy', kind: 'passive' },
+      intent: { actorId: ally.unitId, skillId: basic.id, targetIds: basic.target==='all-enemies' ? context.getLivingUnits(target.side).map(t=>t.unitId) : [target.unitId],
+        shape: basic.target, targetRelation: 'enemy', kind: 'passive' },
       scheduling: 'assist', parentEventId: event.eventId });
   }
   return commands.length ? commands : undefined;

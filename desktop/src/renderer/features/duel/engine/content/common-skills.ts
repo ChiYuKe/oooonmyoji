@@ -6,7 +6,8 @@ import { effectiveDefenseIgnore } from '../mechanics/stats';
 /** A reaction uses the registered basic attack so it retains its real ratios and on-hit effects. */
 export function reactionBasicIntent(registry: ContentRegistry, context: BattleContext,
   attacker: UnitState, target: UnitState): ActionIntent | undefined {
-  const basic = registry.getHero(attacker.heroId)?.skills.find(skill => skill.actionKind === 'basic');
+  const basic = registry.getHero(attacker.heroId)?.skills.find(skill => skill.actionKind === 'basic' && skill.targetRelation !== 'ally'
+    && (!skill.canUse || skill.canUse(context.state,attacker)));
   if (!basic) return undefined;
   const targetIds = basic.target === 'all-enemies' ? context.getLivingUnits(target.side).map(unit => unit.unitId) : [target.unitId];
   return { actorId: attacker.unitId, skillId: basic.id, targetIds, shape: basic.target,

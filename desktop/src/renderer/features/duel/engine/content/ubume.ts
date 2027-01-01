@@ -77,7 +77,7 @@ export function createUbumeDefinition(): HeroDefinition {
     id: ubumeIds.hero,
     skills: [basic, ultimate],
     aiCoverage: 'partial', mechanicsCoverage: 'partial',
-    aiCoverageNotes: ['鬼火不少于3且有多个敌人时选择天翔鹤斩，否则使用伞剑；更完整的目标优先级与客户端选招仍需校准'],
+    aiCoverageNotes: ['鬼火不少于3时选择天翔鹤斩，否则使用伞剑；更完整的目标优先级与客户端选招仍需校准'],
     mechanicsCoverageNotes: ['伞剑按技能等级造成80%至96%攻击伤害并无视目标20%防御；天翔鹤斩消耗3火，对敌方全体造成3段33%至41%攻击伤害，再对意图列表中的首个目标追加88%至108%攻击伤害；协战在友方普通攻击结束时按30%概率追加一次伞剑。开战时若姑获鸟攻击力不低于其他非召唤友方，获得客户端 buff_2622_1（增伤100%、协战率60%）。目标死亡后的协战选敌、并列最高攻击判定、增益持续/驱散和实战帧仍需校对'],
     initialize(context, unitId) {
       const actor = context.getUnit(unitId);
@@ -97,7 +97,7 @@ export function createUbumeDefinition(): HeroDefinition {
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (!enemies.length) return undefined;
       const targetIds = enemies.map(unit => unit.unitId);
-      if (targetIds.length > 1 && (context.state.resources[actor.side]?.fire ?? 0) >= 3) {
+      if ((context.state.resources[actor.side]?.fire ?? 0) >= 3) {
         return { actorId: unitId, skillId: ubumeIds.ultimate, targetIds, shape: 'all-enemies', targetRelation: 'enemy' };
       }
       const target = enemies.slice().sort((left, right) => left.hp / Math.max(1, left.stats.hp)

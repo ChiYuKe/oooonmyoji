@@ -89,12 +89,9 @@ export function registerTakiyashahime(registry: ContentRegistry): void {
     policy(context, unitId) {
       const actor = context.getUnit(unitId); if (!actor || actor.heroId !== takiyashahimeIds.hero || actor.hp <= 0 || actor.unitKind === 'summon') return;
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue'); if (!enemies.length) return;
-      const desired = enemies.length > 1 ? takiyashahimeIds.aoe : takiyashahimeIds.single;
-      if (activeMove(actor) !== desired && !has(actor, takiyashahimeIds.cooldown))
-        return { actorId: unitId, skillId: switchMove.id, targetIds: [unitId], shape: 'self', targetRelation: 'ally' };
-      const skillId = activeMove(actor), target = enemies.slice().sort((a, b) => a.hp / Math.max(1, a.stats.hp) - b.hp / Math.max(1, b.stats.hp))[0]!;
-      return { actorId: unitId, skillId, targetIds: skillId === takiyashahimeIds.aoe ? enemies.map(enemy => enemy.unitId) : [target.unitId],
-        shape: skillId === takiyashahimeIds.aoe ? 'all-enemies' : 'single', targetRelation: 'enemy' };
+      // 灰机式神AI仅列出一技能。保留手动切换和两种奥义的执行定义。
+      return { actorId: unitId, skillId: takiyashahimeIds.basic, targetIds: [enemies[0]!.unitId],
+        shape: 'single', targetRelation: 'enemy' };
     },
   };
   registry.registerHero(definition);

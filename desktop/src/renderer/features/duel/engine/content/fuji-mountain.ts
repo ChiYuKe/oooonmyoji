@@ -1,3 +1,4 @@
+import { lowHealthPriorityTarget } from './lineup-damage-skill';
 import type { HeroDefinition, SkillDefinition, StatusDefinition } from '../core/definitions';
 import type { ActionIntent, BattleContext, BattleEvent, EffectCommand, SourceRef, StatusInstance, UnitState } from '../core/types';
 import { passivesEnabled } from '../core/passive-eligibility';
@@ -40,6 +41,7 @@ export function registerFujiMountain(registry: ContentRegistry): void {
   registry.registerStatus(status(ids.allyMemory, 'other', false, 'permanent'));
 
   const basic = createBasicAttackSkill(ids.basic, basicRatios);
+  basic.canUse=(_,actor)=>!passivesEnabled(actor) || (!markCount(actor,ids.cloudMark) && !markCount(actor,ids.mountainMark));
   const forms = [ids.cloudStrike, ids.mountainStrike, ids.twinStrike].map((skillId, index): SkillDefinition => ({
     id: skillId, actionKind: 'basic', target: 'single', targetRelation: 'enemy', levels: basicRatios.map(ratio => ({ ratio })),
     canUse(_state, actor) {
@@ -113,7 +115,7 @@ export function registerFujiMountain(registry: ContentRegistry): void {
   const definition: HeroDefinition = {
     id: ids.hero, skills: [basic, ...forms, field], aiCoverage: 'partial', mechanicsCoverage: 'partial',
     mechanicsCoverageNotes: ['按本地3791–3793技能/状态行接入重峦100%至125%及五级抵抗、山行结界3火和三回合持续、两类友方结界增益与云/山印记、印记上限5及普攻消耗后的群体非暴击增伤/治疗/优先驱散控制、技能2级随机得印、技能4级先机双印、技能5级先机开结界和增伤延长。按行动声明记录同技能回合并于回合末发放山色；反击/额外行动的计入范围、行动间隔状态窗口、暴击机制细节和各状态精确驱散/封印交互仍需连续帧核验。'],
-    aiCoverageNotes: ['本地社区AI条目：无山行结界时施放3技能；1技能优先选择生命比例低于20%的单位。结界存在后的单体目标次序和平局处理未明确，当前依云/山印记使用相应普攻变体并优先低生命敌方。'],
+    aiCoverageNotes: ['本地社区AI条目：无山行结界时施放3技能；1技能优先选择生命比例低于20%的单位。结界存在后的单体目标次序和平局处理未明确，当前依云/山印记使用相应普攻变体，无低于20%血线的敌人时沿用通用随机选敌。'],
     initialize(context, unitId) {
       const owner = context.getUnit(unitId);
       if (!owner || !isFuji(owner) || uniqueFuji(context, owner.side)?.unitId !== owner.unitId) return [];
@@ -136,11 +138,7 @@ export function registerFujiMountain(registry: ContentRegistry): void {
       const cloud = passivesEnabled(actor) ? markCount(actor, ids.cloudMark) : 0;
       const mountain = passivesEnabled(actor) ? markCount(actor, ids.mountainMark) : 0;
       const skillId = cloud > 0 && mountain > 0 ? ids.twinStrike : cloud > 0 ? ids.cloudStrike : mountain > 0 ? ids.mountainStrike : ids.basic;
-      const target = enemies.slice().sort((left, right) => {
-        const leftCritical = left.hp / Math.max(1, left.stats.hp) < .2 ? 0 : 1;
-        const rightCritical = right.hp / Math.max(1, right.stats.hp) < .2 ? 0 : 1;
-        return leftCritical - rightCritical || left.hp / Math.max(1, left.stats.hp) - right.hp / Math.max(1, right.stats.hp);
-      })[0]!;
+      const target = enemies.length === 1 ? enemies[0]! : lowHealthPriorityTarget(context, enemies, .2)!;
       return { actorId: unitId, skillId, targetIds: [target.unitId], shape: 'single', targetRelation: 'enemy' };
     },
     interceptIncomingDamage(_state, _attacker, target, amount, _kind, damageContext) {

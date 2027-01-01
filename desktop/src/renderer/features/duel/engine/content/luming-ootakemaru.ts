@@ -233,9 +233,9 @@ function chooseAction(context: BattleContext, unitId: string): ActionIntent | un
     targetIds: [enemies[0]!.unitId], shape: 'single', targetRelation: 'enemy' };
   const fire = context.state.resources[owner.side]?.fire ?? 0;
   const stacks = owner.statuses.find(status => status.statusId === lumingOotakemaruIds.luze)?.stacks ?? 0;
-  if (!hasStatus(owner, lumingOotakemaruIds.soulRiding) && fire < 4) return { actorId: unitId, skillId: lumingOotakemaruIds.stance,
+  if (!hasStatus(owner, lumingOotakemaruIds.soulRiding)) return { actorId: unitId, skillId: lumingOotakemaruIds.stance,
     targetIds: [unitId], shape: 'self', targetRelation: 'ally' };
-  if (fire + stacks >= 4 && enemies.length >= 2) return { actorId: unitId, skillId: lumingOotakemaruIds.ultimate,
+  if (fire + stacks >= 4) return { actorId: unitId, skillId: lumingOotakemaruIds.ultimate,
     targetIds: enemies.map(enemy => enemy.unitId), shape: 'all-enemies', targetRelation: 'enemy' };
   const target = [...enemies].sort((left, right) => left.hp / Math.max(1, left.stats.hp) - right.hp / Math.max(1, right.stats.hp))[0]!;
   return { actorId: unitId, skillId: lumingOotakemaruIds.basic, targetIds: [target.unitId], shape: 'single', targetRelation: 'enemy' };

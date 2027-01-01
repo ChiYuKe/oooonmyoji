@@ -42,7 +42,7 @@ export function createLanternBoyDefinition(): HeroDefinition {
       if (!owner || owner.hp <= 0) return undefined;
       const enemies = context.getLivingUnits(owner.side === 'blue' ? 'red' : 'blue');
       if (!enemies.length) return undefined;
-      if (enemies.length > 1 && (context.state.resources[owner.side]?.fire ?? 0) >= 2)
+      if ((context.state.resources[owner.side]?.fire ?? 0) >= 2)
         return lanternIntent(owner.unitId, lanternBoyIds.ultimate, enemies.map(enemy => enemy.unitId), 'all-enemies');
       return lanternIntent(owner.unitId, lanternBoyIds.basic, [enemies[0]!.unitId], 'single');
     },

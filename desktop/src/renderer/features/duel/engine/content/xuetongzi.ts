@@ -1,18 +1,26 @@
+import { battleSkillRow,skillNumber } from '../../../../../shared/game-skill-data';
 import type { HeroDefinition, SkillDefinition, StatusDefinition } from '../core/definitions';
 import type { ActionIntent, BattleContext, BattleEvent, EffectCommand, SourceRef, StatusInstance, UnitState } from '../core/types';
-import { passivesEnabled } from '../core/passive-eligibility';
+import { suppressesSouls } from '../core/soul-eligibility';
+import { passiveSuppressionStatusId, passivesEnabled } from '../core/passive-eligibility';
 import { attemptControl, attemptDebuff } from '../mechanics/control';
 import { effectiveDefenseIgnore } from '../mechanics/stats';
 import type { ContentRegistry } from './registry';
 
 export const xuetongziIds = { hero: 292, basic: '2921', passive: '2922', ultimate: '2923',
-  freeze: 'status.hero.292.freeze', shattered: 'status.hero.292.shattered', shield: 'status.hero.292.frost-shield',
+  ward:'status.hero.292.frost-ward', deepFreeze:'status.hero.292.deep-freeze', freeze: 'status.hero.292.freeze', shattered: 'status.hero.292.shattered', shield: 'status.hero.292.frost-shield',
   hitBonus: 'status.hero.292.hit-bonus', attackGrowth: 'status.hero.292.attack-growth', refundMarker: 'status.hero.292.refund-marker' } as const;
 
 const basicRatios = [.8, .84, .88, .92, 1] as const;
 const ultimateRatio = 1.4;
 
 export function registerXuetongzi(registry: ContentRegistry): void {
+  registry.registerStatus({id:xuetongziIds.ward,mechanicsCoverage:'partial',category:'mark',dispellable:false,
+    sealable:false,durationOwner:'permanent',refreshPolicy:'replace',
+    blocksStatusOnce:s=>suppressesSouls(s) || s.statusId===passiveSuppressionStatusId || s.values?.sealPassives===true
+      || s.values?.banished===true || isFreezeStatus(undefined,s) || ['压制','封印','放逐'].includes(String(s.values?.controlType))});
+  registry.registerStatus({id:xuetongziIds.deepFreeze,mechanicsCoverage:'partial',category:'control',dispellable:false,
+    sealable:true,durationOwner:'target-turn',refreshPolicy:'replace',preventsAction:true});
   registry.registerStatus({ id: xuetongziIds.freeze, mechanicsCoverage: 'partial', category: 'control', dispellable: true,
     sealable: true, durationOwner: 'target-turn', refreshPolicy: 'replace', preventsAction: true } satisfies StatusDefinition);
   registry.registerStatus({ id: xuetongziIds.shattered, mechanicsCoverage: 'partial', category: 'debuff', dispellable: true,
@@ -50,12 +58,41 @@ export function registerXuetongzi(registry: ContentRegistry): void {
     } };
 
   const definition: HeroDefinition = { id: xuetongziIds.hero, skills: [basic, ultimate], aiCoverage: 'partial', mechanicsCoverage: 'partial',
-    mechanicsCoverageNotes: ['已接入雪走按等级80%至100%攻击、对已有冰冻/深度冰冻/霜冻目标碎冰并将该次伤害提高至300%、碎冰后施加2回合减速、霜天之织按当前主技能文本45%基础概率尝试1至2回合冰冻、成功冰冻后获得不可驱散且吸收雪童子初始攻击150%的2回合护盾；胧月雪华斩消耗3火攻击3次并获得本回合+200效果命中，命中冰冻目标按碎冰规则增伤，首次造成冰冻类效果返还1火。任何式神阵亡时雪童子永久增加5%伤害。客户端旧行对冰冻率记载25%，当前主文本为45%；技能槽未列的2924雪花瓣/暴风雪分支及回合外飞雪抵消冻结、放逐、被动/御魂封印等保护机制暂未接入；多段攻击在一次性命中状态变化、免控/封印/放逐消耗顺序和御魂交互仍待帧核。'],
+    mechanicsCoverageNotes: ['按2922客户端行以25%基础概率冰冻1回合，再次命中冰冻目标时尝试深度冰冻并附加冰痕。成功施加控制后才给盾及返火。霜织庇护可抵挡一次冰冻、放逐或封印。多段攻击按攻击结束结算一次，庇护互消及2924特殊分支待核。'],
     beforeCalculateDamage(input, attacker, target) {
       if (attacker.heroId !== xuetongziIds.hero || !passivesEnabled(attacker) || !isFrozen(undefined, target)) return input;
       return { ...input, ratio: input.ratio * 3 };
     },
+    initialize(c,id) { return frostWard(c.getUnit(id)); },
     handlers: {
+      'turn-end': {priority:56,handle(c,e) {
+        if (e.type==='turn-ended') return frostWard(c.getUnit(e.unitId));
+      }},
+      'effect-resolution': {priority:56,handle(c,e) {
+        if (e.type!=='status-added' || ![xuetongziIds.freeze,xuetongziIds.deepFreeze].some(id=>id===e.instance.statusId) || !e.source.unitId) return;
+        const owner=c.getUnit(e.source.unitId);
+        if (!owner || owner.heroId!==292 || owner.hp<=0 || !passivesEnabled(owner)) return;
+        const ref=e.source;
+        const commands: EffectCommand[]=[{type:'add-status',source:ref,targetId:owner.unitId,instance:{
+          instanceId:xuetongziIds.shield+':'+owner.unitId,statusId:xuetongziIds.shield,source:ref,stacks:1,
+          duration:{kind:'count',remaining:2,owner:'target-turn'},values:{shieldRemaining:owner.stats.attack*1.5},
+        }}];
+        const attackId=e.instance.values?.refundAttackId;
+        const marker=owner.statuses.find(s=>s.statusId===xuetongziIds.refundMarker);
+        if (attackId && marker?.values?.attackId!==attackId) commands.push(
+          {type:'change-resource',source:ref,side:owner.side,resourceId:'fire',amount:1},
+          {type:'add-status',source:ref,targetId:owner.unitId,instance:{
+            instanceId:xuetongziIds.refundMarker+':'+owner.unitId,statusId:xuetongziIds.refundMarker,
+            source:ref,stacks:1,duration:{kind:'permanent'},values:{attackId},
+          }});
+        if (e.instance.statusId===xuetongziIds.deepFreeze) {
+          const target=c.getUnit(e.targetId);
+          const old=target?.statuses.filter(s=>s.statusId!==xuetongziIds.deepFreeze && isFreezeStatus(c,s)) ?? [];
+          if (old.length) commands.unshift({type:'remove-status-instances',source:ref,targetId:e.targetId,
+            instanceIds:old.map(s=>s.instanceId),reason:'consumed'});
+        }
+        return commands;
+      }},
       'attack-end': { priority: 56, handle(context, event) { return triggerFrostWeave(context, event); } },
       'unit-defeated': { priority: 56, handle(context, event) { return gainAttackOnShikigamiDeath(context, event); } },
     },
@@ -65,10 +102,9 @@ export function registerXuetongzi(registry: ContentRegistry): void {
       const enemies = context.getLivingUnits(actor.side === 'blue' ? 'red' : 'blue');
       if (!enemies.length) return undefined;
       const frozen = enemies.find(target => isFrozen(context, target));
-      if (frozen) return { actorId: actor.unitId, skillId: xuetongziIds.ultimate, targetIds: [frozen.unitId], shape: 'single', targetRelation: 'enemy' };
       if ((context.state.resources[actor.side]?.fire ?? 0) >= 3)
-        return { actorId: actor.unitId, skillId: xuetongziIds.ultimate, targetIds: [enemies[0]!.unitId], shape: 'single', targetRelation: 'enemy' };
-      return { actorId: actor.unitId, skillId: xuetongziIds.basic, targetIds: [enemies[0]!.unitId], shape: 'single', targetRelation: 'enemy' };
+        return { actorId: actor.unitId, skillId: xuetongziIds.ultimate, targetIds: [(frozen ?? enemies[0]!).unitId], shape: 'single', targetRelation: 'enemy' };
+      return { actorId: actor.unitId, skillId: xuetongziIds.basic, targetIds: [(frozen ?? enemies[0]!).unitId], shape: 'single', targetRelation: 'enemy' };
     },
   };
   registry.registerHero(definition);
@@ -84,39 +120,25 @@ function triggerFrostWeave(context: BattleContext, event: BattleEvent): EffectCo
     const target = context.getUnit(change.targetId);
     if (!target || target.side === owner.side || target.hp <= 0 || change.hpLost <= 0) continue;
     const ref = xuetongziSource(xuetongziIds.passive, owner.unitId);
-    if (isFrozen(context, target)) {
-      const frozen = target.statuses.filter(status => isFreezeStatus(context, status));
-      if (frozen.length) commands.push({ type: 'remove-status-instances', source: ref, targetId: target.unitId,
-        instanceIds: frozen.map(status => status.instanceId), reason: 'consumed', parentEventId: event.eventId });
-      commands.push(...attemptDebuff(context, { source: ref, targetId: target.unitId, statusId: xuetongziIds.shattered, baseChance: 1,
-        duration: { kind: 'count', remaining: 2, owner: 'target-turn' }, parentEventId: event.eventId,
-        modifiers: [{ stat: 'speed', operation: 'percent', amount: -.4 }] }));
-      continue;
+    const row=battleSkillRow(2922,rank(owner,xuetongziIds.passive),owner.awakeFilter);
+    const deep=isFrozen(context,target);
+    const statusId=deep ? xuetongziIds.deepFreeze : xuetongziIds.freeze;
+    const freeze=attemptControl(context,{attemptId:statusId+':'+event.eventId+':'+target.unitId,
+      source:ref,targetId:target.unitId,statusId,controlType:deep?'深度冰冻':'冰冻',
+      baseChance:deep ? 1 : skillNumber(row,'addBuffRate') ?? .25,
+      duration:{kind:'count',remaining:skillNumber(row,'buffDuration') ?? 1,owner:'target-turn'},
+      ...(deep ? {modifiers:[{stat:'speed' as const,operation:'flat' as const,amount:-20}]}:{}),parentEventId:event.eventId});
+    if (deep) {
+      commands.push(...attemptDebuff(context,{source:ref,targetId:target.unitId,statusId:xuetongziIds.shattered,
+        baseChance:skillNumber(row,'addBuffRate3') ?? 99,duration:{kind:'count',remaining:2,owner:'target-turn'},
+        parentEventId:event.eventId,modifiers:[{stat:'speed',operation:'percent',amount:-.4}]}));
     }
-    const duration = 1 + Math.floor(context.random() * 2);
-    const freeze = attemptControl(context, { attemptId: `${xuetongziIds.freeze}:${event.eventId}:${target.unitId}`,
-      source: ref, targetId: target.unitId, statusId: xuetongziIds.freeze, controlType: '冰冻', baseChance: .45,
-      duration: { kind: 'count', remaining: duration, owner: 'target-turn' }, parentEventId: event.eventId });
     if (!freeze || freeze.type !== 'apply-control') {
       if (freeze) commands.push(freeze);
       continue;
     }
-    commands.push(freeze, { type: 'add-status', source: ref, targetId: owner.unitId, instance: {
-      instanceId: `${xuetongziIds.shield}:${owner.unitId}`, statusId: xuetongziIds.shield, source: ref, stacks: 1,
-      duration: { kind: 'count', remaining: 2, owner: 'target-turn' },
-      values: { shieldRemaining: owner.stats.attack * 1.5 },
-    } });
-    if (event.source.id === xuetongziIds.ultimate) {
-      const attackId = event.attackId ?? event.eventId;
-      const marker = owner.statuses.find(status => status.statusId === xuetongziIds.refundMarker);
-      if (String(marker?.values?.attackId ?? '') !== String(attackId)) {
-        commands.push({ type: 'change-resource', source: ref, side: owner.side, resourceId: 'fire', amount: 1,
-          parentEventId: event.eventId }, { type: 'add-status', source: ref, targetId: owner.unitId, instance: {
-          instanceId: `${xuetongziIds.refundMarker}:${owner.unitId}`, statusId: xuetongziIds.refundMarker,
-          source: ref, stacks: 1, duration: { kind: 'permanent' }, values: { attackId: String(attackId) },
-        }, parentEventId: event.eventId });
-      }
-    }
+    commands.push({...freeze,instance:{...freeze.instance,values:{...freeze.instance.values,
+      ...(event.source.id===xuetongziIds.ultimate ? {refundAttackId:String(event.attackId ?? event.eventId)}:{})}}});
   }
   return commands.length ? commands : undefined;
 }
@@ -153,3 +175,11 @@ function isFreezeStatus(context: BattleContext | undefined, status: StatusInstan
 }
 function rank(unit: Readonly<UnitState>, skillId: string): number { return Math.max(1, Math.min(6, unit.skillLevels?.[skillId] ?? unit.skillLevel)); }
 function xuetongziSource(id: string, unitId: string): SourceRef { return { kind: 'skill', id, unitId }; }
+
+function frostWard(u: UnitState|undefined): EffectCommand[] {
+  if (!u || u.heroId!==292 || u.hp<=0 || u.awakeFilter===0 || u.unitKind==='summon' || !passivesEnabled(u)) return [];
+  const source=xuetongziSource(xuetongziIds.passive,u.unitId);
+  return [{type:'add-status',source,targetId:u.unitId,instance:{
+    statusId:xuetongziIds.ward,instanceId:xuetongziIds.ward+':'+u.unitId,source,stacks:1,duration:{kind:'permanent'},
+  }}];
+}

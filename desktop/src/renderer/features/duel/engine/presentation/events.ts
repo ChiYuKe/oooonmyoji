@@ -4,7 +4,7 @@ import { soulCatalog } from '../../../../../shared/soul-catalog-data';
 import { heroSkillsCatalog } from '../../../../../shared/hero-skills-data';
 
 /** Formats structured events for Chinese battle logs; it does not participate in settlement. */
-export function presentBattleEvent(event: BattleEvent, label: (id: string) => string = id => id): string {
+export function presentBattleEvent(event: BattleEvent, label: (id: string) => string = id => id, resolveSkill?: SkillOriginResolver): string {
   switch (event.type) {
     case 'battle-started': return '战斗开始。';
     case 'turn-started': return `${label(event.unitId)}的回合开始。`;
@@ -48,7 +48,7 @@ export function presentBattleEvent(event: BattleEvent, label: (id: string) => st
         : event.reason === 'trigger-budget' ? '触发预算超限，对局无效' : '全灭结束';
       return `对局结束：${outcome}（${ending}）。`;
     }
-    case 'action-declared': return `行动 ${event.actionId ?? 0}｜${actionLabel(event.intent.actorId, event.intent.skillId, label)}`;
+    case 'action-declared': return `行动 ${event.actionId ?? 0}｜${actionLabel(event.intent.actorId, event.intent.skillId, label, resolveSkill)}`;
     case 'action-skipped': return `${label(event.actorId)}本次无法行动。`;
     case 'action-scheduled': return event.preResolved ? `${label(event.intent.actorId)}发动追加攻击。`
       : `${label(event.intent.actorId)}获得追加行动${event.freeCast ? '（无消耗）' : ''}。`;
@@ -60,7 +60,7 @@ export function presentBattleEvents(events: readonly BattleEvent[], label?: (id:
   return presentBattleLogEntries(events, label).map(entry => entry.text);
 }
 
-export type SkillOriginResolver = (unitId: string | undefined, skillId: string) => { name?: string; passive?: boolean } | undefined;
+export type SkillOriginResolver = (unitId: string | undefined, skillId: string) => { name?: string; passive?: boolean; basic?: boolean } | undefined;
 
 export function presentBattleLogEntries(events: readonly BattleEvent[], label: (id: string) => string = id => id,
   resolveSkill?: SkillOriginResolver): BattleLogEntry[] {
@@ -88,7 +88,7 @@ export function presentBattleLogEntries(events: readonly BattleEvent[], label: (
       candidate.type === 'resource-changed' && candidate.phase === 'resource-payment'
       && candidate.actionId === event.actionId && candidate.source.unitId === event.intent.actorId);
     if (payment) paidActionEvents.add(payment.eventId);
-    const actionLine = presentBattleEvent(event, label);
+    const actionLine = presentBattleEvent(event, label, resolveSkill);
     append(event, payment ? `${actionLine}（${resourceLabel(payment.resourceId)} ${payment.before}→${payment.after}）` : actionLine);
   }
   return entries;
@@ -151,7 +151,7 @@ function resourceLabel(id: string): string {
   return id === 'fire' ? '鬼火' : id;
 }
 
-function actionLabel(actorId: string, skillId: string, label: (id: string) => string): string {
+function actionLabel(actorId: string, skillId: string, label: (id: string) => string, resolveSkill?: SkillOriginResolver): string {
   const actorLabel = label(actorId);
   const fallback = /^fallback\.hero\.(\d+)\.basic$/.exec(skillId);
   if (fallback) {
@@ -162,5 +162,7 @@ function actionLabel(actorId: string, skillId: string, label: (id: string) => st
   const hero = soulCatalog.heroes.find(profile => profile.name === actorName);
   const skills = hero ? heroSkillsCatalog.heroes[hero.id]?.skills ?? [] : [];
   const skill = [...skills, ...skills.flatMap(item => item.extraSkills)].find(item => String(item.id) === skillId);
-  return `${actorLabel}使用技能「${skill?.name ?? skillId}」。`;
+  const origin = resolveSkill?.(actorId,skillId);
+  const basic = origin?.basic ?? (skill && skill === skills[0]);
+  return `${actorLabel}使用${basic ? '普攻' : '技能'}「${skill?.name ?? origin?.name ?? skillId}」。`;
 }
